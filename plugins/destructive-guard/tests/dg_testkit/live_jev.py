@@ -36,12 +36,10 @@ class LiveJev:
         return JevConfig.read(env)
 
     @classmethod
-    def raw(cls, call: Mapping[str, Any], env: Mapping[str, str]) -> tuple[dict, dict | None, dict]:
+    def raw(cls, call: Mapping[str, Any], env: Mapping[str, str]) -> tuple[dict, dict, dict]:
         """(cfg, state, result): the client's {probabilities, usage, latencyMs} or {error, latencyMs}."""
         cfg = cls.config(env)
         state = JevRequest.build_state(call)
-        if state is None:
-            return cfg, None, {"error": "skipped: .env reference", "latencyMs": 0}
         cls.count_request()
         return cfg, state, JevClient().ask_jev(state, cfg)
 

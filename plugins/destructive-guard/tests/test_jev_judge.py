@@ -55,6 +55,6 @@ def test_lower_threshold_asks_more():
         ("something else", Down.NETWORK, "jev-unavailable: network error"),
     ],
 )
-def test_each_error_asks_with_its_warning(error, kind, reason):
+def test_each_error_halts_with_its_warning(error, kind, reason):
     out = judge(error=error)
-    assert (out.decision, out.warning, out.reason) == ("ask", kind, reason)
+    assert (out.decision, out.warning, out.reason) == ("deny", kind, reason)

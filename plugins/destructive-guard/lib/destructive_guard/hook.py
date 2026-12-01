@@ -1,28 +1,28 @@
-"""PreToolUse hook (the Lean model's `hook`): one Bash or MCP call in, ask, nothing or (halted) deny out.
+"""PreToolUse hook (the Lean model's `hook`): one Bash or MCP call in, no decision, ask or the halt out.
 
-The call goes (redacted) to the usable backends in order, Clef first, Jev second (D14); the first
-answer decides: a risky answer asks, a safe or uncertain one gives no decision, so Claude Code's own
-permissions apply. A backend that does not answer falls through to the next (D15); all down asks
-with a warning (D11). Plugin faults (D12) ask with a warning. A misconfigured backend is skipped
-silently (`SessionStart` names it). No usable backend at all halts (D17): `deny` + `continue: false`,
-checked before the `.env` skip. Never `allow`.
+Both backends off (`GATE_CLEF_ENABLED`, `GATE_JEV_ENABLED` unset or false): the hook prints nothing and
+Claude Code behaves as without the plugin. Otherwise the call goes (redacted) to the enabled backends in
+order, Clef first, Jev second; the first answer decides: a risky answer asks, any other gives no decision,
+so Claude Code's own permissions apply. An enabled backend that does not answer (misconfigured, timeout,
+HTTP, network, malformed) falls through to the next. No answer at all, or a plugin fault, halts: `deny` +
+`continue: false` with the error. Never `allow`.
 
 Lean model (formal/SimpleGate.lean) -> code; tests/test_lean_conformance.py checks the examples:
 
 | Lean                                  | Here                                                             |
 | ------------------------------------- | ---------------------------------------------------------------- |
 | `hook`                                | `GateHook.main` (input, setting) and `GateHook.decide` (call)    |
+| `enabled s = []` -> no output         | `main` returns before reading the input                          |
 | `Call.tool p`                         | `GateHook.call_of`                                               |
 | `Call.badInput`, `Call.crash`         | `HookOut.fault(BAD_INPUT / INTERNAL_ERROR, ...)` in `main`       |
 | `Call.pythonMissing`                  | `hooks/gate.sh` (Python lookup fails; never reaches this file)   |
-| `Setting`, `usable s`                 | `Halt.of_env(env).usable` (a bad GATE_* flag: nothing usable)     |
-| `usable s = []` -> `deny, noClassifier` | `HookOut.halt(Halt.of_env(env).issues)` in `main`, before `.env`  |
-| `e.mentionsEnv`, `e.redact`           | `JevRequest.build_state` (None means `.env`)                     |
+| `e.redact`                            | `JevRequest.build_state`                                         |
 | `q b` (the request to backend `b`)    | `JevClient.ask_jev(state, cfg)` with that backend's `cfg`        |
-| `consult q p (usable s)`              | the loop in `GateHook.decide` (first answer, else all failures)  |
+| `BState.bad` in the chain             | a `JevConfigError` entry: a `MISCONFIGURED` failure, not sent    |
+| `consult q p (enabled s)`             | the loop in `GateHook.decide` (first answer, else all failures)  |
 | `judge c (.answer r)`                 | `JevJudge.judge` (reason names the backend)                      |
 | `judge c (.down w)` (last `w`)        | `HookOut.unavailable(*failures)` (warning = last failure's kind) |
-| `HookOut`, `Down`                     | `outcome.HookOut`, `outcome.Down`                                |
+| `HookOut`, `Down`                     | `outcome.HookOut`, `down.Down`                                   |
 """
 
 import json
@@ -32,13 +32,13 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any, BinaryIO
 
-from .errors import ConfigError
-from .halt import Halt
+from .down import Down
+from .errors import JevConfigError
 from .jev.client import JevClient
 from .jev.judge import JevJudge
 from .jev.request import JevRequest
 from .log import GateLog
-from .outcome import Down, Failure, HookOut
+from .outcome import Failure, HookOut
 
 
 class GateHook:
@@ -79,23 +79,30 @@ class GateHook:
 
     @classmethod
     def decide(
-        cls, call: Mapping[str, Any], cfgs: Mapping[str, Any] | Sequence[Mapping[str, Any]], record: dict[str, Any]
+        cls,
+        call: Mapping[str, Any],
+        chain: Mapping[str, Any] | Sequence[Mapping[str, Any] | JevConfigError],
+        record: dict[str, Any],
     ) -> HookOut:
-        """Call -> the usable backends in order (one settings dict or a non-empty list, Clef first) -> output.
+        """Call -> the enabled backends in order -> output. `chain` is one settings dict or a non-empty list of
+        settings dicts (usable backends) and `JevConfigError`s (misconfigured ones, labelled with the backend).
         Fills `record` for GATE_LOG: `backend` (who answered, or None) and `fallback` (the ones that did not)."""
-        chain = [cfgs] if isinstance(cfgs, Mapping) else list(cfgs)
-        if not chain:
-            raise ValueError("decide needs a usable backend (no backend usable is the halt)")
+        entries = [chain] if isinstance(chain, Mapping) else list(chain)
+        if not entries:
+            raise ValueError("decide needs an enabled backend (none enabled means no decision)")
         fallback: list[dict[str, Any]] = []
         record.update(backend=None, fallback=fallback)
         state = JevRequest.build_state(call)
-        if state is None:
-            record.update(command=None, input=None, decision="none", warning=Down.ENV_REFERENCE.value)
-            return HookOut("none", warning=Down.ENV_REFERENCE)
         record["command" if call["tool"] == "Bash" else "input"] = state.get("command", state.get("input"))
         failures: list[Failure] = []
         total_ms = 0
-        for cfg in chain:
+        for entry in entries:
+            if isinstance(entry, JevConfigError):
+                backend = entry.backend or "jev"
+                failures.append(Failure(backend, Down.MISCONFIGURED, entry.message))
+                fallback.append({"backend": backend, "error": f"misconfigured: {entry.message}", "latencyMs": None})
+                continue
+            cfg = entry
             result = JevClient().ask_jev(state, cfg)
             total_ms += result.get("latencyMs") or 0
             probs = result.get("probabilities")
@@ -116,9 +123,15 @@ class GateHook:
         record.update(probabilities=None, risk=None, usage=None, latencyMs=total_ms)
         return HookOut.unavailable(*failures)
 
+    @staticmethod
+    def chain_of(backends: Any) -> list[Mapping[str, Any] | JevConfigError]:
+        """The enabled backends as `decide` takes them: a config for `ok`, the error for `bad`."""
+        return [st.config if st.kind == "ok" else st.error for _, st in backends.enabled]
+
     @classmethod
     def main(cls, stdin: BinaryIO | None = None, env: Mapping[str, str] | None = None) -> int:
         from .config import GateConfig
+        from .jev.backends import Backends
 
         stdin = sys.stdin.buffer if stdin is None else stdin
         env = os.environ if env is None else env
@@ -127,33 +140,21 @@ class GateHook:
         out: HookOut | None = None
         try:
             log_path = GateConfig.log_path(env)
-            usable: list[dict[str, Any]] = []
-            try:
-                enabled = GateConfig._flag(env, "GATE_ENABLED", True)
-            except ConfigError:
-                enabled = True  # unreadable: the gate stays on and Backends.read below reports it
-            if not enabled:
-                return 0
-            # A GATE_* flag the gate cannot read leaves nothing usable: halted (see halt.py).
-            state = Halt.of_env(env)
-            usable, issues = state.usable, state.issues
+            chain = cls.chain_of(Backends.read(env))
+            if not chain:
+                return 0  # both backends off: Claude Code's own behaviour
             try:
                 data = cls.parse(stdin)
             except Exception:  # noqa: BLE001 - any unreadable input is a plugin fault
-                out = HookOut.fault(Down.BAD_INPUT, "bad hook input")
+                out = HookOut.fault(Down.BAD_INPUT)
             else:
                 record["tool"] = data["tool_name"]
                 call = cls.call_of(data)
                 if call is None:
                     return 0
-                if not usable:
-                    # S12: halted; before the .env skip, nothing is sent.
-                    out = HookOut.halt(issues)
-                else:
-                    # S9: a bad backend is skipped silently; the session warning names it.
-                    t0 = time.monotonic()
-                    out = cls.decide(call, usable, record)
-                    record.setdefault("latencyMs", round((time.monotonic() - t0) * 1000))
+                t0 = time.monotonic()
+                out = cls.decide(call, chain, record)
+                record.setdefault("latencyMs", round((time.monotonic() - t0) * 1000))
         except Exception as e:  # noqa: BLE001
             out = HookOut.fault(Down.INTERNAL_ERROR, type(e).__name__)
         record.update(
@@ -164,6 +165,7 @@ class GateHook:
         cls.write(out)
         GateLog.write(log_path, record)
         return 0
+
 
 def main(stdin: BinaryIO | None = None, env: Mapping[str, str] | None = None) -> int:
     return GateHook.main(stdin, env)

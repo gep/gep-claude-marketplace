@@ -6,7 +6,7 @@ class ConfigError(Exception):
 
 
 class JevConfigError(Exception):
-    """A backend (Clef or Jev) setting is missing or invalid. `kind` feeds the session warning: noKey, badUrl,
+    """A backend (Clef or Jev) setting is missing or invalid. `kind` classifies it: noKey, badUrl,
     badPrompt, badValue. With `backend` set the text starts with its name (`clef: GATE_CLEF_URL must use https`)."""
 
     def __init__(self, message: str, kind: str = "badValue", backend: str | None = None) -> None:

@@ -3,15 +3,11 @@
 # `.env.*` and `*.env`, except `.env.example`. Matches the file name only, so
 # `config.environment.ts` or a path through a `.env` directory are not blocked.
 # Read is covered here because a plugin cannot ship permissions.deny entries.
-# Off with GATE_ENABLED=0 or GATE_ENV_GUARD=0; other values keep it on.
-off() {
-  case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" in
-    0|false|no|off) return 0 ;;
-  esac
-  return 1
-}
-off "${GATE_ENABLED:-}" && exit 0
-off "${GATE_ENV_GUARD:-}" && exit 0
+# Opt-in, independent of the classifiers: on only with GATE_ENV_GUARD=1 (or true, yes, on).
+case "$(printf '%s' "${GATE_ENV_GUARD:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+  1|true|yes|on) ;;
+  *) exit 0 ;;
+esac
 input="$(cat)"
 if command -v jq >/dev/null 2>&1; then
   file="$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)"

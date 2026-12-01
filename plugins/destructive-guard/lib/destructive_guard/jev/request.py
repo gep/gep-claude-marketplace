@@ -43,20 +43,15 @@ class JevRequest:
         }
 
     @classmethod
-    def build_state(cls, call: Mapping[str, Any]) -> dict | None:
-        """The request state for a call, or None when the call must not be sent: it mentions a .env file
-        (the check runs on the raw payload before redaction). `call` is {tool: "Bash", command} or
-        {tool, input}. The command text goes to Jev as it is, redacted; nothing is parsed."""
+    def build_state(cls, call: Mapping[str, Any]) -> dict:
+        """The request state for a call. `call` is {tool: "Bash", command} or {tool, input}. The command
+        text goes to the backend as it is, redacted; nothing is parsed."""
         if call["tool"] == "Bash":
             redacted = Redactor.redact(call["command"])
-            if redacted is None:
-                return None
             notes = []
             if len(redacted) > cls.MAX_COMMAND_CHARS:
                 notes.append(f"command cut to {cls.MAX_COMMAND_CHARS} of {len(redacted)} characters")
             return {"tool": "Bash", "command": redacted[: cls.MAX_COMMAND_CHARS], "notes": notes}
-        if Redactor.references_env_file(cls._dumps(call.get("input"))):
-            return None
         text = Redactor.redact_mcp_input(call.get("input"))
         notes = []
         if len(text) > cls.MAX_INPUT_CHARS:

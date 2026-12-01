@@ -1,43 +1,32 @@
 # destructive-guard
 
-A `PreToolUse` approval gate for Claude Code. Before a Bash command or an MCP
-tool call runs, the gate sends it (redacted) to a classifier and **asks you
-first** when the classifier judges that the call could delete, overwrite or
-irreversibly change data or resources, on the local machine or in a remote
-service. It also blocks Read/Edit/Write of `.env` files.
+A `PreToolUse` approval gate for Claude Code. It does one thing:
+
+1. **A classifier is enabled** (`GATE_CLEF_ENABLED=1` and/or
+   `GATE_JEV_ENABLED=1`): every Bash command and MCP tool call is sent
+   (redacted) to the classifier, together with your prompt and context. A risky
+   answer **asks you first**; any other answer leaves the call to Claude Code.
+   When no enabled classifier can answer, the gate **prints the error and stops
+   Claude**.
+2. **No classifier is enabled** (the default): the gate does nothing. Claude
+   Code behaves exactly as it does without the plugin.
 
 There are two classifiers, tried in this order: **Clef** (a Jev-compatible
 decision model, typically served locally, for example with Ollama at
 `http://localhost:11434/v1/systemone`) and **Jev** (the hosted classifier,
 needs `TYPESAFE_API_KEY`). The first one that answers decides.
 
-**Privacy: what leaves your machine depends on the backend.** Every Bash
-command and MCP tool input (redacted, see [What is sent](#what-is-sent)) goes
-to **Clef**, and to **Jev** only when Clef did not answer and a Jev key is set.
-A Clef served on your own machine (the default URL) keeps every call on the
-machine; a remote `GATE_CLEF_URL` or Jev sends it away. To keep calls strictly
-local, set `GATE_JEV_ENABLED=0`.
+Separately, and also off by default, `GATE_ENV_GUARD=1` blocks Read/Edit/Write
+of `.env` files.
 
-**Defaults (both backends on, no Jev key, no local Clef): every Bash and MCP
-call asks**, with `clef-unavailable: network error`, because no classifier can
-answer. Start a local Clef, set `TYPESAFE_API_KEY`, or choose a backend with
-`GATE_CLEF_ENABLED=0` / `GATE_JEV_ENABLED=0`. With **no usable backend** (for
-example `GATE_CLEF_ENABLED=0` and no Jev key) the session **halts**, see
-[Halt](#halt-no-usable-classifier).
-
-- **Asks, never allows.** The hook prints `ask`, nothing, or (only when the
-  session is halted) `deny`. When it prints nothing, Claude Code's own
-  permission rules and mode decide, so the plugin can only add prompts and
-  never removes one.
-- **A classifier decides; if none can, a person does.** A usable backend that
-  does not answer (timeout, HTTP error, network error, malformed answer) is
-  skipped for the next one. When all usable backends fail, the call asks with
-  a warning.
-- **No usable classifier halts the session.** Every Bash/MCP call is denied
-  and every prompt is rejected until you fix a setting or set `GATE_ENABLED=0`.
+- **Asks or stops, never allows.** The hook prints `ask`, nothing, or (when it
+  cannot check a call) `deny` and stops Claude. When it prints nothing, Claude
+  Code's own permission rules and mode decide, so the plugin can only add
+  prompts and never removes one.
 - **No rules, no parser.** It judges the command text as the classifier sees it.
-- **`.env` files are protected twice.** Read/Edit/Write of them is blocked, and
-  a Bash or MCP call that mentions one is never sent to a classifier.
+- **Privacy depends on the backend.** A Clef on your own machine keeps every
+  call local; a remote `GATE_CLEF_URL` or Jev sends the redacted call away (see
+  [What is sent](#what-is-sent)).
 
 ## Install
 
@@ -46,261 +35,143 @@ example `GATE_CLEF_ENABLED=0` and no Jev key) the session **halts**, see
 /plugin install destructive-guard@gep-claude-marketplace
 ```
 
-Install it once at user scope to protect every session. Run a local Clef, or
-set your Jev key in the `env` block of `~/.claude/settings.json`, or both:
+Install it once at user scope, then enable a classifier in the `env` block of
+`~/.claude/settings.json`, for example a local Clef:
 
 ```json
-{ "env": { "TYPESAFE_API_KEY": "..." } }
+{ "env": { "GATE_CLEF_ENABLED": "1" } }
 ```
 
-Requires **Python >= 3.14** (standard library only, no packages to install).
-The hooks use `GATE_INFRA_PYTHON` if set, else `python3.14`, else `python3`
-from `PATH`, and start it in isolated mode (`-I`). With no suitable Python
-(missing, or older than 3.14, as the system `python3` often is), every gated
-call asks with `plugin-fault: no Python >= 3.14 found` and a warning; it never
-allows, and it never halts (the prompt gate stays silent). Install 3.14 with
-Homebrew (`brew install python@3.14`), `uv python install 3.14`, pyenv
-(`pyenv install 3.14`) or from python.org, and, if it is not first on `PATH`
-as `python3.14`/`python3`, set `GATE_INFRA_PYTHON` to its path.
+or Jev:
+
+```json
+{ "env": { "GATE_JEV_ENABLED": "1", "TYPESAFE_API_KEY": "..." } }
+```
+
+Enable both to have Jev take over when Clef cannot answer.
+
+Requires **Python >= 3.14** (standard library only, no packages to install)
+once a classifier is enabled. The hook uses `GATE_INFRA_PYTHON` if set, else
+`python3.14`, else `python3` from `PATH`, and starts it in isolated mode
+(`-I`). With no suitable Python every Bash and MCP call stops with
+`plugin-fault: no Python >= 3.14 found`. Install 3.14 with Homebrew
+(`brew install python@3.14`), `uv python install 3.14`, pyenv or python.org,
+and set `GATE_INFRA_PYTHON` if it is not first on `PATH`. With no classifier
+enabled no Python is started.
 
 ## How it works
 
-The plugin registers four hooks in `hooks/hooks.json`:
+The plugin registers two hooks in `hooks/hooks.json`:
 
 | Hook | Matches | Job |
 | --- | --- | --- |
-| `PreToolUse` → `hooks/gate.sh` | `Bash`, `mcp__.*` | Ask the classifiers (Clef, then Jev) whether the call is risky; print `ask`, `deny` (halted) or nothing |
-| `PreToolUse` → `hooks/env-guard.sh` | `Read`, `Edit`, `Write` | Block access to `.env` files |
-| `SessionStart` → `hooks/session-start.sh` | every session | Warn once about misconfiguration; report a halt |
-| `UserPromptSubmit` → `hooks/prompt-gate.sh` | every prompt | Reject the prompt while the session is halted |
+| `PreToolUse` → `hooks/gate.sh` | `Bash`, `mcp__.*` | Ask the enabled classifiers (Clef, then Jev) whether the call is risky; print `ask`, nothing, or the halt |
+| `PreToolUse` → `hooks/env-guard.sh` | `Read`, `Edit`, `Write` | With `GATE_ENV_GUARD=1`: block access to `.env` files |
 
 ### A Bash or MCP call
 
-`gate.sh` finds a Python >= 3.14 and runs the hook. The hook reads the tool
-call, redacts it and sends it to the first usable backend, which returns a
-probability for each choice of the prompt (by default `read_only`,
-`reversible_change`, `destructive`). The **risk** is the sum of the
-probabilities of the "ask" choices. Above `GATE_JEV_ESCALATE_THRESHOLD`
-(default `0.5`) the hook prints `ask`; otherwise it prints nothing, and Claude
-Code's own permission rules and mode decide as if the plugin were not
-installed.
-
-A backend is **usable** when it is enabled (`GATE_CLEF_ENABLED`,
-`GATE_JEV_ENABLED`) and its settings are valid (Jev needs `TYPESAFE_API_KEY`;
-Clef needs a valid URL, a key is optional). Unusable backends are skipped. A
-usable backend that does not answer falls through to the next one; the first
-answer decides.
-
 ```mermaid
 flowchart TD
-    A["Claude wants to run a Bash command or MCP tool"] --> B{"GATE_ENABLED?"}
-    B -->|0| N["No decision:<br/>Claude Code permissions apply"]
-    B -->|1| C{"Python >= 3.14 found?"}
-    C -->|no| F["ASK + warning<br/>plugin-fault"]
-    C -->|yes| D{"Hook input readable,<br/>no internal error?"}
-    D -->|no| F
-    D -->|yes| H0{"Any usable backend?<br/>flags valid, Clef or Jev enabled and configured"}
-    H0 -->|no| HALT["DENY + stop Claude<br/>session halted"]
-    H0 -->|yes| E{"Call mentions a .env file?"}
-    E -->|yes| W["Not sent to a classifier.<br/>No decision + warning"]
-    E -->|no| R["Redact secrets"]
-    R --> CL{"Clef usable?"}
-    CL -->|yes| CA["POST to Clef"]
-    CA --> CB{"Usable answer within<br/>GATE_CLEF_TIMEOUT_MS?"}
-    CB -->|yes| J
-    CB -->|no| JV{"Jev usable?"}
+    A["Claude wants to run a Bash command or MCP tool"] --> B{"GATE_CLEF_ENABLED or<br/>GATE_JEV_ENABLED on?"}
+    B -->|no| N["No decision:<br/>Claude Code as without the plugin"]
+    B -->|yes| C{"Python >= 3.14, hook input readable,<br/>no internal error?"}
+    C -->|no| H["HALT: deny + stop Claude<br/>plugin-fault: ..."]
+    C -->|yes| R["Redact secrets"]
+    R --> CL{"Clef enabled?"}
+    CL -->|yes| CA{"Clef configured and answers<br/>within GATE_CLEF_TIMEOUT_MS?"}
+    CA -->|yes| J{"risk > threshold?"}
+    CA -->|no| JV{"Jev enabled?"}
     CL -->|no| JV
-    JV -->|yes| JA["POST to Jev"]
-    JA --> JB{"Usable answer within<br/>GATE_JEV_TIMEOUT_MS?"}
-    JB -->|yes| J{"risk > threshold?"}
-    JB -->|no| U["ASK + warning<br/>clef-unavailable; jev-unavailable"]
+    JV -->|yes| JA{"Jev configured and answers<br/>within GATE_JEV_TIMEOUT_MS?"}
+    JA -->|yes| J
+    JA -->|no| U["HALT: deny + stop Claude<br/>clef-unavailable; jev-unavailable"]
     JV -->|no| U
     J -->|yes| K["ASK<br/>clef: or jev: choice p=... risk=..."]
     J -->|no| N
 ```
 
-Every outcome is **ask**, **no decision** or, only in the halted state,
-**deny**. There is no path to `allow`. A settings `deny` rule still wins over
-the hook's `ask`, and an `ask` prompts even for allow-listed commands and in
-bypass mode (see [Claude Code assumptions](#claude-code-assumptions)).
+The enabled backend returns a probability for each choice of the prompt (by
+default `read_only`, `reversible_change`, `destructive`). The **risk** is the
+sum of the probabilities of the "ask" choices. Above
+`GATE_JEV_ESCALATE_THRESHOLD` (default `0.5`) the hook prints `ask`; otherwise
+it prints nothing.
 
-### The exchange with a classifier
+An enabled backend that gives no answer falls through to the next one: it is
+misconfigured (Jev without `TYPESAFE_API_KEY`, a bad URL or timeout, an
+unreadable `GATE_*_ENABLED` value), or it timed out, returned an HTTP error,
+could not be reached or sent a malformed answer. A misconfigured backend is not
+contacted. Retries on HTTP 429/529 happen inside each backend's timeout budget.
 
-```mermaid
-sequenceDiagram
-    participant CC as Claude Code
-    participant G as gate hook
-    participant C as Clef
-    participant J as Jev API
-    CC->>G: PreToolUse JSON (tool name, input)
-    G->>G: redact credentials, env assignments,<br/>long hex/base64, SQL literals
-    G->>C: POST prompt + redacted call<br/>(Bearer only if GATE_CLEF_API_KEY)
-    alt Clef answers in time
-        C-->>G: probabilities per choice
-        G-->>CC: ask (risk above threshold) or nothing
-    else Clef down, or not usable
-        G->>J: POST the same request<br/>(Bearer TYPESAFE_API_KEY)
-        alt Jev answers in time
-            J-->>G: probabilities per choice
-            G-->>CC: ask (risk above threshold) or nothing
-        else Jev down, or not usable
-            G-->>CC: ask + systemMessage warning
-        end
-    end
-    opt GATE_LOG set
-        G->>G: append one JSON line (redacted)
-    end
+### The halt
+
+When an enabled gate cannot check a call, it does not let the call through and
+does not ask a question it cannot back up. It **denies the call and stops
+Claude** (`permissionDecision: deny`, `continue: false`), and shows the error as
+`systemMessage`, for example:
+
+```text
+destructive-guard: cannot check this call: Clef could not be reached; Jev is misconfigured (TYPESAFE_API_KEY is not set). Claude was stopped. GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off.
 ```
 
-Retries on HTTP 429/529 happen inside each backend's timeout budget. Only the
-redacted call and the prompt leave the machine; see [What is sent](#what-is-sent).
-
-### Halt: no usable classifier
-
-When `GATE_ENABLED=1` and **no backend is usable**, the gate cannot do its job
-and stops the session instead of letting calls through unjudged:
-
-- **Session start** shows an error naming each backend's problem.
-- **Every user prompt is rejected** (`UserPromptSubmit`, `decision: block`).
-- **Every Bash and MCP call is denied** and Claude stops (`permissionDecision:
-  deny`, `continue: false`), even a call that mentions `.env`, and even with
-  an allow rule or in bypass mode.
-
-The way out: fix the setting the message names, or set `GATE_ENABLED=0`.
-Read/Edit/Write calls are not part of the halt (the `.env` guard still runs).
-A bad `GATE_*` flag (for example `GATE_ENV_GUARD=maybe` or
-`GATE_CLEF_ENABLED=maybe`) halts too: the gate cannot tell what you meant.
-A bad value that both backends share (`GATE_JEV_ESCALATE_THRESHOLD`,
-`GATE_JEV_PROMPT`, `GATE_JEV_INSTRUCTIONS`, ...) makes both unusable and halts;
-a bad value of one backend (`GATE_JEV_TIMEOUT_MS`, `GATE_CLEF_URL`) only skips
-that backend. **No Python is not a halt**: `gate.sh` asks on every call, session
-start warns, and the prompt gate stays silent. A plugin fault in the prompt
-gate never blocks a prompt.
-
-```mermaid
-flowchart TD
-    S["GATE_ENABLED=1"] --> U{"Any usable backend?"}
-    U -->|yes| OK["Normal operation:<br/>fallback chain"]
-    U -->|no| H["Halted"]
-    H --> H1["Session start: error with the reasons"]
-    H --> H2["Prompt: blocked with the same text"]
-    H --> H3["Bash or MCP call: DENY + stop Claude"]
-    H --> H4["Read / Edit / Write: env guard only"]
-    X["Fix the setting<br/>or GATE_ENABLED=0"] --> OK
-```
+The halt is per call: your next prompt runs normally, and the next Bash or MCP
+call is checked again. It also applies with an allow rule and in bypass mode
+(A10). Read/Edit/Write are never halted.
 
 ### Files: the `.env` guard
 
-`env-guard.sh` runs without Python. It looks only at the file name of a
-Read, Edit or Write: `.env`, `.env.*` and `*.env` are blocked, `.env.example`
-is allowed, and `GATE_ENV_GUARD=0` turns the guard off.
-
-```mermaid
-flowchart LR
-    A["Read / Edit / Write"] --> B{"GATE_ENABLED and<br/>GATE_ENV_GUARD on?"}
-    B -->|no| P["Pass through"]
-    B -->|yes| C{"File name is .env, .env.*<br/>or *.env, not .env.example?"}
-    C -->|yes| X["Blocked"]
-    C -->|no| P
-```
-
-### Session start
-
-Once per session the plugin checks its settings and shows at most one message.
-It never contacts a backend. Halted: the error text and `continue: false`
-(Claude Code ignores that at session start, A8; the prompt gate and the hook do
-the blocking). Not halted: one warning listing each skipped backend, removed
-0.8 variables, an unwritable `GATE_LOG`, or no suitable Python. A skipped
-backend is silent per call; it never asks just because a setting is wrong.
-
-```mermaid
-flowchart LR
-    S["SessionStart"] --> A{"GATE_ENABLED?"}
-    A -->|0| Q["Nothing"]
-    A -->|1| B["Read GATE_* and API keys"]
-    B --> D{"Any usable backend?"}
-    D -->|no| HL["Halt error naming each problem"]
-    D -->|yes| C{"Anything else wrong?<br/>skipped backend, old variables, log"}
-    C -->|no| Q
-    C -->|yes| W["One systemMessage warning<br/>naming the setting to fix"]
-```
-
-### The prompt gate
-
-`UserPromptSubmit` runs `hooks/prompt-gate.sh` for every prompt. It prints
-nothing, except while the session is halted: then it prints `decision: block`
-with the halt text, and Claude Code rejects the prompt and shows the reason. It
-never contacts a backend. With no suitable Python it is silent.
+`env-guard.sh` runs without Python and only with `GATE_ENV_GUARD=1`. It looks
+only at the file name of a Read, Edit or Write: `.env`, `.env.*` and `*.env`
+are blocked, `.env.example` is allowed. It is independent of the classifiers.
 
 ## What it does
 
 | Call | Result |
 | --- | --- |
+| Any call, no classifier enabled | nothing: Claude Code as without the plugin |
 | Bash command or MCP tool call, a classifier answers "risky" (risk above `GATE_JEV_ESCALATE_THRESHOLD`) | **ask**, reason `clef: <choice> p=... risk=...` or `jev: ...` (whoever answered) |
 | Same, the classifier answers "not risky" or is unsure | no decision: Claude Code's own permissions apply |
-| Clef is usable but gives no answer, Jev answers | Jev's answer decides (reason `jev: ...`) |
-| Every usable backend gives no usable answer | **ask** with a warning, reason `clef-unavailable: <cause>; jev-unavailable: <cause>` (one per backend tried) |
-| Call that mentions a `.env` file | not sent; no decision, plus a warning |
-| Plugin fault: unreadable hook input, no suitable Python, internal error | **ask** with a warning, reason `plugin-fault: <cause>` |
-| No usable backend (both off, or misconfigured, or a bad flag) | **halt**: Bash/MCP call **denied**, prompts blocked, session start error |
-| Read, Edit or Write of `.env`, `.env.*`, `*.env` (not `.env.example`) | **blocked** by the env guard (`GATE_ENV_GUARD=0` turns it off). Only the file name is matched, so `config.environment.ts` is fine. |
+| Clef enabled but gives no answer, Jev answers | Jev's answer decides (reason `jev: ...`) |
+| No enabled backend gives an answer | **halt**, reason `clef-unavailable: <cause>; jev-unavailable: <cause>` (one per enabled backend) |
+| Plugin fault with a classifier enabled: unreadable hook input, no suitable Python, internal error | **halt**, reason `plugin-fault: <cause>` |
+| Read, Edit or Write of `.env`, `.env.*`, `*.env` (not `.env.example`), `GATE_ENV_GUARD=1` | **blocked**. Only the file name is matched. |
 | Any other tool | not gated |
 
 The hook never emits `allow` and cannot print it; `deny` exists only for the
-halt. That is the claim the formal model proves (see
-[Formal model](#formal-model)).
-
-### What it no longer does
-
-Version 0.8 had rule packs, a shell parser, a script scanner and fail-closed
-asks on configuration errors. All of that is gone (see
-[Migration from 0.8](#migration-from-08)). Since 2.0, **without any classifier
-the plugin halts the session** instead of running as a `.env` guard; see
-[Migration from 1.0](#migration-from-10).
+halt. That is what the formal model proves (see [Formal model](#formal-model)).
 
 ### Known blind spots
 
 - **Scripts a command runs.** `bash cleanup.sh` is judged by its text only;
-  the classifier does not see what `cleanup.sh` contains (decision D4). Same
-  for `psql -f file.sql`.
-- **`.env` calls are never judged.** A call that mentions `.env` is not sent
-  to a classifier (so its content is not leaked), which also means nothing
-  judges it; Claude Code's own permissions apply. (While halted it is denied.)
-- **Every call asks when no classifier runs.** With the defaults and no local
-  Clef and no Jev key, each Bash and MCP call asks (`clef-unavailable`), as
-  during any outage; unattended agents stop at the first call, which is
-  intended. This also holds for a broken install (bad hook input, no Python,
-  internal error, D12) until it is fixed or `GATE_ENABLED=0` is set.
-- **Worst-case latency is the sum of both budgets.** When Clef is down slowly
-  (a timeout, not a refused connection) and Jev then also fails, a call waits
-  `GATE_CLEF_TIMEOUT_MS` + `GATE_JEV_TIMEOUT_MS`, 4.5 s by default.
+  the classifier does not see what `cleanup.sh` contains. Same for
+  `psql -f file.sql`.
+- **An outage stops every call.** While no enabled classifier answers, each
+  Bash and MCP call halts. Unattended agents stop at the first call, which is
+  intended. Disable the backend that is down, or both, to get Claude Code's
+  own behaviour back.
+- **Worst-case latency is the sum of both budgets.** When Clef times out and
+  Jev then also fails, a call waits `GATE_CLEF_TIMEOUT_MS` +
+  `GATE_JEV_TIMEOUT_MS`, 4.5 s by default.
 - **A cold Clef is slow.** The first call after the model was unloaded can
-  take about 14 s, longer than the 3 s default budget: that call falls
-  through to Jev (or asks once when Jev is not usable). Warm calls take about
-  100 ms to 2 s.
+  take about 14 s, longer than the 3 s default budget: that call falls through
+  to Jev, or halts when Jev is not enabled.
 - Calls from tools other than Bash and `mcp__*` are not gated.
 
-## Warnings and what to do
+## Errors and what to do
 
-Warnings are `systemMessage` texts shown to you. Each one starts with
-`destructive-guard:`.
+Every error is shown with the halt and starts with
+`destructive-guard: cannot check this call:`; it ends with
+`GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off.`
 
-| When | Warning | What to do |
-| --- | --- | --- |
-| Session start | `no classifier available (clef: disabled by GATE_CLEF_ENABLED=0; jev: TYPESAFE_API_KEY is not set): this session is halted. Fix the setting or set GATE_ENABLED=0.` (also the reason a prompt is rejected, and the text with each denied call) | Enable a backend and fix its setting, or `GATE_ENABLED=0`. `/destructive-guard:check --config` shows what the gate sees. |
-| Session start | `jev: TYPESAFE_API_KEY is not set (skipped this session)`, `clef: GATE_CLEF_URL must use https (skipped this session)`, `jev: GATE_JEV_TIMEOUT_MS must be an integer from 1 to 30000 (skipped this session)`: one backend is skipped, the other still works | Fix the named variable, or ignore it when you want only the other backend. |
-| Session start | `GATE_JEV_ESCALATE_THRESHOLD must be a number from 0 to 1`, an unreadable or invalid prompt file, a bad `GATE_ENABLED`/`GATE_ENV_GUARD`/`GATE_*_ENABLED` value | Shared values and flags break every backend: the session halts. Fix the named variable. |
-| Session start | `ignoring the removed 0.8 variables ...` | Delete those variables from your settings (see [Migration](#migration-from-08)). |
-| Session start | `cannot write GATE_LOG <path> (<reason>): no log this session` | Point `GATE_LOG` at a writable file. Missing directories are created; this warning means the path itself cannot be written (a file in the way, no permission). |
-| Session start | `no Python >= 3.14 found (set GATE_INFRA_PYTHON): every Bash and MCP call will ask this session` | Install Python 3.14 or set `GATE_INFRA_PYTHON`. |
-| Per call | `Clef did not answer in time (3000 ms); asking you instead.` (Jev's text is the same with `Jev` and `1500 ms`; with two failures they are joined: `Clef could not be reached; Jev did not answer in time (1500 ms); asking you instead.`) | Answer the prompt. Raise `GATE_CLEF_TIMEOUT_MS` / `GATE_JEV_TIMEOUT_MS` if it repeats. |
-| Per call | `Clef returned http 503; asking you instead.` (same for Jev) | Answer the prompt; check the key and URL if it repeats (a 401/403 means a wrong key). |
-| Per call | `Clef could not be reached; asking you instead.` (same for Jev) | Start Clef, or check the network. During a long outage set `GATE_ENABLED=0`, or `GATE_CLEF_ENABLED=0` when you only use Jev. |
-| Per call | `Clef's answer was malformed; asking you instead.` (same for Jev) | Answer the prompt. If it repeats, check the URL and model setting of that backend and report it. |
-| Per call | `call mentions a .env file and was not sent to a classifier; Claude Code's permissions apply` | Nothing; this is information. |
-| Per call | `could not read the hook input`, `no Python >= 3.14 found`, `internal error (...)`; reason `plugin-fault: ...` | The install is broken: fix Python or update the plugin. `GATE_ENABLED=0` turns the gate off meanwhile. |
+| Error | What to do |
+| --- | --- |
+| `Clef did not answer in time (3000 ms)` (same for Jev with `1500 ms`) | Raise `GATE_CLEF_TIMEOUT_MS` / `GATE_JEV_TIMEOUT_MS`, or keep the model warm. |
+| `Clef returned http 503` (same for Jev) | Check the key and URL if it repeats (a 401/403 means a wrong key). |
+| `Clef could not be reached` (same for Jev) | Start Clef, or check the network; disable the backend while it is down. |
+| `Clef's answer was malformed` (same for Jev) | Check the URL and model setting of that backend. |
+| `Jev is misconfigured (TYPESAFE_API_KEY is not set)`, `Clef is misconfigured (GATE_CLEF_URL must use https)`, `... (GATE_CLEF_ENABLED must be 0 or 1, got "maybe")`, `... (GATE_JEV_ESCALATE_THRESHOLD must be a number from 0 to 1)` | Fix the named variable. |
+| `bad hook input`, `no Python >= 3.14 found (set GATE_INFRA_PYTHON)`, `internal error (...)` | The install is broken: fix Python or update the plugin. |
 
-Every per-call warning except the `.env` one ends with `GATE_ENABLED=0 turns the gate off.`
+When several enabled backends fail, their errors are joined with `; `.
 
 ## Configuration
 
@@ -313,61 +184,35 @@ current directory.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GATE_ENABLED` | `1` | `0` turns all hooks and the session warning off (no Python is started). The only off switch. |
-| `GATE_ENV_GUARD` | `1` | `0` allows Read/Edit/Write of env files. |
-| `GATE_LOG` | unset | File to append one JSON line per handled call: `ts`, `tool`, `command` or `input` (redacted; `null` when it mentions `.env`), `backend` (who answered, `null` when none), `fallback` (`[{backend, error, latencyMs}]`, the backends tried before), `probabilities`, `risk`, `usage`, `latencyMs` (all backends together), `decision` (`ask`/`deny`/`none`), `reason`, `warning`, and `misconfigured` when a setting is invalid. Missing directories are created. Not logged: calls when the gate is off, plugin faults that stop before Python runs (no Python, engine exit), and `.env` blocks of Read/Edit/Write. |
-| `GATE_INFRA_PYTHON` | unset | Python interpreter for the hooks and the check script (see [Install](#install)). A broken value is a plugin fault, with no fallback. |
-| `GATE_CLEF_ENABLED` | `1` | `0` skips Clef. |
-| `GATE_JEV_ENABLED` | `1` | `0` skips Jev (and nothing is sent to the hosted service). |
-| `GATE_CLEF_URL` | `http://localhost:11434/v1/systemone` | Clef endpoint. Same rule as Jev: `https`, or plain `http` only to `localhost`/`127.0.0.1`/`[::1]`. |
+| `GATE_CLEF_ENABLED` | `0` | `1` sends every Bash and MCP call to Clef. |
+| `GATE_JEV_ENABLED` | `0` | `1` sends every Bash and MCP call to Jev (after Clef, when Clef is enabled and gives no answer). |
+| `GATE_ENV_GUARD` | `0` | `1` blocks Read/Edit/Write of env files. Independent of the classifiers. |
+| `GATE_LOG` | unset | File to append one JSON line per checked call: `ts`, `tool`, `command` or `input` (redacted), `backend` (who answered, `null` when none), `fallback` (`[{backend, error, latencyMs}]`, the backends tried before), `probabilities`, `risk`, `usage`, `latencyMs` (all backends together), `decision` (`ask`/`deny`/`none`), `reason`, `warning`. Missing directories are created. Not logged: calls with no classifier enabled and plugin faults that stop before Python runs. |
+| `GATE_INFRA_PYTHON` | unset | Python interpreter for the hook (see [Install](#install)). A broken value is a plugin fault, with no fallback. |
+| `GATE_CLEF_URL` | `http://localhost:11434/v1/systemone` | Clef endpoint: `https`, or plain `http` only to `localhost`/`127.0.0.1`/`[::1]`. |
 | `GATE_CLEF_MODEL` | `clef` | Model name sent with the request. |
-| `GATE_CLEF_TIMEOUT_MS` | `3000` | Clef's own time budget including retries on 429/529, 1-30000. Exceeding it falls through to Jev. Covers warm calls only; a cold model load (about 14 s) falls through once. |
+| `GATE_CLEF_TIMEOUT_MS` | `3000` | Clef's own time budget including retries on 429/529, 1-30000. |
 | `GATE_CLEF_API_KEY` | unset | Optional bearer token for Clef; no `Authorization` header when unset. |
-| `TYPESAFE_API_KEY` | unset | Your Jev key. Sent only to Jev, as a bearer token. Not set = Jev is not usable (skipped, named in the session warning). |
+| `TYPESAFE_API_KEY` | unset | Your Jev key, sent only to Jev as a bearer token. Required when Jev is enabled. |
 | `GATE_JEV_URL` | `https://api.typesafe.ai/v1/systemone` | Jev endpoint. Must be `https` (plain `http` only to loopback). |
 | `GATE_JEV_MODEL` | `jev-latest` | Model name sent with the request. |
-| `GATE_JEV_TIMEOUT_MS` | `1500` | Jev's own time budget including retries on 429/529, 1-30000. The worst case per call is the sum of both budgets. |
+| `GATE_JEV_TIMEOUT_MS` | `1500` | Jev's own time budget including retries on 429/529, 1-30000. |
 | `GATE_JEV_ESCALATE_THRESHOLD` | `0.5` | Shared by both backends. Ask when the risk (the `ask` choices together) is above this, 0-1. |
 | `GATE_JEV_PROMPT` | `destructive` | Shared. Built-in prompt (`destructive`, `cloud-change`) or a path to your own prompt JSON. |
 | `GATE_JEV_INSTRUCTIONS` | unset | Shared. Replaces the prompt's question text. |
 | `GATE_JEV_CONTEXT` | unset | Shared. Replaces `context.project` (describe your project: what is precious, what is regenerable). |
 | `GATE_JEV_POLICY` | unset | Shared. Replaces `context.policy` (what needs a person). |
 
-Booleans accept `0/1`, `true/false`, `yes/no`, `on/off`. Empty values count as
-unset. An invalid value counts as a misconfigured setting, with these effects:
+Booleans accept `0/1`, `true/false`, `yes/no`, `on/off`; empty counts as unset.
+An invalid value makes the backend it belongs to misconfigured (an unreadable
+`GATE_*_ENABLED` value counts as enabled and misconfigured, a bad shared value
+makes every enabled backend misconfigured), so it gives no answer and the call
+halts unless another enabled backend answers.
 
-- a bad `GATE_ENABLED`, `GATE_ENV_GUARD`, `GATE_CLEF_ENABLED` or
-  `GATE_JEV_ENABLED` flag **halts** the session;
-- a bad shared value (threshold, prompt, instructions, context, policy) makes
-  both backends unusable and **halts**;
-- a bad value of one backend (URL, timeout, model, a missing Jev key) only
-  **skips that backend**, with one warning at session start.
-
-## Checking a call: `/destructive-guard:check`
-
-Ask Claude *"would the gate ask for `git push --force`?"* or run the skill
-directly. It runs a call through the hook's decision code with the effective
-configuration and never runs the call:
-
-```text
-$ python3 lib/check.py 'rm -rf build'
-Bash: rm -rf build
-decision: ask
-reason:   clef: destructive p=0.97 risk=0.97
-answered: clef
-```
-
-A call check runs the same chain as the hook, so it **contacts Clef and, when
-Clef does not answer, Jev** (one request each at most, the redacted call);
-never put secrets in it. The result shows who `answered` and each `fallback`
-that was tried first. With no backend answering it prints `decision: ask
-(clef-unavailable: ...; jev-unavailable: ...)` and the warning; with a `.env`
-mention it prints `decision: none` and why, without a request; when nothing is
-usable it prints `decision: deny (halted)` and contacts nothing. `--mcp <tool>
-'<json>'` checks an MCP call, `--config` (or no argument) prints the order,
-both backends (state, URL, model, timeout, key as `[set]`/`[none]`), the shared
-settings, the halt if any and the session warning, `--json` gives
-machine-readable output.
+Removed variables (ignored): `GATE_ENABLED` (3.0: turning both classifiers off
+is the off switch), and from 0.8 `GATE_JEV`, `GATE_CHECKS`, `GATE_RULES_FILE`,
+`GATE_RULES`, `GATE_DISABLE_RULES`, `GATE_STRICT`, `GATE_JEV_ALLOW_THRESHOLD`,
+`GATE_JEV_CAN_LIFT`, `GATE_JEV_SCOPE`, `GATE_JEV_LOG`.
 
 ## The classifiers: Clef and Jev
 
@@ -375,11 +220,11 @@ Both speak the same protocol (same request, same answer shape). Clef is tried
 first and is typically a local model, so calls stay on your machine and cost
 nothing; measured with the full `destructive` prompt, a new call takes about
 2 s, a repeated one about 100 ms, a cold model load about 14 s. Jev is the
-hosted fallback.
+hosted classifier.
 
 ### What is sent
 
-One HTTPS (or loopback HTTP) `POST` per backend tried, with
+One HTTPS (or loopback HTTP) `POST` per enabled backend tried, with
 `authorization: Bearer <key>` (`TYPESAFE_API_KEY` for Jev, `GATE_CLEF_API_KEY`
 for Clef only when set) and a JSON body:
 
@@ -395,19 +240,16 @@ Redaction replaces credentials in URLs (`https://user:pass@`), `Bearer`/
 `Basic`/`Token` values, values of secret-looking names (containing
 `token`, `password`/`pwd`, `secret`, `api_key`, `auth...`, `credential`,
 `private_key`) as `NAME=...`, `NAME: ...`, `--password ...` or JSON keys, all
-shell env assignments, long hex strings and long base64-like runs. **A Bash
-or MCP call that mentions an `.env` file is never sent**, whatever the
-redaction would leave. Nothing else (no file, no conversation text) leaves the
-machine. Where it goes depends on the backend: a loopback Clef keeps it on your
-machine; a remote Clef URL or Jev sends it to that service.
+shell env assignments, long hex strings and long base64-like runs. Every call
+is sent, including one that mentions a `.env` file (its file contents are
+never read). Nothing else (no file, no conversation text) leaves the machine.
 
 ### The question
 
 Default prompt `destructive` (`jev/destructive.json`): *"Could this call
 delete, overwrite or irreversibly change data or resources, on the local
 machine or in any remote service?"* with choices `read_only` and
-`reversible_change` (not risky) and `destructive` (ask). The risk is the
-probability the classifier gives the ask choices together. The prompt
+`reversible_change` (not risky) and `destructive` (ask). The prompt
 `cloud-change` (`jev/cloud-change.json`) asks before any change to cloud
 resources, infrastructure or databases instead. Select one with
 `GATE_JEV_PROMPT`; both backends use it.
@@ -418,79 +260,41 @@ id), `instructions`, `context` (`project`, `policy` strings), `criteria`
 probabilities add up to the risk) and optionally `safe` (the other choices,
 disjoint from `ask`).
 
-## Migration from 1.0
+## Migration from 2.0
 
-Version 2.0 adds Clef and the halt. **It is a breaking change:**
+Version 3.0 cuts the gate down to the two rules at the top. **It is a breaking
+change:**
 
-| Situation | 1.0 | 2.0 |
+| Situation | 2.0 | 3.0 |
 | --- | --- | --- |
-| Classifiers | Jev only | Clef first, Jev as fallback |
-| Defaults, no `TYPESAFE_API_KEY`, no local Clef | silent, only the `.env` guard | **every Bash/MCP call asks** (`clef-unavailable: network error`) |
-| Jev only, as before | the default | `GATE_CLEF_ENABLED=0` (and a key) |
-| Nothing usable (no key and Clef off, a bad flag, a bad shared value) | no decision per call, one session warning | **halt**: calls denied, prompts blocked |
-| `deny` | never | only in the halt |
-| Ask reasons | `jev: ...`, `jev-unavailable: ...` | also `clef: ...`; one `<backend>-unavailable: ...` per backend tried |
-| `.env` warning | `... not sent to Jev; ...` | `... not sent to a classifier; ...` |
-| Off switches | `GATE_ENABLED` | also `GATE_CLEF_ENABLED`, `GATE_JEV_ENABLED` |
+| Defaults | both backends on; every call asks without a local Clef or key | both off: the plugin does nothing |
+| Off switch | `GATE_ENABLED=0` | `GATE_CLEF_ENABLED=0` and `GATE_JEV_ENABLED=0` (the default) |
+| No enabled backend answers | ask with a warning | **halt**: deny + stop Claude, with the error |
+| Plugin fault | ask with a warning | **halt** (with a classifier enabled) |
+| Misconfigured enabled backend | skipped silently; halt when nothing usable | gives no answer; halts when no other backend answers |
+| Halt scope | the whole session: prompts blocked, every call denied | the one call; the next prompt and call run normally |
+| Session start warning, prompt gate | yes | removed |
+| `.env` in a Bash or MCP call | not sent, no decision | sent (redacted) and judged like any call |
+| `.env` file guard | on by default | `GATE_ENV_GUARD=1` (off by default) |
+| `/destructive-guard:check` | dry-run and config | removed |
 
-To get the 1.0 behaviour with Jev: set `GATE_CLEF_ENABLED=0` and
-`TYPESAFE_API_KEY`. The 1.0 mode "only the `.env` guard without a key" is gone:
-without a usable classifier the session halts (or set `GATE_ENABLED=0`).
-
-## Migration from 0.8
-
-Version 1.0 removes the rule gate. These variables are **ignored**, and the
-session warning names the ones you still have set:
-
-| Removed | Why |
-| --- | --- |
-| `GATE_JEV` | Jev is on whenever the gate is enabled (D2). No key = misconfigured. Use `GATE_ENABLED=0` to turn everything off. |
-| `GATE_CHECKS`, `GATE_RULES_FILE`, `GATE_RULES`, `GATE_DISABLE_RULES` | No rule packs, no rules files, no rule ids. To change what asks, change the Jev prompt (`GATE_JEV_PROMPT`, `GATE_JEV_POLICY`, `GATE_JEV_CONTEXT`) or the threshold. |
-| `GATE_STRICT` | No parser, so nothing is "unresolvable". |
-| `GATE_JEV_ALLOW_THRESHOLD`, `GATE_JEV_CAN_LIFT` | Jev never lifts an ask; it can only add one. |
-| `GATE_JEV_SCOPE` | Bash and MCP calls are both always sent. |
-| `GATE_JEV_LOG` | One `GATE_LOG` now carries the Jev fields. |
-
-| Situation | 0.8 | 1.0 |
-| --- | --- | --- |
-| Decision source | rule packs + script scan, Jev optional on top | Jev only |
-| Jev says safe | lifts a rule ask | no decision |
-| Jev unsure | the rule result stands | no decision |
-| Jev down, timeout, HTTP or network error, malformed answer | the rule result stands, silent | **ask** with a warning |
-| No key or invalid Jev setting | `ask gate-config:` on every call | no decision; one warning at session start |
-| No suitable Python | `ask unparsable: python unavailable` | `ask plugin-fault: no Python >= 3.14 found` with a warning |
-| Engine exception, bad hook input | `ask gate-config:` / `ask unparsable:` | `ask plugin-fault: <cause>` with a warning |
-| `.env` in a Bash call | not sent; the rule result stands | not sent; no decision plus a warning |
-| `.env` in an MCP call | `.env` lines dropped, the rest sent | not sent; no decision plus a warning |
-| Scripts a command runs | collected and sent to Jev | not collected |
-| Without a key | rules protect against destructive commands | only the `.env` guard |
-| Ask reasons | start with a rule id (`git-push-force: ...`) | `jev: ...`, `jev-unavailable: ...`, `plugin-fault: ...` |
-
-The `check` skill lost `--jev` (a call check always asks Jev) and `--cwd`.
+To keep 2.0's Clef + Jev chain, set `GATE_CLEF_ENABLED=1`, `GATE_JEV_ENABLED=1`
+and, for the file guard, `GATE_ENV_GUARD=1`.
 
 ## Troubleshooting
 
-- **Why did it ask?** The reason says: `clef:` or `jev:` that classifier judged
-  it risky, `clef-unavailable:` / `jev-unavailable:` a backend did not answer,
-  `plugin-fault:` the install is broken. Run `/destructive-guard:check
-  '<command>'`, or set `GATE_LOG=/tmp/gate.jsonl` to see backend, risk, latency
-  and warnings per call.
-- **Every call asks with `clef-unavailable: network error`.** No Clef is
-  listening at `GATE_CLEF_URL` and Jev is not usable (no key) or also failed.
-  Start Clef, set `TYPESAFE_API_KEY`, or disable the backend you do not use.
-- **"this session is halted".** No backend is usable. `/destructive-guard:check
-  --config` shows why each is not: enable one and fix its setting, or set
-  `GATE_ENABLED=0`. A prompt rejected by the halt shows the same text.
-- **It asks slowly.** Clef then Jev together can take their budgets' sum (4.5 s
-  by default). Disable the one that is down, or lower its timeout.
-- **A call asked once after a pause.** The local Clef model was unloaded and
-  took longer than `GATE_CLEF_TIMEOUT_MS` to load; keep the model warm or raise
-  the budget.
+- **Why did it ask?** The reason says which classifier (`clef:` or `jev:`)
+  judged it risky, with the choice and risk. Set `GATE_LOG=/tmp/gate.jsonl` to
+  see backend, risk, latency and errors per call.
+- **Claude stopped with `cannot check this call`.** No enabled classifier
+  answered; the error names each one's cause. Fix it, or disable that backend.
+- **It is slow.** Clef then Jev together can take their budgets' sum (4.5 s by
+  default). Disable the one that is down, or lower its timeout.
 - **It asks too often or too rarely.** Move `GATE_JEV_ESCALATE_THRESHOLD`
   (lower = more asks) or describe your project with `GATE_JEV_CONTEXT` and
   `GATE_JEV_POLICY`.
-- **Turn it off for one project:** `"GATE_ENABLED": "0"` in that project's
-  `.claude/settings.json` `env`.
+- **Turn it off for one project:** `"GATE_CLEF_ENABLED": "0"` and
+  `"GATE_JEV_ENABLED": "0"` in that project's `.claude/settings.json` `env`.
 
 ## Development
 
@@ -505,38 +309,34 @@ the suite with `env -u TYPESAFE_API_KEY` so nothing reaches the real service.
 `tests/live/` talks to the real Jev (marker `live_jev`; needs
 `TYPESAFE_API_KEY`, run with `uv run pytest -m live_jev`; CI runs it in the
 `jev-live` job) and to a local Clef (marker `live_clef`; needs a reachable
-`GATE_CLEF_URL`, run with `uv run pytest -m live_clef`; CI does not run it). `tests/test_lean_conformance.py` checks the real hook against
-the Lean model.
+`GATE_CLEF_URL`, run with `uv run pytest -m live_clef`; CI does not run it).
+`tests/test_lean_conformance.py` checks the real hook against the Lean model.
 
 | Path | What |
 | --- | --- |
-| `hooks/hooks.json` | `Bash\|mcp__.*` -> `gate.sh`; `Read\|Edit\|Write` -> `env-guard.sh`; `SessionStart` -> `session-start.sh`; `UserPromptSubmit` -> `prompt-gate.sh` |
-| `hooks/gate.sh` | Interpreter lookup, runs the hook; asks with a warning on a plugin fault (no Python, engine failure) |
-| `hooks/prompt-gate.sh` | Runs the prompt gate (silent without Python) |
-| `hooks/session-start.sh` | Runs the one-time configuration warning |
-| `hooks/env-guard.sh` | Env-file guard |
-| `lib/gate_main.py`, `lib/session_main.py`, `lib/prompt_main.py`, `lib/check.py` | Entry stubs (check the Python version, then the package) |
-| `lib/destructive_guard/config.py` | Env -> `GATE_ENABLED`, `GATE_ENV_GUARD`, `GATE_LOG`, `GATE_CLEF_ENABLED`, `GATE_JEV_ENABLED` |
+| `hooks/hooks.json` | `Bash\|mcp__.*` -> `gate.sh`; `Read\|Edit\|Write` -> `env-guard.sh` |
+| `hooks/gate.sh` | Exits silently with no classifier enabled; interpreter lookup, runs the hook; halts on a plugin fault (no Python, engine failure) |
+| `hooks/env-guard.sh` | Env-file guard (`GATE_ENV_GUARD=1`) |
+| `lib/gate_main.py` | Entry stub (checks the Python version, then the package) |
+| `lib/destructive_guard/config.py` | Env flags (`GATE_CLEF_ENABLED`, `GATE_JEV_ENABLED`, `GATE_ENV_GUARD`) and `GATE_LOG` |
 | `lib/destructive_guard/hook.py` | `GateHook`: the model's `hook` function (the fallback chain) |
-| `lib/destructive_guard/halt.py`, `prompt_gate.py` | `Halt` (one decision and text for hook, session start and prompt gate) and `PromptGate` |
-| `lib/destructive_guard/session.py` | `SessionCheck`: the model's `sessionStart` |
 | `lib/destructive_guard/outcome.py`, `down.py` | `HookOut` (cannot represent allow; deny only for the halt) and `Down` |
 | `lib/destructive_guard/jev/` | Backend configuration (Clef and Jev), prompts, redaction, request, client, judge |
-| `lib/destructive_guard/check/` | The dry run behind `lib/check.py` |
-| `jev/*.json` | Built-in Jev prompts |
+| `jev/*.json` | Built-in prompts |
 | `formal/SimpleGate.lean` | The Lean 4 model (dev-only) |
 
 ### Formal model
 
-`formal/SimpleGate.lean` is a Lean 4 model of the gate. It states and proves
-theses S1-S12: the hook never allows, and denies exactly for a tool call in the
-halted state (S1), it asks exactly when the plugin failed or a usable backend
-was reached and answered risky or no usable backend answered (S2, S10), it can
-only add prompts or deny (S5), a misconfigured backend warns once at session
-start and never per call (S9), the backends see only redacted payloads that
-mention no `.env` file (S7), Clef answers first and Jev takes over when Clef is
-down (S11), and the session halts exactly when no backend is usable (S12). The code files carry tables mapping
-each Lean function to the code that implements it, and
+`formal/SimpleGate.lean` is a Lean 4 model of the gate. It proves theses
+S1-S9: the hook never allows (S1); with no classifier enabled it prints nothing
+and the permission is exactly Claude Code's own (S2); it asks exactly when an
+enabled classifier answered risky (S3); it denies exactly when a classifier is
+enabled and the call could not be checked, and a warning comes only with that
+deny (S4, S8); it can only add prompts or deny (S5); lowering the threshold
+never removes an ask (S6); the backends see only redacted payloads, and a
+misconfigured backend is never contacted (S7); Clef answers first and Jev takes
+over when Clef gives no answer (S9). The code files carry tables mapping each
+Lean function to the code that implements it, and
 `tests/test_lean_conformance.py` runs the real hook against the model. Lean is
 a development aid: it ships as source, you never build it, and the plugin runs
 without it.
@@ -544,8 +344,8 @@ without it.
 #### Claude Code assumptions
 
 The proofs cover the hook's output. What Claude Code does with that output is
-assumed, and was checked (A1-A7 on 2026-11-22, A8-A10 for the halt later) against Claude Code **2.1.330**, using
-the docs ([hooks](https://code.claude.com/docs/en/hooks),
+assumed, and was checked against Claude Code **2.1.330**, using the docs
+([hooks](https://code.claude.com/docs/en/hooks),
 [permissions](https://code.claude.com/docs/en/permissions),
 [permission modes](https://code.claude.com/docs/en/permission-modes)) and a
 throwaway hook run with `claude -p`. The full evidence table is in the header
@@ -559,17 +359,15 @@ touches hooks or permissions.
 | A3 | No hook decision leaves the call to Claude Code's permission rules and mode. | verified | [hooks: how a hook resolves](https://code.claude.com/docs/en/hooks#how-a-hook-resolves) |
 | A4 | In `bypassPermissions` mode a hook `ask` still prompts. | verified by test only; the docs do not state it | [permission modes](https://code.claude.com/docs/en/permission-modes) |
 | A5 | In auto mode a hook `ask` is handled like any `ask` (a prompt). Protected-path and unsandboxed-retry exceptions are not modelled. | verified | [hooks: ask decisions in auto mode](https://code.claude.com/docs/en/hooks#pretooluse-ask-decisions-in-auto-mode) |
-| A6 | `systemMessage` from `PreToolUse` and `SessionStart` is shown to the user. | `PreToolUse` verified; `SessionStart` reaches the harness, display in the interactive UI is documented but not verified (no TTY in `-p`) | [hooks: JSON output](https://code.claude.com/docs/en/hooks#json-output) |
-| A7 | One `PreToolUse` output may carry both `systemMessage` and `permissionDecision: "ask"`; both take effect. | verified in default, bypass, auto and dontAsk modes | [hooks: JSON output](https://code.claude.com/docs/en/hooks#json-output) |
-| A8 | `SessionStart` cannot block or stop the session; its `systemMessage` is shown. | verified in `-p` (the session still ran); interactive display documented, not verified | [hooks: SessionStart](https://code.claude.com/docs/en/hooks) |
-| A9 | `UserPromptSubmit` `{"decision":"block","reason":...}` rejects the prompt and shows the reason. | verified in `-p` (no assistant turn); interactive mode not verified | [hooks: UserPromptSubmit](https://code.claude.com/docs/en/hooks) |
+| A6 | `systemMessage` from `PreToolUse` is shown to the user. | verified | [hooks: JSON output](https://code.claude.com/docs/en/hooks#json-output) |
+| A7 | One `PreToolUse` output may carry both `systemMessage` and `permissionDecision`; both take effect. | verified in default, bypass, auto and dontAsk modes | [hooks: JSON output](https://code.claude.com/docs/en/hooks#json-output) |
 | A10 | `PreToolUse` `permissionDecision: "deny"` with `continue: false` and `stopReason`: the call does not run and Claude stops, also with an allow rule and in bypass mode. | verified | [hooks: PreToolUse decision control](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) |
 
-If A1 or A4 stopped holding, the gate could not ask on allow-listed commands
-or in bypass mode; S5 (the plugin never weakens a permission) would still
-hold, because the plugin never allows. If A9 or A10 stopped holding, a halted
-session would no longer be stopped; the halt would degrade to its session start
-error.
+A8 and A9 (`SessionStart`, `UserPromptSubmit`) were dropped in 3.0 together
+with those hooks. If A1 or A4 stopped holding, the gate could not ask on
+allow-listed commands or in bypass mode; S5 would still hold, because the
+plugin never allows. If A10 stopped holding, the halt would deny the call
+without stopping Claude.
 
 ## Design decisions and history
 
@@ -590,7 +388,7 @@ Decisions that still bind:
   resolve against `CLAUDE_PROJECT_DIR`, else the git root.
 - **Asks or has no opinion, never allows.** This held for every version and is
   now a proved thesis (S1, S5).
-- **The `.env` guard lives here,** on by default.
+- **The `.env` guard lives here,** off by default since 3.0 (D21).
 - **Public repo hygiene.** No source-project names, no provider-specific
   prompts, and no named MCP servers. Tests use fictional tools (`cloudctl`,
   `mcp__db__execute_sql`).
@@ -707,6 +505,22 @@ no classifier runs; the halt applies to agent sessions started by the ticket
 workflow too, since the hooks are global (its orchestrator treats a denial as a
 checkpoint).
 
+
+### The simple gate (3.0, December 2026)
+
+Goal: two rules and nothing else. With a classifier enabled, every Bash and
+MCP call is checked with the prompt; with none enabled, Claude Code behaves as
+without the plugin. Everything 2.0 added beyond that was removed. Decisions,
+taken with the author:
+
+| # | Question | Decision |
+| --- | --- | --- |
+| D19 | Defaults and off switch | `GATE_CLEF_ENABLED` and `GATE_JEV_ENABLED` default to `0`; both off is the off switch. `GATE_ENABLED` is removed. Supersedes D13 and the off-switch part of D2. |
+| D20 | An enabled classifier cannot answer (down, misconfigured, plugin fault) | Print the error and halt: `deny` + `continue: false`, per call. Supersedes D11, D12, D16 and D17 (no session halt, no prompt gate, no session start warning). |
+| D21 | `.env` | The file guard stays, as a separate opt-in (`GATE_ENV_GUARD=1`). The `.env` skip in the hook is removed: every call is sent, redacted. Supersedes D9 and the `.env` part of the binding decisions. |
+| D22 | Dry-run (`/destructive-guard:check`) | Removed, and with it the workflow's `dryRunGate` and `Gate` column. Supersedes D5, D6. |
+| D23 | Lean model | Cut down to the new hook (S1-S9); A8 and A9 dropped. |
+
 ### Known gaps
 
 - Statically nothing is caught any more: Jev judges the text of the command
@@ -714,5 +528,5 @@ checkpoint).
   `psql -f file.sql` or a SQL file fed to a client is invisible to it.
 - The built-in prompts still tell the classifier that a `scripts` field may be
   present; the gate no longer sends one.
-- A8, A9 and the interactive display of the halt were verified with `claude -p`
-  only (no TTY).
+- The interactive display of the halt was verified with `claude -p` only (no
+  TTY).

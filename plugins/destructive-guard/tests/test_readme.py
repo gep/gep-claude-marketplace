@@ -34,11 +34,13 @@ def test_readme_lists_every_jev_prompt(path):
 def test_readme_documents_the_removed_variables_and_assumptions():
     for n in ("GATE_JEV", "GATE_CHECKS", "GATE_RULES_FILE", "GATE_STRICT", "GATE_JEV_SCOPE"):
         assert f"`{n}`" in README  # the migration table (the removed names are also in lib/)
-    for n in range(1, 8):
+    for n in (*range(1, 8), 10):
         assert f"| A{n} |" in README
     assert "2.1.330" in README
 
 
-@pytest.mark.parametrize("text", ["jev-unavailable:", "plugin-fault:", "GATE_ENABLED=0"])
+@pytest.mark.parametrize(
+    "text", ["jev-unavailable:", "plugin-fault:", "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."]
+)
 def test_readme_explains_the_ask_reasons(text):
     assert text in README

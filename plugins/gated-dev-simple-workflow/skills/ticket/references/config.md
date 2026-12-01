@@ -19,7 +19,6 @@ stops the run with a message (nothing is guessed).
   "devTier": "auto",
   "models": { "plan": "opus", "reviewRisk": "opus", "devWorkhorse": "sonnet" },
   "orchestratorRules": ".claude/gated-dev-rules.md",
-  "dryRunGate": false,
   "mode": "auto",
   "modes": { "heavy": { "session": "opus" }, "light": { "session": "sonnet" } },
   "modeRules": ["anything under packages/billing is at least medium"],
@@ -44,7 +43,6 @@ stops the run with a message (nothing is guessed).
 | `models` | `spec: sonnet`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `models.dev` was replaced by the three tier keys and stops with an error. |
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
 | `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Only Jira is supported; see [Tracker: Jira](#tracker-jira). |
-| `dryRunGate` | `false` | `true`: the planner dry-runs the calls it lists through `destructive-guard:check` and fills the `Gate` column of `## Gated operations` (`ask (risk 0.86)`); otherwise the column says `unknown`. Each checked call is one request to the gate's risk classifier and sends the redacted command, so it is off by default. Must be a boolean. `/ticket-flow` runs `/ticket` sessions and inherits the setting; nothing in the flow code calls the gate. |
 | `mode` | `auto` | `auto` (the session decides per ticket) or `heavy`, `medium`, `light` for every ticket. See [Modes](#modes). |
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |

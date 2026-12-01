@@ -1,7 +1,7 @@
 {
   "name": "destructive-guard",
-  "version": "2.0.0",
-  "description": "PreToolUse approval gate with two classifiers, configured through env variables. Sends each Bash and MCP call (redacted) to Clef (typically served locally) and, when Clef cannot answer, to Jev, and asks before risky ones; asks with a warning when neither answers; never allows. With no usable classifier the session halts: Bash and MCP calls are denied and prompts are blocked until a setting is fixed or GATE_ENABLED=0. Blocks .env file access. A session warning names misconfigured settings. Includes a check skill and a Lean model of the gate. Needs Python >= 3.14.",
+  "version": "3.0.0",
+  "description": "PreToolUse approval gate with two classifiers, configured through env variables and off by default. With Clef and/or Jev enabled, every Bash and MCP call is sent (redacted) with your prompt to Clef (typically served locally) and, when Clef gives no answer, to Jev; risky calls ask, others are left to Claude Code; when no enabled classifier answers, the call is denied, Claude is stopped and the error is shown. With none enabled, Claude Code behaves as without the plugin. Never allows. Optional .env file guard (GATE_ENV_GUARD=1). Includes a Lean model of the gate. Needs Python >= 3.14.",
   "author": {
     "name": "Gep"
   },

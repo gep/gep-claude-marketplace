@@ -5,10 +5,9 @@ from typing import Any, ClassVar
 
 
 class Redactor:
-    """Replaces secrets in what Jev is sent and drops .env references."""
+    """Replaces secrets in what the backends are sent."""
 
     R = "[REDACTED]"
-    ENV_LINE_REMOVED = "[line removed: .env reference]"
     # JS `\s`: ASCII whitespace plus the Unicode spaces (Python's `\s` with re.ASCII is ASCII only).
     _WS = "\t\n\v\f\r    -     　﻿"
     _SECRET_NAME = r"[\w-]*(?:token|passw(?:or)?d|pwd|secret|api[_-]?key|apikey|auth\w*|credential|private[_-]?key)[\w-]*"
@@ -35,14 +34,8 @@ class Redactor:
     )
     _HEX_RUN = re.compile(r"\b[0-9a-f]{32,}\b", _FLAGS)
     _LONG_RUN = re.compile(r"[A-Za-z0-9+/_-]{32,}={0,2}", re.ASCII)
-    _ENV_FILE = re.compile(r"(^|[^A-Za-z0-9])\.env", re.ASCII)
     _DOLLAR_QUOTED = re.compile(r"(\$[A-Za-z_]\w*\$|\$\$)[\s\S]*?\1", re.ASCII)
     _SQL_STRING = re.compile(r"'(?:[^']|'')*'")
-
-    @classmethod
-    def references_env_file(cls, command: str) -> bool:
-        """Commands that mention .env files (`.env`, `apps/x/.env.local`, `.envrc`) are never sent."""
-        return cls._ENV_FILE.search(command) is not None
 
     @staticmethod
     def _looks_encoded(run: str) -> bool:
@@ -72,19 +65,9 @@ class Redactor:
         )
 
     @classmethod
-    def redact(cls, command: str) -> str | None:
-        """The command with secrets replaced, or None when it must not be sent."""
-        if cls.references_env_file(command):
-            return None
+    def redact(cls, command: str) -> str:
+        """The command with secrets replaced."""
         return cls._redact_text(command)
-
-    @classmethod
-    def _drop_env_lines(cls, text: str) -> str:
-        """Lines that reference an .env file are removed instead of skipping the call."""
-        return "\n".join(
-            cls.ENV_LINE_REMOVED if cls.references_env_file(line) else line
-            for line in text.split("\n")
-        )
 
     @classmethod
     def _redact_sql_literals(cls, sql: str) -> str:
@@ -96,12 +79,11 @@ class Redactor:
     @classmethod
     def _redact_mcp_value(cls, value: Any, key: str) -> Any:
         if isinstance(value, str):
-            text = cls._drop_env_lines(value)
             if key in cls._SQL_KEYS:
                 return cls._redact_text(
-                    cls._redact_sql_literals(text), env_assignments=False
+                    cls._redact_sql_literals(value), env_assignments=False
                 )
-            return cls._redact_text(text)
+            return cls._redact_text(value)
         if isinstance(value, list):
             return [cls._redact_mcp_value(v, key) for v in value]
         if isinstance(value, dict):

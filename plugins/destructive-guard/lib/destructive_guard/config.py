@@ -1,14 +1,14 @@
-"""The gate's own settings from environment variables: GATE_ENABLED, GATE_ENV_GUARD, GATE_LOG and the
-backend switches GATE_CLEF_ENABLED / GATE_JEV_ENABLED.
+"""The gate's own settings from environment variables: the backend switches GATE_CLEF_ENABLED /
+GATE_JEV_ENABLED (both off by default), GATE_ENV_GUARD (off by default) and GATE_LOG.
 
-The per-backend variables are read by jev/backends.py. `read` is pure (env in, config out) and raises
-ConfigError for a value it does not understand.
+The per-backend variables are read by jev/backends.py. `flag` raises ConfigError for a value it does
+not understand.
 """
 
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from .errors import ConfigError
 from .paths import ProjectDir
@@ -28,7 +28,7 @@ class GateConfig:
         return s or None
 
     @classmethod
-    def _flag(cls, env: Mapping[str, str], name: str, fallback: bool) -> bool:
+    def flag(cls, env: Mapping[str, str], name: str, fallback: bool = False) -> bool:
         v = cls._value(env, name)
         if v is None:
             return fallback
@@ -40,23 +40,13 @@ class GateConfig:
         raise ConfigError(f'{name} must be 0 or 1, got "{v}"')
 
     @classmethod
-    def read(cls, env: Mapping[str, str], *, cwd: str | Path | None = None) -> dict[str, Any]:
-        """env -> {enabled, envGuard, log, clefEnabled, jevEnabled}. Raises ConfigError for a value it does not understand."""
-        log = cls.log_path(env, cwd=cwd)
-        enabled = cls._flag(env, "GATE_ENABLED", True)
-        env_guard = cls._flag(env, "GATE_ENV_GUARD", True)
-        clef_enabled = cls._flag(env, "GATE_CLEF_ENABLED", True)
-        jev_enabled = cls._flag(env, "GATE_JEV_ENABLED", True)
-        return {
-            "enabled": enabled,
-            "envGuard": env_guard,
-            "log": log,
-            "clefEnabled": clef_enabled,
-            "jevEnabled": jev_enabled,
-        }
+    def is_off(cls, env: Mapping[str, str], name: str) -> bool:
+        """The flag is unset, empty or a false value. An unreadable value is not off (it halts)."""
+        v = cls._value(env, name)
+        return v is None or v.lower() in cls._FALSE
 
     @classmethod
     def log_path(cls, env: Mapping[str, str], *, cwd: str | Path | None = None) -> str | None:
-        """GATE_LOG as an absolute path, or None. Never raises ConfigError, so a bad flag is still logged."""
+        """GATE_LOG as an absolute path, or None."""
         value = cls._value(env, "GATE_LOG")
         return None if value is None else ProjectDir.project_path(value, env, cwd if cwd is not None else os.getcwd())

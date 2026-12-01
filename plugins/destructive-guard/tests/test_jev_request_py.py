@@ -215,24 +215,26 @@ def test_retry_delay_forms():
     [({"status": 500}, {}), ({}, {"GATE_JEV_URL": DOWN})],
     ids=["http-500", "network"],
 )
-def test_failures_ask_for_bash_and_mcp(jev, go, answer, env):
+def test_failures_halt_for_bash_and_mcp(jev, go, answer, env):
     jev.answer(SAFE, **answer)
     for call in [bash("git status"), mcp(DBHOST_SQL, {"query": "SELECT 1"}), mcp(ISSUE_EDIT, {"issueIdOrKey": "PROJ-1"})]:
         out, _ = go(call, **env)
-        assert out.decision == "ask"
+        assert out.decision == "deny"
         assert out.reason.startswith("jev-unavailable: ")
-        assert out.warning.jev_unavailable
+        assert out.warning.backend
+        assert out.error is not None
 
 
-def test_env_reference_never_sent(jev, go):
+def test_env_reference_is_sent_redacted(jev, go):
     jev.answer(SAFE)
-    out, record = go(bash("cat .env"))
-    assert jev.hits == 0
-    assert out.decision == "none"
-    assert out.warning == "envReference"
-    assert record["command"] is None
-    out, _ = go(mcp(DBHOST_SQL, {"path": "apps/web/.env.local"}))
-    assert (out.decision, out.warning, jev.hits) == ("none", "envReference", 0)
+    out, record = go(bash("PASSWORD=hunter2 cat .env"))
+    assert jev.hits == 1
+    assert (out.decision, out.warning) == ("none", None)
+    assert record["command"] == "PASSWORD=[REDACTED] cat .env"
+    assert jev.bodies[0]["state"]["command"] == "PASSWORD=[REDACTED] cat .env"
+    out, record = go(mcp(DBHOST_SQL, {"path": "apps/web/.env.local"}))
+    assert (out.decision, jev.hits) == ("none", 2)
+    assert record["input"] == '{"path":"apps/web/.env.local"}'
 
 
 def test_risky_answer_asks_for_bash_and_mcp(jev, go):

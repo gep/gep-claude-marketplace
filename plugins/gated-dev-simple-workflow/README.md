@@ -497,13 +497,9 @@ denial from an approval gate (for example the `destructive-guard` plugin) is
 treated as a checkpoint, never worked around.
 
 The planner lists the calls its steps need that it judges likely to need
-approval in the plan's `## Gated operations` table (columns `Command`, `Gate`,
-`Reason`); you see that table at plan approval. `Gate` is `unknown` by
-default. With `"dryRunGate": true` in `.claude/gated-dev.json` and
-`destructive-guard` installed and enabled, the planner dry-runs each listed
-call through `destructive-guard:check` and writes the answer, for example
-`ask (risk 0.86)`. Each check is one request to the gate's risk classifier
-and sends the redacted command, which is why it is opt-in.
+approval in the plan's `## Gated operations` table (columns `Command` and
+`Reason`); you see that table at plan approval. The list is the planner's own
+judgement; whether a call really asks is decided by the gate when it runs.
 
 ## Design decisions and history
 
@@ -519,10 +515,9 @@ Decisions made with the user while porting it:
 - **Workflow and gates are separate.** The pipeline knows nothing about gate
   internals. It runs the same with or without `destructive-guard` and treats
   any gate prompt or denial as a checkpoint (`NEEDS_DECISION`), never as
-  something to work around. Its only coupling is a contract: when the gate's
-  `check` skill is installed, the planner dry-runs its calls through it.
-  Otherwise (or without `dryRunGate`) it writes `Gate: unknown`. No path into
-  the other plugin is hard-coded.
+  something to work around. It does not call into the other plugin and
+  hard-codes no path into it (the optional gate dry-run was removed in
+  0.16).
 - **Files by default, Jira optional.** The ticket is
   `<ticketsDir>/<KEY>/ticket.md`, and the key is free-form. The first port
   ruled out any tracker (2026-11-19). That was reversed on 2026-11-21: with
@@ -569,9 +564,7 @@ JavaScript. `hooks/notify.py` starts through `hooks/run-python.sh`, which
 uses the same interpreter lookup as the gate (`GATE_INFRA_PYTHON`, then
 `python3.14`, then `python3`, always with `-I`). Unlike the gate,
 notifications are best-effort: with no suitable Python the hook stays
-silent. `jq` is no longer needed. An installed `destructive-guard` older than its
-Python version has no `lib/check.py`, so the planner writes `unknown` in
-the `Gate` column.
+silent. `jq` is no longer needed.
 
 ### Class refactor (November 2026)
 
@@ -772,10 +765,15 @@ the same worktree. Binding decisions:
 ### Lean gate follow-up
 
 `destructive-guard` 1.0 decides with the Jev classifier only and has no rule
-ids. The `## Gated operations` table therefore has a `Gate` column instead of
-`Rule ID`, filled from `check` only when `dryRunGate` is true (decision D6 of
-the `destructive-guard` README, option b: a check costs a Jev request and sends the
-command).
+ids. The `## Gated operations` table therefore had a `Gate` column instead of
+`Rule ID`, filled from `check` only when `dryRunGate` was true.
+
+### Gate dry-run removed (0.16, December 2026)
+
+`destructive-guard` 2.0 dropped its `check` skill, so the planner no longer
+dry-runs its calls: the `dryRunGate` key is gone (an old config that still
+has it fails as an unknown key), and `## Gated operations` keeps only the
+`Command` and `Reason` columns, the planner's own list of calls likely to ask.
 
 ## Requirements
 

@@ -76,7 +76,8 @@ def clef_table_header():
 
 
 def _hook(prompt: str, case: dict, env: dict, tmp_path) -> tuple[str, str]:
-    """(decision, reason) of one hook run: decision is "ask" or "none"; reason is "" for none."""
+    """(decision, reason) of one hook run: decision is "ask", "none", or "deny" (the halt: Clef did not answer);
+    reason is "" for none."""
     if "bash" in case:
         stdin = HookRunner.bash_input(case["bash"], tmp_path)
     else:

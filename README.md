@@ -23,20 +23,18 @@ checkpoint, never as something to work around.
 
 Plugin `destructive-guard`. A safety net for every Claude Code session,
 whether a person or an agent is driving. Before a Bash command or an MCP tool
-call runs, a `PreToolUse` hook sends the call (with secrets redacted) to
-**Jev**, a risk classifier. When Jev judges that the call could delete,
-overwrite or irreversibly change data or resources, locally or in a remote
-service, Claude Code **asks you first**.
+call runs, a `PreToolUse` hook sends the call (with secrets redacted) and your
+prompt to a risk classifier: **Clef** (typically served locally) and/or
+**Jev** (hosted). When the classifier judges the call risky, Claude Code
+**asks you first**.
 
-- Only ever adds prompts: it never allows or denies a call by itself, so
-  your own permission rules still apply.
-- If Jev cannot answer (timeout, network, bad answer), it asks you instead
-  of guessing.
-- Blocks Read/Edit/Write of `.env` files, and never sends a call that
-  mentions one.
-- Configured only through env variables; needs `TYPESAFE_API_KEY` for
-  anything beyond the `.env` guard. Includes `/destructive-guard:check` to
-  dry-run a command, and a Lean 4 model that proves the gate's guarantees.
+- Off by default: with no classifier enabled, Claude Code behaves as without
+  the plugin. Enable one with `GATE_CLEF_ENABLED=1` or `GATE_JEV_ENABLED=1`.
+- Never allows a call by itself, so your own permission rules still apply.
+- If no enabled classifier can answer, it denies the call, stops Claude and
+  shows the error, instead of guessing.
+- Optional `.env` file guard (`GATE_ENV_GUARD=1`). Configured only through env
+  variables; includes a Lean 4 model that proves the gate's guarantees.
 - Needs Python >= 3.14 (standard library only).
 
 ```text

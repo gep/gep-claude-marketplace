@@ -1,19 +1,18 @@
 """The classifier backends' settings: Clef and Jev, each read by the same per-backend reader.
 
-Model -> code (formal/SimpleGate.lean, `BState`, `Setting`, `usable`, `issues`):
+Model -> code (formal/SimpleGate.lean, `BState`, `Setting`, `enabled`):
 
 | Lean                                   | Python                                                                  |
 | -------------------------------------- | ----------------------------------------------------------------------- |
 | `Backend.clef` / `Backend.jev`         | `BackendSpec.name` `"clef"` / `"jev"`; `Backends.ORDER` is `order`      |
-| `BState.off`                           | `BackendState.kind == "off"` (`GATE_<NAME>_ENABLED=0`)                  |
-| `BState.bad why`                       | `kind == "bad"`, `error` a `JevConfigError` whose `kind` is the `why`   |
+| `BState.off`                           | `BackendState.kind == "off"` (`GATE_<NAME>_ENABLED` unset or false)     |
+| `BState.bad`                           | `kind == "bad"`, `error` a `JevConfigError` naming the problem          |
 | `BState.ok`                            | `kind == "ok"`, `config` the settings dict                              |
 | `Setting`                              | `Backends` (`clef`, `jev` states)                                       |
-| `usable s`                             | `Backends.usable` (configs of the `ok` states, Clef first)              |
-| `issues s`                             | `Backends.issues` (`[(name, JevConfigError)]`, `bad` states only)       |
+| `enabled s`                            | `Backends.enabled` (the non-`off` states, Clef first)                   |
 
-`SessionIssue` (noKey, badUrl, badPrompt, badValue) is `JevConfigError.kind`. A bad shared value
-(threshold, prompt) makes every enabled backend `bad`; a disabled backend stays `off`.
+A bad shared value (threshold, prompt) makes every enabled backend `bad`; an unreadable
+`GATE_<NAME>_ENABLED` makes that backend `bad`; a disabled backend stays `off`.
 """
 
 import os
@@ -24,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import GateConfig
-from ..errors import JevConfigError
+from ..errors import ConfigError, JevConfigError
 from .config import JevConfig
 
 
@@ -137,7 +136,7 @@ class BackendConfig:
 
 
 class Backends:
-    """Clef and Jev settings: the Lean `Setting`. Clef first (D14)."""
+    """Clef and Jev settings: the Lean `Setting`. Clef first."""
 
     SPECS = (CLEF, JEV)
     ORDER = tuple(s.name for s in SPECS)
@@ -150,25 +149,29 @@ class Backends:
         return {"clef": self.clef, "jev": self.jev}[name]
 
     @property
-    def usable(self) -> list[dict[str, Any]]:
-        """Lean `usable`: the configs of the `ok` backends, in order."""
-        return [st.config for n in self.ORDER if (st := self.state(n)).kind == "ok" and st.config is not None]
+    def enabled(self) -> list[tuple[str, BackendState]]:
+        """Lean `enabled`: the backends that are not `off`, in order (`ok` and `bad`)."""
+        return [(n, st) for n in self.ORDER if (st := self.state(n)).kind != "off"]
 
     @property
-    def issues(self) -> list[tuple[str, JevConfigError]]:
-        """Lean `issues`: the enabled but misconfigured backends, in order; each error names its backend."""
-        return [(n, st.error) for n in self.ORDER if (st := self.state(n)).kind == "bad" and st.error is not None]
+    def usable(self) -> list[dict[str, Any]]:
+        """The configs of the `ok` backends, in order."""
+        return [st.config for n in self.ORDER if (st := self.state(n)).kind == "ok" and st.config is not None]
 
     @classmethod
     def read(cls, env: Mapping[str, str], *, cwd: str | Path | None = None) -> Backends:
-        """env -> both backends' states. Raises ConfigError for a bad GATE_*_ENABLED flag."""
+        """env -> both backends' states. Never raises for a setting: a bad one is that backend's `bad` state."""
         cwd = cwd if cwd is not None else os.getcwd()
-        gate = GateConfig.read(env, cwd=cwd)
-        enabled = {"clef": gate["clefEnabled"], "jev": gate["jevEnabled"]}
         shared = SharedSettings(env, cwd)
         states = {}
         for spec in cls.SPECS:
-            if not enabled[spec.name]:
+            flag = f"GATE_{spec.name.upper()}_ENABLED"
+            try:
+                on = GateConfig.flag(env, flag)
+            except ConfigError as e:
+                states[spec.name] = BackendState("bad", error=JevConfigError(str(e)).for_backend(spec.name))
+                continue
+            if not on:
                 states[spec.name] = BackendState("off")
                 continue
             try:

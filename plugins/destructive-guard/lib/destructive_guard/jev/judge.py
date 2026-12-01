@@ -9,7 +9,7 @@ Lean model (formal/SimpleGate.lean) -> code:
 | `c.escalate < risk` -> `ask`           | `risk > cfg["escalateThreshold"]` -> `HookOut("ask", ...)`   |
 | otherwise -> no decision               | `HookOut("none")`                                            |
 | `JevResult.down why`                   | no `probabilities`; `JevJudge.failure` picks `Down`          |
-| `Down.timeout/http/network/malformed`  | `Down.TIMEOUT/HTTP/NETWORK/MALFORMED` -> ask + warning (D11) |
+| `Down.timeout/http/network/malformed`  | `Down.TIMEOUT/HTTP/NETWORK/MALFORMED` -> the halt            |
 
 The reason names the backend that answered (`cfg["backend"]`, `jev` when unset): `clef: <choice> p=… risk=…`
 or `jev: …`. The chain (`consult`) is in `hook.GateHook.decide`.
@@ -19,12 +19,13 @@ from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from ..outcome import Down, Failure, HookOut
+from ..down import Down
+from ..outcome import Failure, HookOut
 from .request import JevRequest
 
 
 class JevJudge:
-    """Risky answer -> ask; safe or uncertain answer -> no decision; backend down -> ask with a warning (D11)."""
+    """Risky answer -> ask; safe or uncertain answer -> no decision; backend down -> the halt."""
 
     @staticmethod
     def _fmt(p: float) -> str:

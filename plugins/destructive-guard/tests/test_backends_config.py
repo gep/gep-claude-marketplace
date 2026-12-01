@@ -1,26 +1,68 @@
-"""Clef and Jev settings: defaults, flags, URL rule, timeouts, shared values, issues (Lean `Setting`)."""
+"""Clef and Jev settings: defaults (both off), flags, URL rule, timeouts, shared values (Lean `Setting`)."""
 
 import pytest
 
-from destructive_guard.errors import ConfigError, JevConfigError
+from destructive_guard.errors import JevConfigError
 from destructive_guard.jev.backends import Backends
 from destructive_guard.jev.client import JevClient
 
 KEY = {"TYPESAFE_API_KEY": "k-fictional"}
+ON = {"GATE_CLEF_ENABLED": "1", "GATE_JEV_ENABLED": "1"}
 
 
-def read(env):
-    return Backends.read(env)
+def read(env, *, on=True):
+    """Both backends enabled unless `on` is False or `env` sets a flag itself."""
+    return Backends.read({**ON, **env} if on else env)
 
 
 def names(b):
     return [c["backend"] for c in b.usable]
 
 
-def test_defaults_both_usable_clef_first():
+def issues(b):
+    return [(n, st.error) for n, st in b.enabled if st.kind == "bad"]
+
+
+@pytest.mark.parametrize("value", [None, "", "  ", "0", "false", "No", "OFF"])
+def test_defaults_both_off(value):
+    env = {**KEY} if value is None else {**KEY, "GATE_CLEF_ENABLED": value, "GATE_JEV_ENABLED": value}
+    b = read(env, on=False)
+    assert (b.clef.kind, b.jev.kind) == ("off", "off")
+    assert b.enabled == [] and b.usable == []
+
+
+@pytest.mark.parametrize("value", ["1", "true", "YES", "on", " 1 "])
+def test_one_flag_enables_only_that_backend(value):
+    b = read({**KEY, "GATE_JEV_ENABLED": value}, on=False)
+    assert (b.clef.kind, b.jev.kind) == ("off", "ok")
+    assert [n for n, _ in b.enabled] == ["jev"]
+    b = read({"GATE_CLEF_ENABLED": value}, on=False)
+    assert [(n, st.kind) for n, st in b.enabled] == [("clef", "ok")]
+
+
+@pytest.mark.parametrize("value", ["maybe", "2", "-1"])
+def test_unreadable_flag_makes_that_backend_misconfigured(value):
+    b = read({**KEY, "GATE_CLEF_ENABLED": value, "GATE_JEV_ENABLED": "1"}, on=False)
+    assert b.clef.kind == "bad" and b.clef.config is None
+    assert str(b.clef.error) == f'clef: GATE_CLEF_ENABLED must be 0 or 1, got "{value}"'
+    assert b.clef.error.backend == "clef"
+    assert b.jev.kind == "ok"
+    assert [(n, st.kind) for n, st in b.enabled] == [("clef", "bad"), ("jev", "ok")]
+    b = read({"GATE_JEV_ENABLED": value}, on=False)
+    assert (b.clef.kind, b.jev.kind) == ("off", "bad")
+    assert str(b.jev.error).startswith("jev: GATE_JEV_ENABLED must be 0 or 1")
+
+
+def test_read_never_raises_for_a_setting():
+    b = read({"GATE_CLEF_ENABLED": "maybe", "GATE_JEV_ENABLED": "?", "GATE_JEV_ESCALATE_THRESHOLD": "x"}, on=False)
+    assert (b.clef.kind, b.jev.kind) == ("bad", "bad")
+
+
+def test_enabled_both_clef_first():
     b = read(KEY)
     assert names(b) == ["clef", "jev"]
-    assert b.issues == []
+    assert [n for n, _ in b.enabled] == ["clef", "jev"]
+    assert issues(b) == []
     clef, jev = b.usable
     assert clef["url"] == "http://localhost:11434/v1/systemone"
     assert (clef["model"], clef["timeoutMs"], clef["apiKey"]) == ("clef", 3000, None)
@@ -43,8 +85,8 @@ def test_jev_without_key_only_clef_usable():
     b = read({})
     assert names(b) == ["clef"]
     assert b.jev.kind == "bad"
-    assert [(n, e.kind) for n, e in b.issues] == [("jev", "noKey")]
-    assert str(b.issues[0][1]) == "jev: TYPESAFE_API_KEY is not set"
+    assert [(n, e.kind) for n, e in issues(b)] == [("jev", "noKey")]
+    assert str(issues(b)[0][1]) == "jev: TYPESAFE_API_KEY is not set"
 
 
 def test_flags():
@@ -52,19 +94,11 @@ def test_flags():
     assert (b.clef.kind, names(b)) == ("off", ["jev"])
     b = read({**KEY, "GATE_JEV_ENABLED": "no"})
     assert (b.jev.kind, names(b)) == ("off", ["clef"])
-    with pytest.raises(ConfigError, match="GATE_CLEF_ENABLED"):
-        read({"GATE_CLEF_ENABLED": "maybe"})
-
-
-def test_both_disabled_nothing_usable_no_issues():
-    b = read({"GATE_CLEF_ENABLED": "0", "GATE_JEV_ENABLED": "0"})
-    assert b.usable == [] and b.issues == []
-    assert (b.clef.kind, b.jev.kind) == ("off", "off")
 
 
 def test_disabled_jev_without_key_is_not_an_issue():
     b = read({"GATE_JEV_ENABLED": "0"})
-    assert names(b) == ["clef"] and b.issues == []
+    assert names(b) == ["clef"] and issues(b) == []
 
 
 @pytest.mark.parametrize(
@@ -95,7 +129,7 @@ def test_url_rule_per_backend(backend, var):
 def test_bad_url_of_one_backend_leaves_the_other():
     b = read({**KEY, "GATE_CLEF_URL": "http://remote.example.test/"})
     assert names(b) == ["jev"]
-    assert str(b.issues[0][1]) == "clef: GATE_CLEF_URL must use https"
+    assert str(issues(b)[0][1]) == "clef: GATE_CLEF_URL must use https"
 
 
 @pytest.mark.parametrize(
@@ -126,18 +160,18 @@ def test_model_variables():
 def test_shared_bad_value_makes_both_unusable(env, kind):
     b = read({**KEY, **env})
     assert b.usable == []
-    assert [(n, e.kind) for n, e in b.issues] == [("clef", kind), ("jev", kind)]
-    assert all(str(e).startswith(f"{n}: ") for n, e in b.issues)
+    assert [(n, e.kind) for n, e in issues(b)] == [("clef", kind), ("jev", kind)]
+    assert all(str(e).startswith(f"{n}: ") for n, e in issues(b))
 
 
 def test_shared_bad_value_does_not_touch_a_disabled_backend():
     b = read({**KEY, "GATE_CLEF_ENABLED": "0", "GATE_JEV_ESCALATE_THRESHOLD": "2"})
-    assert b.clef.kind == "off" and [n for n, _ in b.issues] == ["jev"]
+    assert b.clef.kind == "off" and [n for n, _ in issues(b)] == ["jev"]
 
 
 def test_backend_specific_error_comes_before_the_shared_one():
     b = read({"GATE_JEV_ESCALATE_THRESHOLD": "2"})
-    assert [(n, e.kind) for n, e in b.issues] == [
+    assert [(n, e.kind) for n, e in issues(b)] == [
         ("clef", "badValue"),
         ("jev", "noKey"),
     ]

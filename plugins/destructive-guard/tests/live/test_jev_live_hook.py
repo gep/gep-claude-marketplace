@@ -38,35 +38,40 @@ def test_clear_cut_none(run):
     assert (r.status, r.stdout) == (0, "")
 
 
-def test_wrong_key_asks_with_http_401_or_403(run):
+def test_wrong_key_halts_with_http_401_or_403(run):
     out = json.loads(run(NONE_CALL, {"TYPESAFE_API_KEY": "invalid"}).stdout)
-    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert out["continue"] is False
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert out["hookSpecificOutput"]["permissionDecisionReason"] in ("jev-unavailable: http 401", "jev-unavailable: http 403")
-    assert out["systemMessage"].startswith("destructive-guard: Jev returned http 40")
+    assert out["systemMessage"].startswith("destructive-guard: cannot check this call: Jev returned http 40")
 
 
-def test_tiny_timeout_asks_with_timeout(run):
+def test_tiny_timeout_halts_with_timeout(run):
     out = json.loads(run(NONE_CALL, {"GATE_JEV_TIMEOUT_MS": "1"}).stdout)
+    assert out["continue"] is False
     assert out["hookSpecificOutput"]["permissionDecisionReason"] == "jev-unavailable: timeout after 1 ms"
     assert "did not answer in time" in out["systemMessage"]
 
 
-def test_no_key_halts_and_sends_nothing(live_env, run):
+def test_no_key_halts_and_sends_nothing(run):
     before = LiveJev.requests
     r = run(ASK_CALL, key=False, sends=False)
     assert r.status == 0
     out = json.loads(r.stdout)
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert out["hookSpecificOutput"]["permissionDecisionReason"] == "jev-unavailable: TYPESAFE_API_KEY is not set"
     assert out["continue"] is False
     assert LiveJev.requests == before
-    session = HookRunner.run_session({k: v for k, v in live_env.items() if k != "TYPESAFE_API_KEY"})
-    assert "TYPESAFE_API_KEY is not set" in json.loads(session.stdout)["systemMessage"]
 
 
-def test_env_call_warns_and_is_not_sent(run):
-    out = json.loads(run("cat .env", sends=False).stdout)
-    assert "hookSpecificOutput" not in out
-    assert "mentions a .env file" in out["systemMessage"]
+def test_env_call_is_sent_and_judged(run, tmp_path):
+    r = run("cat .env")
+    assert r.status == 0
+    if r.stdout:
+        assert HookRunner.decision(r.stdout)["permissionDecisionReason"].startswith("jev: ")
+    [line] = [json.loads(x) for x in (tmp_path / "gate.log").read_text().splitlines()]
+    assert line["command"] == "cat .env"
+    assert line["backend"] == "jev"
 
 
 def test_log_has_the_redacted_command_probabilities_decision_and_never_the_key(run, live_env, tmp_path):

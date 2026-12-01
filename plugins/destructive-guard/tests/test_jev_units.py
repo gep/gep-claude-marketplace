@@ -55,8 +55,13 @@ def redact_many(*commands):
     return jev_many("redact", *([c] for c in commands))
 
 
-def test_redact_returns_null_for_env_file_references():
-    assert redact_many("cat .env", "cat apps/x/.env.local", "source .envrc") == [None, None, None]
+def test_redact_keeps_env_file_references():
+    assert redact_many("cat .env", "cat apps/x/.env.local", "source .envrc") == [
+        "cat .env",
+        "cat apps/x/.env.local",
+        "source .envrc",
+    ]
+    assert redact_many("API_KEY=abc123 cat .env") == ["API_KEY=[REDACTED] cat .env"]
 
 
 def test_redact_strips_url_credentials():
@@ -233,8 +238,11 @@ def test_build_state_bash_payload_is_the_redacted_command_only():
     }
 
 
-def test_build_state_skips_env_references():
-    assert build_states(bash_call("cat .env"), {"tool": "mcp__x__y", "input": {"p": "a/.env.local"}}) == [None, None]
+def test_build_state_sends_env_references():
+    assert build_states(bash_call("cat .env"), {"tool": "mcp__x__y", "input": {"p": "a/.env.local"}}) == [
+        {"tool": "Bash", "command": "cat .env", "notes": []},
+        {"tool": "mcp__x__y", "input": '{"p":"a/.env.local"}', "notes": []},
+    ]
 
 
 def test_build_state_caps_command_and_notes_cut():
@@ -274,7 +282,7 @@ def test_redact_mcp_input_replaces_dollar_quoted_bodies():
     )
 
 
-def test_redact_mcp_input_redacts_nested_secrets_bearer_and_env_mentions():
+def test_redact_mcp_input_redacts_nested_secrets_and_bearer_keeps_env_mentions():
     [raw] = jev_many(
         "redact_mcp_input",
         [
@@ -293,7 +301,7 @@ def test_redact_mcp_input_redacts_nested_secrets_bearer_and_env_mentions():
     assert out["access_token"] == "[REDACTED]"
     assert out["nested"]["api_key"] == "[REDACTED]"
     assert out["nested"]["headers"] == ["Authorization: [REDACTED] [REDACTED]", "X-Other: fine"]
-    assert out["nested"]["note"] == "line one\n[line removed: .env reference]\nline three"
+    assert out["nested"]["note"] == "line one\nsee .env.local for it\nline three"
     assert out["count"] == 3
     for secret in ["tok-123", "abc.def", "value"]:
         assert secret not in raw, secret

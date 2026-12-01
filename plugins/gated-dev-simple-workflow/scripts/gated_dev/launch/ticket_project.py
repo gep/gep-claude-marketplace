@@ -19,7 +19,7 @@ class TicketProject:
     CONFIG_KEYS = frozenset(
         (
             "ticketsDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
-            "orchestratorRules", "tracker", "flow", "dryRunGate", "mode", "modes", "modeRules", "devTier",
+            "orchestratorRules", "tracker", "flow", "mode", "modes", "modeRules", "devTier",
         )
     )
     DEV_TIERS = frozenset(("auto", "godzilla", "workhorse", "pawn"))
@@ -103,9 +103,6 @@ class TicketProject:
         rules = raw.get("orchestratorRules")
         if rules is not None and (not isinstance(rules, str) or not rules or TicketProject._outside_repo(rules)):
             raise LaunchError(f"{file}: orchestratorRules must be a relative path inside the repo")
-        dry_run_gate = raw.get("dryRunGate", False)
-        if not isinstance(dry_run_gate, bool):
-            raise LaunchError(f"{file}: dryRunGate must be true or false")
         mode = raw.get("mode", "auto")
         if mode not in ("auto", *TicketProject.MODE_NAMES):
             raise LaunchError(f"{file}: mode must be one of auto, heavy, medium, light")
@@ -124,7 +121,6 @@ class TicketProject:
             "orchestratorRules": rules,
             "tracker": tracker,
             "flow": flow,
-            "dryRunGate": dry_run_gate,
             "mode": mode,
             "modes": modes,
             "modeRules": mode_rules,

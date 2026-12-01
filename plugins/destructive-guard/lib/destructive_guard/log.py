@@ -16,20 +16,8 @@ class GateLog:
         return open(path, "a", encoding="utf-8", errors="replace")
 
     @staticmethod
-    def problem(path: str | None) -> str | None:
-        """Why `path` cannot be appended to, or None. Creates the file (and its directories) like a write would."""
-        if not path:
-            return None
-        try:
-            with GateLog.open_for_append(path):
-                pass
-        except OSError as e:
-            return e.strerror or type(e).__name__
-        return None
-
-    @staticmethod
     def write(path: str | None, record: dict[str, Any]) -> None:
-        """Appends `{ts, ...record}`. The record holds only redacted text (never a `.env` call's command)."""
+        """Appends `{ts, ...record}`. The record holds only redacted text."""
         if not path:
             return
         try:
@@ -37,5 +25,5 @@ class GateLog:
             line = json.dumps({"ts": ts, **record}, ensure_ascii=False, separators=(",", ":"))
             with GateLog.open_for_append(path) as f:
                 f.write(line + "\n")
-        except Exception:  # noqa: BLE001, S110 - the log is best-effort; SessionCheck reports an unwritable path
+        except Exception:  # noqa: BLE001, S110 - the log is best-effort
             pass
