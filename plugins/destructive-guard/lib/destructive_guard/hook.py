@@ -7,7 +7,7 @@ so Claude Code's own permissions apply. An enabled backend that does not answer 
 HTTP, network, malformed) falls through to the next. No answer at all, or a plugin fault, halts: `deny` +
 `continue: false` with the error. Never `allow`.
 
-Lean model (formal/SimpleGate.lean) -> code; tests/test_lean_conformance.py checks the examples:
+Lean model (formal/SimpleGate.lean) -> code; tests/test_lean_conformance.py checks it via formal/oracle.json:
 
 | Lean                                  | Here                                                             |
 | ------------------------------------- | ---------------------------------------------------------------- |

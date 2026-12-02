@@ -352,74 +352,93 @@ theorem skips_off (e : Env) (c : Config) (s : Setting) (q : Backend → String �
   have hu : enabled s = [.jev] := by simp [enabled_eq, hc, hj]
   simp [hook, hu, consult]
 
-/-! ## Examples (default `escalate = 500`), one per row of the conformance table.
-Each `example` is preceded by a `-- example: NAME` line; `tests/test_lean_conformance.py` fails when a
-name has no test, so a new example needs a test of the same name -/
+/-! ## Examples
 
-private def env₀ : Env := ⟨id⟩
-/-- Every backend gives `r`. -/
-private def q₀ (r : JevResult) : Backend → String → JevResult := fun _ _ => r
-/-- Clef gives `rc`, Jev gives `rj`. -/
-private def q₂ (rc rj : JevResult) : Backend → String → JevResult
+Named cases, written as data so the tests can use them: `Oracle.lean` exports them to
+`oracle.json`, and `tests/test_lean_conformance.py` runs each one through the real hook under the
+same name. `examples_hold` proves every expected output here is the model's. -/
+
+/-- The identity redactor. -/
+def env₀ : Env := ⟨id⟩
+
+/-- Clef gives `rc`, Jev gives `rj`, whatever the payload. -/
+def q₂ (rc rj : JevResult) : Backend → String → JevResult
   | .clef, _ => rc
   | .jev, _ => rj
+
+/-- One named example of the hook: the inputs and the output the model must give. -/
+structure Example where
+  name : String
+  setting : Setting
+  call : Call
+  clef : JevResult
+  jev : JevResult
+  escalate : Nat := 500
+  out : HookOut
+
+/-- The model's output for an example's inputs. -/
+def Example.run (x : Example) : HookOut :=
+  hook env₀ ⟨x.escalate⟩ x.setting (q₂ x.clef x.jev) x.call
+
 private def jevOnly : Setting := ⟨.off, .ok⟩
 private def both : Setting := ⟨.ok, .ok⟩
 private def none₀ : Setting := ⟨.off, .off⟩
+private def ls : Call := .tool "ls"
+private def nothing : HookOut := ⟨.none, none⟩
+private def asks : HookOut := ⟨.ask, none⟩
+private def halts (w : Down) : HookOut := ⟨.deny, some w⟩
 
--- nothing enabled: no output, whatever happens
--- example: both_off_silent
-example : hook env₀ {} none₀ (q₀ (.answer 900)) (.tool "ls") = ⟨.none, none⟩ := by decide
--- example: both_off_bad_input_silent
-example : hook env₀ {} none₀ (q₀ (.answer 0)) .badInput = ⟨.none, none⟩ := by decide
--- Jev alone answered
--- example: answer_0
-example : hook env₀ {} jevOnly (q₀ (.answer 0)) (.tool "ls") = ⟨.none, none⟩ := by decide
--- example: answer_500
-example : hook env₀ {} jevOnly (q₀ (.answer 500)) (.tool "ls") = ⟨.none, none⟩ := by decide
--- example: answer_501
-example : hook env₀ {} jevOnly (q₀ (.answer 501)) (.tool "ls") = ⟨.ask, none⟩ := by decide
--- example: env_mention_sent
-example : hook env₀ {} jevOnly (q₀ (.answer 900)) (.tool "cat .env") = ⟨.ask, none⟩ := by decide
--- Jev alone without an answer: halt
--- example: down_timeout
-example : hook env₀ {} jevOnly (q₀ (.down .timeout)) (.tool "ls") = ⟨.deny, some .timeout⟩ := by decide
--- example: down_http
-example : hook env₀ {} jevOnly (q₀ (.down .http)) (.tool "ls") = ⟨.deny, some .http⟩ := by decide
--- example: down_network
-example : hook env₀ {} jevOnly (q₀ (.down .network)) (.tool "ls") = ⟨.deny, some .network⟩ := by decide
--- example: down_malformed
-example : hook env₀ {} jevOnly (q₀ (.down .malformed)) (.tool "ls") = ⟨.deny, some .malformed⟩ := by decide
--- example: jev_bad_halts
-example : hook env₀ {} ⟨.off, .bad⟩ (q₀ (.answer 0)) (.tool "ls") = ⟨.deny, some .misconfigured⟩ := by decide
--- the chain: Clef first, Jev on fallback
--- example: clef_answers
-example : hook env₀ {} both (q₂ (.answer 900) (.answer 0)) (.tool "ls") = ⟨.ask, none⟩ := by decide
--- example: clef_down_jev_answers
-example : hook env₀ {} both (q₂ (.down .network) (.answer 900)) (.tool "ls") = ⟨.ask, none⟩ := by decide
--- example: clef_bad_jev_answers
-example : hook env₀ {} ⟨.bad, .ok⟩ (q₂ (.answer 900) (.answer 0)) (.tool "ls") = ⟨.none, none⟩ := by decide
--- example: both_down_last_warning
-example : hook env₀ {} both (q₂ (.down .network) (.down .timeout)) (.tool "ls") = ⟨.deny, some .timeout⟩ := by decide
--- example: clef_off_jev_ok
-example : hook env₀ {} jevOnly (q₂ (.answer 900) (.answer 0)) (.tool "ls") = ⟨.none, none⟩ := by decide
--- example: clef_ok_jev_off
-example : hook env₀ {} ⟨.ok, .off⟩ (q₂ (.answer 900) (.answer 0)) (.tool "ls") = ⟨.ask, none⟩ := by decide
--- plugin faults with a backend enabled: halt
--- example: bad_input
-example : hook env₀ {} jevOnly (q₀ (.answer 0)) .badInput = ⟨.deny, some .badInput⟩ := by decide
--- example: python_missing
-example : hook env₀ {} jevOnly (q₀ (.answer 0)) .pythonMissing = ⟨.deny, some .pythonMissing⟩ := by decide
--- example: crash
-example : hook env₀ {} jevOnly (q₀ (.answer 0)) .crash = ⟨.deny, some .internalError⟩ := by decide
--- Claude Code's side
--- example: effective_ask_allow
-example : effective .ask .allow = .ask := by decide
--- example: effective_ask_deny
-example : effective .ask .deny = .deny := by decide
--- example: effective_none_allow
-example : effective .none .allow = .allow := by decide
--- example: effective_deny_allow
-example : effective .deny .allow = .deny := by decide
+def examples : List Example := [
+  -- nothing enabled: no output, whatever happens
+  { name := "both_off_silent", setting := none₀, call := ls, clef := .answer 900, jev := .answer 900, out := nothing },
+  { name := "both_off_bad_input_silent", setting := none₀, call := .badInput, clef := .answer 0, jev := .answer 0, out := nothing },
+  -- Jev alone answered
+  { name := "answer_0", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 0, out := nothing },
+  { name := "answer_500", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 500, out := nothing },
+  { name := "answer_501", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 501, out := asks },
+  { name := "env_mention_sent", setting := jevOnly, call := .tool "cat apps/web/.env.local", clef := .answer 0, jev := .answer 900, out := asks },
+  -- Jev alone without an answer: halt
+  { name := "down_timeout", setting := jevOnly, call := ls, clef := .answer 0, jev := .down .timeout, out := halts .timeout },
+  { name := "down_http", setting := jevOnly, call := ls, clef := .answer 0, jev := .down .http, out := halts .http },
+  { name := "down_network", setting := jevOnly, call := ls, clef := .answer 0, jev := .down .network, out := halts .network },
+  { name := "down_malformed", setting := jevOnly, call := ls, clef := .answer 0, jev := .down .malformed, out := halts .malformed },
+  { name := "jev_bad_halts", setting := ⟨.off, .bad⟩, call := ls, clef := .answer 0, jev := .answer 0, out := halts .misconfigured },
+  -- the chain: Clef first, Jev on fallback
+  { name := "clef_answers", setting := both, call := ls, clef := .answer 900, jev := .answer 0, out := asks },
+  { name := "clef_down_jev_answers", setting := both, call := ls, clef := .down .network, jev := .answer 900, out := asks },
+  { name := "clef_bad_jev_answers", setting := ⟨.bad, .ok⟩, call := ls, clef := .answer 900, jev := .answer 0, out := nothing },
+  { name := "both_down_last_warning", setting := both, call := ls, clef := .down .network, jev := .down .timeout, out := halts .timeout },
+  { name := "clef_off_jev_ok", setting := jevOnly, call := ls, clef := .answer 900, jev := .answer 0, out := nothing },
+  { name := "clef_ok_jev_off", setting := ⟨.ok, .off⟩, call := ls, clef := .answer 900, jev := .answer 0, out := asks },
+  -- the threshold (S6): risk 200 against several values of `escalate`
+  { name := "threshold_500_risk_200", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 200, escalate := 500, out := nothing },
+  { name := "threshold_200_risk_200", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 200, escalate := 200, out := nothing },
+  { name := "threshold_190_risk_200", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 200, escalate := 190, out := asks },
+  { name := "threshold_100_risk_200", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 200, escalate := 100, out := asks },
+  { name := "threshold_0_risk_200", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 200, escalate := 0, out := asks },
+  -- plugin faults with a backend enabled: halt
+  { name := "bad_input", setting := jevOnly, call := .badInput, clef := .answer 0, jev := .answer 0, out := halts .badInput },
+  { name := "python_missing", setting := jevOnly, call := .pythonMissing, clef := .answer 0, jev := .answer 0, out := halts .pythonMissing },
+  { name := "crash", setting := jevOnly, call := .crash, clef := .answer 0, jev := .answer 0, out := halts .internalError }
+]
+
+theorem examples_hold : examples.all (fun x => decide (x.run = x.out)) = true := by decide
+
+/-- One named example of Claude Code's side. -/
+structure EffectiveExample where
+  name : String
+  decision : HookDecision
+  claude : Perm
+  out : Perm
+
+def effectiveExamples : List EffectiveExample := [
+  { name := "effective_ask_allow", decision := .ask, claude := .allow, out := .ask },
+  { name := "effective_ask_deny", decision := .ask, claude := .deny, out := .deny },
+  { name := "effective_none_allow", decision := .none, claude := .allow, out := .allow },
+  { name := "effective_deny_allow", decision := .deny, claude := .allow, out := .deny }
+]
+
+theorem effective_examples_hold :
+    effectiveExamples.all (fun x => decide (effective x.decision x.claude = x.out)) = true := by decide
 
 end SimpleGate

@@ -1,8 +1,12 @@
-"""The real gate.sh against the Lean model (formal/SimpleGate.lean): theses S1-S9 and one test per `example`.
+"""The real gate.sh against the Lean model (formal/SimpleGate.lean): theses S1-S9 and every named example.
 
-`model` is the Lean `hook` in Python, per mille like the model. Every run goes through the real hook
-with two `JevMock`s (one standing in for Clef, one for Jev), and each output is checked against the
-model and against the theses.
+Everything the tests know about the model comes from `formal/oracle.json`, which Lean writes
+(`lake exe oracle`, see formal/Oracle.lean); Python never reads Lean source and has no copy of the
+model. The file holds the named examples (proved in Lean by `examples_hold`) and the model's output
+for a grid of inputs. CI regenerates it and fails when it differs from the committed one.
+
+Every run goes through the real hook with two `JevMock`s (one standing in for Clef, one for Jev). Its
+output must equal the model's row for the same inputs and obey the theses.
 """
 
 import json
@@ -18,7 +22,7 @@ from dg_testkit import DG
 from dg_testkit.hook import HookRunner
 from dg_testkit.jev_mock import JevMock
 
-ESCALATE = 500
+ORACLE = json.loads((DG / "formal" / "oracle.json").read_text(encoding="utf-8"))
 DOWN_URL = "http://127.0.0.1:1/v1/systemone"
 LIB = DG / "lib"
 SECRETS = ["abc123xyz", "hunter2", "abcdefSECRET", "pw9"]
@@ -31,58 +35,41 @@ OFF_VALUES = ["", "0", "false", "no", "off", " OFF "]
 # Perm order of the model: allow < ask < deny.
 RANK = {"allow": 0, "ask": 1, "deny": 2}
 
+# A concrete setting is (clef, jev), each a way to configure that backend; `STATE` maps it to the
+# model's `BState`. Order is Clef, Jev.
+BACKENDS = ("clef", "jev")
+STATE = {"off": "off", "ok": "ok", "badUrl": "bad", "noKey": "bad", "badFlag": "bad"}
+# The concrete way a model `bad` backend is set up in the examples.
+BAD = {"clef": "badUrl", "jev": "noKey"}
+FAULTS = ("badInput", "pythonMissing", "crash")
+Result = tuple[str, object]
+Row = dict
+
+
+def result(r: list | None) -> Result | None:
+    return None if r is None else (r[0], r[1])
+
+
+def row_key(clef: str, jev: str, call: str, q: dict[str, Result] | None) -> tuple:
+    return clef, jev, call, None if q is None else (q["clef"], q["jev"])
+
+
+GRID: dict[tuple, Row] = {
+    row_key(r["clef"], r["jev"], r["call"], r["q"] and {b: result(r["q"][b]) for b in BACKENDS}): r
+    for r in ORACLE["grid"]
+}
+EFFECTIVE = {(r["decision"], r["claude"]): r["out"] for r in ORACLE["effective"]}
+EXAMPLES: dict[str, Row] = {x["name"]: x for x in ORACLE["examples"]}
+
+
+def model(setting: tuple[str, str], call: str, q: dict[str, Result] | None = None) -> Row:
+    """The model's row for a concrete setting and call; `q` (each backend's result) for tool calls."""
+    return GRID[row_key(STATE[setting[0]], STATE[setting[1]], call, q if call == "tool" else None)]
+
 
 def effective(decision: str, claude: str) -> str:
     """The model's `effective`: a hook decision on top of Claude Code's own permission."""
-    if decision == "none":
-        return claude
-    if decision == "deny":
-        return "deny"
-    return "deny" if claude == "deny" else "ask"
-
-
-# A setting is (clef, jev), each a way to configure that backend; `STATE` maps it to the model's `BState`.
-# Order is Clef, Jev.
-BACKENDS = ("clef", "jev")
-STATE = {"off": "off", "ok": "ok", "badUrl": "bad", "noKey": "bad", "badFlag": "bad"}
-Result = tuple[str, object]
-PLUGIN_FAULTS = {"badInput": "badInput", "pythonMissing": "pythonMissing", "crash": "internalError"}
-
-
-def enabled(setting: tuple[str, str]) -> list[str]:
-    """The Lean `enabled`: every backend that is not off, in order."""
-    return [b for b, s in zip(BACKENDS, setting, strict=True) if STATE[s] != "off"]
-
-
-def query(setting: tuple[str, str], q: dict[str, Result], backend: str) -> Result:
-    """The Lean `query`: a misconfigured backend is not contacted."""
-    s = dict(zip(BACKENDS, setting, strict=True))[backend]
-    return ("down", "misconfigured") if STATE[s] == "bad" else q[backend]
-
-
-def consult(setting: tuple[str, str], q: dict[str, Result]) -> Result:
-    """The Lean `consult`: the first answer, else the last enabled backend's `down`."""
-    result: Result = ("down", "internalError")
-    for b in enabled(setting):
-        result = query(setting, q, b)
-        if result[0] == "answer":
-            return result
-    return result
-
-
-def model(setting: tuple[str, str], call: str, q: Result | dict[str, Result]) -> tuple[str, str | None]:
-    """The Lean `hook`: (decision, warning). `call` is tool | badInput | pythonMissing | crash.
-
-    `q` is one result for every backend, or {"clef": ..., "jev": ...}."""
-    if not enabled(setting):
-        return "none", None
-    if call in PLUGIN_FAULTS:
-        return "deny", PLUGIN_FAULTS[call]
-    qs = q if isinstance(q, dict) else dict.fromkeys(BACKENDS, q)
-    kind, value = consult(setting, qs)
-    if kind == "down":
-        return "deny", str(value)
-    return ("ask", None) if int(value) > ESCALATE else ("none", None)  # type: ignore[call-overload]
+    return EFFECTIVE[(decision, claude)]
 
 
 # The halt's error text -> the model's `Down`. A backend failure names the backend (`Clef ...`, `Jev ...`);
@@ -152,12 +139,17 @@ def read(stdout: str) -> Out:
     return Out(stdout, decision, warning, reason, error)
 
 
-def check_theses(out: Out, expected: tuple[str, str | None], setting: tuple[str, str], answered: bool) -> None:
-    assert (out.decision, out.warning) == expected
+def answered(row: Row) -> bool:
+    return row["chain"] is not None and row["chain"][0] == "answer"
+
+
+def check_theses(out: Out, row: Row) -> None:
+    """The real output equals the model's row and obeys the theses."""
+    assert (out.decision, out.warning) == (row["decision"], row["warning"])
     # S1: never allow.
     assert out.decision != "allow"
     # S2: nothing enabled -> no output at all.
-    if not enabled(setting):
+    if not row["enabled"]:
         assert out.stdout == ""
     # S4: a warning comes exactly with the deny.
     assert (out.warning is not None) == (out.decision == "deny")
@@ -168,12 +160,12 @@ def check_theses(out: Out, expected: tuple[str, str | None], setting: tuple[str,
     if out.decision == "none":
         assert all(effective("none", c) == c for c in RANK)
     # S8 (converse): an answered call never halts.
-    if answered:
+    if answered(row):
         assert out.decision != "deny"
 
 
-# Backend behaviours: name -> (mock kwargs, extra env for that backend, the model's q). `JEV` in the
-# extra env is renamed to `CLEF` when the case is used for Clef.
+# Backend behaviours: name -> (mock kwargs, extra env for that backend, the model's result). `JEV` in
+# the extra env is renamed to `CLEF` when the case is used for Clef.
 CASES = {
     "timeout": ({"kind": "hang"}, {}, ("down", "timeout")),
     "http500": ({"status": 500}, {}, ("down", "http")),
@@ -186,6 +178,10 @@ CASES = {
     "risk-501": ({"probs": JevMock.probs(0.499, 0, 0.25, 0.251)}, {}, ("answer", 501)),
     "risk-900": ({"probs": JevMock.probs(0.1, 0, 0.4, 0.5)}, {}, ("answer", 900)),
 }
+# The model's result -> the first case that produces it.
+CASE_OF: dict[Result, str] = {}
+for _name, (_, _, _q) in CASES.items():
+    CASE_OF.setdefault(_q, _name)
 TOOLS = {
     "bash": HookRunner.bash_input(SECRET_BASH, "/tmp"),
     "mcp": HookRunner.mcp_input("mcp__db__execute_sql", SECRET_MCP, "/tmp"),
@@ -250,10 +246,10 @@ JEV_SETTINGS = [JEV_ONLY, ("off", "noKey"), ("off", "badUrl"), ("off", "badFlag"
 @pytest.mark.parametrize("jev_case", list(CASES))
 @pytest.mark.parametrize("tool", list(TOOLS))
 def test_jev_alone(gate, jev, clef, setting, jev_case, tool):
-    expected = model(setting, "tool", q_of("risk-0", jev_case))
+    row = model(setting, "tool", q_of("risk-0", jev_case))
     out = gate(setting, TOOLS[tool], jev_case=jev_case)
     q = CASES[jev_case][2]
-    check_theses(out, expected, setting, answered=setting == JEV_ONLY and q[0] == "answer")
+    check_theses(out, row)
     bodies_are_clean(jev)
     assert clef.hits == 0  # off is never contacted
     if setting == JEV_ONLY:
@@ -261,7 +257,7 @@ def test_jev_alone(gate, jev, clef, setting, jev_case, tool):
         if q[0] == "down":  # S8: Jev unavailable -> the halt, never silent.
             assert out.reason.startswith("jev-unavailable: ")
             assert out.error.startswith("Jev")
-        elif int(q[1]) > ESCALATE:
+        elif row["decision"] == "ask":
             assert out.reason.startswith("jev: ")
     else:
         # A misconfigured Jev is not contacted (S7) and halts as `misconfigured` (S8).
@@ -285,9 +281,9 @@ def test_chain(gate, jev, clef, setting, clef_case):
     """S9 over every way to configure each backend: Clef first, fall through to Jev, off skipped."""
     jev_case = "risk-900" if CASES[clef_case][2] != ("answer", 900) else "risk-0"
     q = q_of(clef_case, jev_case)
-    expected = model(setting, "tool", q)
+    row = model(setting, "tool", q)
     out = gate(setting, TOOLS["bash"], clef_case, jev_case)
-    check_theses(out, expected, setting, answered=consult(setting, q)[0] == "answer")
+    check_theses(out, row)
     bodies_are_clean(jev, clef)
     states = [STATE[s] for s in setting]
     assert clef.hits == (1 if states[0] == "ok" and clef_case != "network" else 0)  # network: a closed port
@@ -297,14 +293,14 @@ def test_chain(gate, jev, clef, setting, clef_case):
         assert out.reason.startswith("clef: " if clef_answered else "jev: ")
     if out.decision == "deny":
         # One `<backend>-unavailable` per enabled backend, in order.
-        assert [part.split("-unavailable: ")[0] for part in out.reason.split("; ")] == enabled(setting)
+        assert [part.split("-unavailable: ")[0] for part in out.reason.split("; ")] == row["enabled"]
 
 
 @pytest.mark.parametrize("call", list(ENV_CALLS))
 def test_env_calls_are_sent_like_any_other(gate, jev, call):
     """No `.env` skip any more: the call is sent (redacted) and the answer decides."""
     out = gate(JEV_ONLY, ENV_CALLS[call], jev_case="risk-900")
-    check_theses(out, model(JEV_ONLY, "tool", ("answer", 900)), JEV_ONLY, answered=True)
+    check_theses(out, model(JEV_ONLY, "tool", q_of("risk-0", "risk-900")))
     assert jev.hits == 1
     assert out.reason == "jev: destructive p=0.50 risk=0.90"
 
@@ -319,7 +315,7 @@ def test_both_off_is_silent_and_starts_no_python(gate, jev, clef, tmp_path, valu
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     env = {"GATE_CLEF_ENABLED": value, "GATE_JEV_ENABLED": value, "GATE_INFRA_PYTHON": str(fake)}
     out = gate(BOTH, stdin, "risk-900", "risk-900", env)
-    check_theses(out, model(NONE, "tool", ("answer", 900)), NONE, answered=False)
+    check_theses(out, model(NONE, "tool", q_of("risk-900", "risk-900")))
     assert not marker.exists()
     assert jev.hits == clef.hits == 0
 
@@ -335,7 +331,7 @@ def test_non_gated_tool_needs_nothing(gate, jev, clef, setting):
 @pytest.mark.parametrize("stdin", ["not json", "", "[1]", '{"tool_name": 1}'])
 def test_bad_stdin_halts_with_a_backend_enabled(gate, jev, clef, setting, stdin):
     out = gate(setting, stdin)
-    check_theses(out, model(setting, "badInput", ("answer", 0)), setting, answered=False)
+    check_theses(out, model(setting, "badInput"))
     assert out.reason == "plugin-fault: bad hook input"
     assert jev.hits == clef.hits == 0
 
@@ -343,14 +339,14 @@ def test_bad_stdin_halts_with_a_backend_enabled(gate, jev, clef, setting, stdin)
 @pytest.mark.parametrize("setting", [JEV_ONLY, ("off", "noKey")], ids="-".join)
 def test_no_python_halts(gate, setting):
     out = gate(setting, TOOLS["bash"], env={"GATE_INFRA_PYTHON": "/nonexistent"})
-    check_theses(out, model(setting, "pythonMissing", ("answer", 0)), setting, answered=False)
+    check_theses(out, model(setting, "pythonMissing"))
     assert out.reason == "plugin-fault: no Python >= 3.14 found (set GATE_INFRA_PYTHON)"
 
 
 @pytest.mark.parametrize("setting", [JEV_ONLY, ("off", "noKey")], ids="-".join)
 def test_python_below_3_14_halts(gate, old_python, setting):
     out = gate(setting, TOOLS["bash"], env={"GATE_INFRA_PYTHON": old_python})
-    check_theses(out, model(setting, "pythonMissing", ("answer", 0)), setting, answered=False)
+    check_theses(out, model(setting, "pythonMissing"))
 
 
 def crash_engine(tmp_path) -> dict[str, str]:
@@ -364,7 +360,7 @@ def crash_engine(tmp_path) -> dict[str, str]:
 @pytest.mark.parametrize("setting", [JEV_ONLY, ("off", "noKey")], ids="-".join)
 def test_engine_exit_1_with_partial_stdout_halts_and_drops_the_partial(gate, tmp_path, setting):
     out = gate(setting, TOOLS["bash"], env=crash_engine(tmp_path))
-    check_theses(out, model(setting, "crash", ("answer", 0)), setting, answered=False)
+    check_theses(out, model(setting, "crash"))
     assert out.reason == "plugin-fault: internal error (engine exit 1)"
     assert "allow" not in out.stdout
 
@@ -381,83 +377,13 @@ def test_engine_exception_halts(gate, tmp_path, setting):
     fake.write_text(f"#!/bin/sh\nexec {sys.executable} -I -c \"$CODE\"\n")
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     out = gate(setting, TOOLS["bash"], env={"GATE_INFRA_PYTHON": str(fake), "CODE": code})
-    check_theses(out, model(setting, "crash", ("answer", 0)), setting, answered=False)
+    check_theses(out, model(setting, "crash"))
     assert out.reason == "plugin-fault: internal error (RuntimeError)"
 
 
-def test_s6_lowering_the_threshold_never_removes_an_ask(gate):
-    for threshold, decision in (("0.5", "none"), ("0.2", "none"), ("0.19", "ask"), ("0.1", "ask"), ("0", "ask")):
-        out = gate(JEV_ONLY, TOOLS["bash"], jev_case="risk-200", env={"GATE_JEV_ESCALATE_THRESHOLD": threshold})
-        assert out.decision == decision, threshold
+# The named examples of SimpleGate.lean (`examples`, proved by `examples_hold`), each run through the
+# real hook under the same name. The concrete setup per example (stdin, env, mocks) is chosen here.
 
-
-STATES = ("off", "bad", "ok")
-SETTING_OF = {"off": "off", "bad": "badUrl", "ok": "ok"}
-RESULTS: list[Result] = [
-    ("answer", 0),
-    ("answer", 500),
-    ("answer", 501),
-    *[("down", d) for d in ("timeout", "http", "network", "malformed")],
-]
-
-
-def test_model_matches_its_own_matrix_exhaustively():
-    """The Python model is total over the Lean types and obeys S1-S4, S8 and S9."""
-    for (clef_s, jev_s), call, q_clef, q_jev in product(
-        product(STATES, STATES), ["tool", *PLUGIN_FAULTS], RESULTS, RESULTS
-    ):
-        setting = (SETTING_OF[clef_s], SETTING_OF[jev_s])
-        q = {"clef": q_clef, "jev": q_jev}
-        decision, warning = model(setting, call, q)
-        on = bool(enabled(setting))
-        chained = consult(setting, q)
-        # S1: never allow.
-        assert decision != "allow"
-        # S2: nothing enabled -> nothing.
-        if not on:
-            assert (decision, warning) == ("none", None)
-        # S3: ask iff enabled, a tool call and a risky answer.
-        assert (decision == "ask") == (on and call == "tool" and chained[0] == "answer" and int(chained[1]) > ESCALATE)  # type: ignore[call-overload]
-        # S4: deny iff enabled and a plugin fault or no answer; the warning comes exactly with it.
-        assert (decision == "deny") == (on and (call in PLUGIN_FAULTS or chained[0] == "down"))
-        assert (warning is not None) == (decision == "deny")
-        # S8: every enabled backend without an answer -> deny.
-        if on and call == "tool" and all(query(setting, q, b)[0] == "down" for b in enabled(setting)):
-            assert decision == "deny"
-        # S9: a Clef that answers decides; Clef without an answer falls back to Jev; an off Clef is skipped.
-        if on and call == "tool":
-            if clef_s == "ok" and q_clef[0] == "answer":
-                assert chained == q_clef
-            elif jev_s != "off":  # Clef down, misconfigured (falls_back) or off (skips_off)
-                assert chained == query(setting, q, "jev")
-            else:
-                assert chained == query(setting, q, "clef")
-
-
-# One test per `example` of SimpleGate.lean (same names), each run through the real hook.
-# name -> (setting, call, clef case, jev case); the model's q comes from the cases.
-EXAMPLES = {
-    "both_off_silent": (NONE, "tool", "risk-900", "risk-900"),
-    "both_off_bad_input_silent": (NONE, "badInput", "risk-0", "risk-0"),
-    "answer_0": (JEV_ONLY, "tool", "risk-0", "risk-0"),
-    "answer_500": (JEV_ONLY, "tool", "risk-0", "risk-500"),
-    "answer_501": (JEV_ONLY, "tool", "risk-0", "risk-501"),
-    "env_mention_sent": (JEV_ONLY, "env", "risk-0", "risk-900"),
-    "down_timeout": (JEV_ONLY, "tool", "risk-0", "timeout"),
-    "down_http": (JEV_ONLY, "tool", "risk-0", "http500"),
-    "down_network": (JEV_ONLY, "tool", "risk-0", "network"),
-    "down_malformed": (JEV_ONLY, "tool", "risk-0", "malformed"),
-    "jev_bad_halts": (("off", "noKey"), "tool", "risk-0", "risk-0"),
-    "clef_answers": (BOTH, "tool", "risk-900", "risk-0"),
-    "clef_down_jev_answers": (BOTH, "tool", "network", "risk-900"),
-    "clef_bad_jev_answers": (("badUrl", "ok"), "tool", "risk-900", "risk-0"),
-    "both_down_last_warning": (BOTH, "tool", "network", "timeout"),
-    "clef_off_jev_ok": (JEV_ONLY, "tool", "risk-900", "risk-0"),
-    "clef_ok_jev_off": (("ok", "off"), "tool", "risk-900", "risk-0"),
-    "bad_input": (JEV_ONLY, "badInput", "risk-0", "risk-0"),
-    "python_missing": (JEV_ONLY, "pythonMissing", "risk-0", "risk-0"),
-    "crash": (JEV_ONLY, "crash", "risk-0", "risk-0"),
-}
 # The exact reason, where it says who decided or what failed.
 EXAMPLE_REASON = {
     "answer_501": "jev: destructive p=0.25 risk=0.50",
@@ -490,76 +416,70 @@ EXAMPLE_HITS = {
 
 @pytest.mark.parametrize("name", list(EXAMPLES))
 def test_example(name, gate, jev, clef, tmp_path):
-    setting, call, clef_case, jev_case = EXAMPLES[name]
-    expected = model(setting, "tool" if call == "env" else call, q_of(clef_case, jev_case))
-    assert expected == lean_expected(name)
-    stdin = {"tool": TOOLS["bash"], "env": ENV_CALLS["bash-env"]}.get(call, "not json")
+    x = EXAMPLES[name]
+    setting = tuple(BAD[b] if x[b] == "bad" else x[b] for b in BACKENDS)
+    clef_case, jev_case = (CASE_OF[result(x["q"][b])] if x["q"] else "risk-0" for b in BACKENDS)
     env = {}
-    if setting == NONE:
+    if not x["enabled"]:
         env = {"GATE_CLEF_ENABLED": "", "GATE_JEV_ENABLED": ""}  # the defaults
-    if call == "pythonMissing":
-        env = {"GATE_INFRA_PYTHON": "/nonexistent"}
-    elif call == "crash":
-        env = crash_engine(tmp_path)
+    if x["escalate"] != 500:
+        env["GATE_JEV_ESCALATE_THRESHOLD"] = f"{x['escalate'] / 1000:g}"
+    if x["call"] == "pythonMissing":
+        env["GATE_INFRA_PYTHON"] = "/nonexistent"
+    elif x["call"] == "crash":
+        env |= crash_engine(tmp_path)
+    stdin = {"tool": HookRunner.bash_input(x["payload"] or "", "/tmp"), "badInput": "not json"}.get(x["call"], TOOLS["bash"])
     out = gate(setting, stdin, clef_case, jev_case, env)
-    answered = call in ("tool", "env") and consult(setting, q_of(clef_case, jev_case))[0] == "answer"
-    check_theses(out, expected, setting, answered)
+    check_theses(out, x)
     assert out.reason == EXAMPLE_REASON.get(name, out.reason)
     if name in EXAMPLE_HITS:
         assert (clef.hits, jev.hits) == EXAMPLE_HITS[name]
     bodies_are_clean(jev, clef)
 
 
-EFFECTIVE_IDS = ["effective_ask_allow", "effective_ask_deny", "effective_none_allow", "effective_deny_allow"]
+@pytest.mark.parametrize("x", ORACLE["effective_examples"], ids=lambda x: x["name"])
+def test_example_effective(x):
+    assert effective(x["decision"], x["claude"]) == x["out"]
 
 
-@pytest.mark.parametrize(
-    ("decision", "claude", "expected"),
-    [("ask", "allow", "ask"), ("ask", "deny", "deny"), ("none", "allow", "allow"), ("deny", "allow", "deny")],
-    ids=EFFECTIVE_IDS,
-)
-def test_example_effective(decision, claude, expected):
-    assert effective(decision, claude) == expected
+def test_example_names_are_unique():
+    names = [x["name"] for x in ORACLE["examples"] + ORACLE["effective_examples"]]
+    assert len(names) == len(set(names))
 
 
-# Traceability: every `example` of the Lean model carries a `-- example: NAME` line, and each NAME has
-# exactly one test of the same name here (a key of EXAMPLES or a parametrize id of test_example_effective).
-LEAN = DG / "formal" / "SimpleGate.lean"
-NAMED = re.compile(r"^-- example: (\w+)\n(example\b.*)$", re.MULTILINE)
-LEAN_RHS = re.compile(r"= ⟨\.(\w+), (?:none|some \.(\w+))⟩ := by decide$")
+def test_example_tables_name_existing_examples():
+    stale = sorted((set(EXAMPLE_REASON) | set(EXAMPLE_HITS)) - set(EXAMPLES))
+    assert not stale, f"no Lean example of that name: {stale}"
 
 
-def lean_examples() -> dict[str, str]:
-    return {m[1]: m[2] for m in NAMED.finditer(LEAN.read_text(encoding="utf-8"))}
+def test_every_example_result_has_a_case():
+    for x in ORACLE["examples"]:
+        if x["q"]:
+            for b in BACKENDS:
+                assert result(x["q"][b]) in CASE_OF, (x["name"], b)
 
 
-def names_under_test() -> list[str]:
-    return [*EXAMPLES, *EFFECTIVE_IDS]
+def test_grid_covers_every_input_the_tests_use():
+    """Every setting state, every plugin fault, and every pair of results the cases produce."""
+    states = sorted(set(STATE.values()))
+    results = sorted(set(CASE_OF))
+    for c, j in product(states, states):
+        for call in FAULTS:
+            assert row_key(c, j, call, None) in GRID
+        for rc, rj in product(results, results):
+            assert row_key(c, j, "tool", {"clef": rc, "jev": rj}) in GRID
+    assert len(GRID) == len(ORACLE["grid"]), "duplicate grid rows"
 
 
-def lean_expected(name: str) -> tuple[str, str | None]:
-    """The right-hand side of the Lean example `hook ... = ⟨.decision, none | some .warning⟩`."""
-    m = LEAN_RHS.search(lean_examples()[name])
-    assert m, lean_examples()[name]
-    return m[1], m[2]
-
-
-def test_example_tables_agree():
-    assert set(EXAMPLE_REASON) <= set(EXAMPLES) and set(EXAMPLE_HITS) <= set(EXAMPLES)
-
-
-def test_every_lean_example_is_named():
-    text = LEAN.read_text(encoding="utf-8")
-    assert len(lean_examples()) == len(re.findall(r"^example\b", text, re.MULTILINE)) > 0
-
-
-def test_every_lean_example_has_exactly_one_test_of_the_same_name():
-    names = names_under_test()
-    assert len(names) == len(set(names)), "a Lean example is tested twice"
-    missing = sorted(set(lean_examples()) - set(names))
-    assert not missing, f"Lean examples without a test of the same name: {missing}"
-
-
-def test_every_named_test_has_a_lean_example():
-    stale = sorted(set(names_under_test()) - set(lean_examples()))
-    assert not stale, f"tests named like Lean examples that no longer exist: {stale}"
+def test_grid_rows_obey_the_theses():
+    """A check on the export: the rows keep S1-S4 (proved in Lean) in the shape the tests read."""
+    for r in ORACLE["grid"]:
+        on = bool(r["enabled"])
+        chain = result(r["chain"])
+        assert r["decision"] != "allow"  # S1
+        if not on:
+            assert (r["decision"], r["warning"]) == ("none", None)  # S2
+        risky = r["call"] == "tool" and chain is not None and chain[0] == "answer" and chain[1] > r["escalate"]
+        assert (r["decision"] == "ask") == (on and risky)  # S3
+        assert (r["decision"] == "deny") == (on and (r["call"] in FAULTS or (chain is not None and chain[0] == "down")))  # S4
+        assert (r["warning"] is not None) == (r["decision"] == "deny")

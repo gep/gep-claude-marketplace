@@ -302,6 +302,7 @@ and, for the file guard, `GATE_ENV_GUARD=1`.
 uv sync                                    # once: dev tools (pytest, ruff); needs uv and Python 3.14
 uv run pytest plugins/destructive-guard    # tests (live tests are skipped)
 cd plugins/destructive-guard/formal && PATH="$HOME/.elan/bin:$PATH" lake build --wfail   # Lean model (needs elan)
+cd plugins/destructive-guard/formal && PATH="$HOME/.elan/bin:$PATH" lake exe oracle > oracle.json   # after a model change
 ```
 
 The hook tests run against local mock backends, so no test needs a key; run
@@ -310,7 +311,9 @@ the suite with `env -u TYPESAFE_API_KEY` so nothing reaches the real service.
 `TYPESAFE_API_KEY`, run with `uv run pytest -m live_jev`; CI runs it in the
 `jev-live` job) and to a local Clef (marker `live_clef`; needs a reachable
 `GATE_CLEF_URL`, run with `uv run pytest -m live_clef`; CI does not run it).
-`tests/test_lean_conformance.py` checks the real hook against the Lean model.
+`tests/test_lean_conformance.py` checks the real hook against the Lean model
+through `formal/oracle.json`, which Lean generates; regenerate it after every
+model change (CI fails when it is stale).
 
 | Path | What |
 | --- | --- |
@@ -324,6 +327,7 @@ the suite with `env -u TYPESAFE_API_KEY` so nothing reaches the real service.
 | `lib/destructive_guard/jev/` | Backend configuration (Clef and Jev), prompts, redaction, request, client, judge |
 | `jev/*.json` | Built-in prompts |
 | `formal/SimpleGate.lean` | The Lean 4 model (dev-only) |
+| `formal/Oracle.lean`, `formal/oracle.json` | Exports the model's examples and outputs; the tests read the JSON (dev-only) |
 
 ### Formal model
 
@@ -336,10 +340,18 @@ deny (S4, S8); it can only add prompts or deny (S5); lowering the threshold
 never removes an ask (S6); the backends see only redacted payloads, and a
 misconfigured backend is never contacted (S7); Clef answers first and Jev takes
 over when Clef gives no answer (S9). The code files carry tables mapping each
-Lean function to the code that implements it, and
-`tests/test_lean_conformance.py` runs the real hook against the model. Lean is
-a development aid: it ships as source, you never build it, and the plugin runs
-without it.
+Lean function to the code that implements it.
+
+The tests never read Lean source and keep no copy of the model. The named
+examples are data in the model (`examples`, proved by `examples_hold`), and
+`lake exe oracle` (`formal/Oracle.lean`) writes them, with the model's output
+for a grid of inputs (every setting, plugin fault and pair of classifier
+results), to `formal/oracle.json`. `tests/test_lean_conformance.py` runs each
+example through the real hook under its name and looks the expected output of
+every other run up in the grid. CI regenerates the file and fails when it
+differs from the committed one, so after a model change run `lake exe oracle >
+oracle.json` and commit the result. Lean is a development aid: it ships as
+source, you never build it, and the plugin runs without it.
 
 #### Claude Code assumptions
 
@@ -520,6 +532,7 @@ taken with the author:
 | D21 | `.env` | The file guard stays, as a separate opt-in (`GATE_ENV_GUARD=1`). The `.env` skip in the hook is removed: every call is sent, redacted. Supersedes D9 and the `.env` part of the binding decisions. |
 | D22 | Dry-run (`/destructive-guard:check`) | Removed, and with it the workflow's `dryRunGate` and `Gate` column. Supersedes D5, D6. |
 | D23 | Lean model | Cut down to the new hook (S1-S9); A8 and A9 dropped. |
+| D24 | How the tests know the model (3.0.1) | Lean exports it: the examples became proved data, `lake exe oracle` writes them and a grid of outputs to `oracle.json`, and the tests read only that. The hand-written Python copy of the model and the parsing of `.lean` text were removed. |
 
 ### Known gaps
 
