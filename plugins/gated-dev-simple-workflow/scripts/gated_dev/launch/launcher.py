@@ -78,6 +78,7 @@ class TicketLauncher:
         summary: str | None = None,
         parent: str | None = None,
         ticket_mode: str | None = None,
+        auto_approve: bool = False,
         env: Mapping[str, str] | None = None,
         run: ProcessRunner.Run = ProcessRunner.default_run,
         log: Callable[[str], None] = lambda line: None,
@@ -94,6 +95,9 @@ class TicketLauncher:
         `--model`. A resume starts on the session model of the mode recorded in the run's
         `state.json` (none recorded: no `--model`); a `ticket_mode` for a ticket with a run raises.
 
+        `auto_approve` adds `--auto-approve` to the `/ticket` prompt, for a new run and a resume alike
+        (the session then approves the plan without asking, under the ticket skill's rules).
+
         Returns `{key, mode, ticketMode, model, host, cwd, command, title, base, worktree, note,
         launched}` where `mode` is `resume`, `orca-worktree` or `main-checkout`, `ticketMode` the
         ticket mode (or None) and `model` the session model (or None). A dry run calls only read-only
@@ -109,13 +113,18 @@ class TicketLauncher:
             raise LaunchError(f"open sessions from Orca or iTerm2 (TERM_PROGRAM={env.get('TERM_PROGRAM', 'unset')}); --dry-run works anywhere")
         base: dict = {"key": key, "host": host, "base": None, "worktree": None, "note": None}
 
+        if not isinstance(auto_approve, bool):
+            raise LaunchError(f"auto_approve must be a boolean: {LaunchNaming._json(auto_approve)}")
+        extra = ["--auto-approve"] if auto_approve else []
+
         def session_model(mode: str | None) -> str | None:
             return (config.get("modes") or TicketProject.MODE_DEFAULTS)[mode]["session"] if mode else None
 
         def open_session(plan: dict) -> dict:
             mode = plan.get("ticketMode", ticket_mode)
             args = [*plan["args"], "--mode", mode] if mode and "--resume" not in plan["args"] else plan["args"]
-            result = {**base, **plan, "args": args, "ticketMode": mode, "model": session_model(mode), "launched": False}
+            args = [*args, *extra]
+            result = {**base, **plan, "args": args, "ticketMode": mode, "model": session_model(mode), "autoApprove": auto_approve, "launched": False}
             result["title"] = LaunchNaming.session_name(key=key, args=args, summary=plan["summary"])
             result["command"] = TerminalCommands.build_shell_command(
                 cwd=plan["cwd"], key=key, args=args, remote_control=remote_control, summary=plan["summary"], model=result["model"]
@@ -199,11 +208,12 @@ class TicketLauncher:
                 "mode": "orca-worktree",
                 "ticketMode": ticket_mode,
                 "model": session_model(ticket_mode),
+                "autoApprove": auto_approve,
                 "base": branch_base,
                 "cwd": f"<new Orca worktree {argv[argv.index('--name') + 1]}>",
                 "title": LaunchNaming.session_name(key=key, summary=summary),
                 "command": f"orca {planned}",
-                "note": f"then /ticket {' '.join([key, *(['--mode', ticket_mode] if ticket_mode else [])])} in the new worktree",
+                "note": f"then /ticket {' '.join([key, *(['--mode', ticket_mode] if ticket_mode else []), *extra])} in the new worktree",
                 "launched": False,
             }
         run("git", ["-C", root, "fetch", "origin", branch_base])

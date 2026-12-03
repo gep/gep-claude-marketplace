@@ -174,7 +174,8 @@ is approved it commits, pushes the ticket branch and opens a PR with `gh`.
 
 Off by default. Turn it on for every run with `"autoApprovePlan": true` in
 `.claude/gated-dev-simple-workflow/config.json`, or for one run with
-`/ticket PROJ-1 --auto-approve` (also with `--resume`). The run then goes
+`/ticket PROJ-1 --auto-approve` (also with `--resume`; the launcher passes it
+on with `launch.py --auto-approve`). The run then goes
 from the plan straight to dev without asking you, and prints the plan
 summary it would have shown. It still asks at plan approval when:
 
@@ -474,6 +475,7 @@ or iTerm2 tab:
 python3 -I <plugin>/scripts/launch.py --dry-run PROJ-1 PROJ-2   # show what would open
 python3 -I <plugin>/scripts/launch.py PROJ-1 PROJ-2
 python3 -I <plugin>/scripts/launch.py --all                     # every ticket.md without a run
+python3 -I <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1 --auto-approve
 ```
 
 | Case | Where the session starts |
@@ -486,7 +488,8 @@ python3 -I <plugin>/scripts/launch.py --all                     # every ticket.m
 
 Sessions are named `<KEY> · <title>` (`<KEY> resume · <title>`) and get
 `TICKET_FLOW_KEY`; `--remote-control` also starts them with Remote Control.
-Outside Orca and iTerm2 only `--dry-run` works.
+`--auto-approve` passes `--auto-approve` to every `/ticket` it starts,
+resumes included ([Plan auto-approval](#plan-auto-approval)). Outside Orca and iTerm2 only `--dry-run` works.
 
 ### Notifications
 
@@ -846,6 +849,9 @@ Plan approval was a stop in every run. An opt-in skips it. Binding decisions:
   says `Plan: auto-approved`.
 - **Not a mode.** Independent of heavy, medium and light, and of
   `/ticket-flow`, whose launched sessions read the same config.
+- **Launcher.** `launch.py --auto-approve` adds the option to the `/ticket`
+  prompt of every session it opens, a resume included. `flow.py launch` has
+  no such flag: a flow uses the config key.
 
 ### Lean gate follow-up
 

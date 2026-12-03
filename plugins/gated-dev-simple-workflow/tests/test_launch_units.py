@@ -583,8 +583,9 @@ def test_list_ticket_keys_lists_ticket_dirs_whose_key_matches(tmp_path):
 
 def test_parse_args_keys_or_all_flags_errors():
     assert LaunchCli.parse_args(["-n", "--remote-control", "A-1", "B-2"]) == {
-        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "help": False,
+        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "autoApprove": False, "help": False,
     }  # fmt: skip
+    assert LaunchCli.parse_args(["--auto-approve", "A-1"])["autoApprove"] is True
     assert LaunchCli.parse_args(["--all", "--cwd", "/r"])["cwd"] == "/r"
     assert LaunchCli.parse_args(["--mode", "light", "A-1"])["mode"] == "light"
     assert LaunchCli.parse_args(["--help"])["help"]
@@ -722,3 +723,11 @@ def test_tracker_ticket_base_from_parent(tmp_path):
 def test_tracker_ticket_without_summary_or_outside_orca_starts_in_the_main_checkout(tmp_path):
     assert _tracker_launch(tmp_path / "a", summary=None)[0]["mode"] == "main-checkout"
     assert _tracker_launch(tmp_path / "b", env={"TERM_PROGRAM": "iTerm.app"})[0]["mode"] == "main-checkout"
+
+
+def test_auto_approve_is_an_allowed_ticket_arg_and_reaches_the_command():
+    LaunchCli.check_ticket_args(["--mode", "light", "--auto-approve"])
+    LaunchCli.check_ticket_args(["--resume", "--auto-approve"])
+    assert TerminalCommands.build_shell_command(cwd="/x", key="K-1", args=["--auto-approve"]) == (
+        """cd '/x' && TICKET_FLOW_KEY=K-1 claude --name "K-1" "/ticket K-1 --auto-approve\""""
+    )
