@@ -27,6 +27,7 @@
   "orchestratorRules": null,
   "dryRunGate": false,
   "autoApprovePlan": false,
+  "autoMerge": false,
   "mode": "auto",
   "modes": {
     "heavy": { "session": "opus" },

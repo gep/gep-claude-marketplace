@@ -626,6 +626,25 @@ def test_auto_approve_reaches_ticket_for_new_runs_and_resumes(demo):
     assert re.search(r'^  command: .*"/ticket K-1 --resume --auto-approve"$', resumed.stdout, re.MULTILINE)
 
 
+def test_auto_merge_reaches_ticket_for_new_runs_and_resumes(demo):
+    p = demo(tickets={"K-1": "# Do it\n", "K-2": "# Other\n"})
+    r = p.launch("--dry-run", "--auto-approve", "--auto-merge", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert re.search(r'^  command: .*"/ticket K-1 --auto-approve --auto-merge"$', r.stdout, re.MULTILINE)
+    assert "  merge:   into the base branch after review, no PR (--auto-merge)\n" in r.stdout
+    plain = p.launch("--dry-run", "K-1", host=ITERM)
+    assert "--auto-merge" not in plain.stdout and "merge:" not in plain.stdout
+    orca = p.launch("--dry-run", "--auto-merge", "K-1", host=ORCA)
+    assert re.search(r"^  note:    then /ticket K-1 --auto-merge in the new worktree$", orca.stdout, re.MULTILINE)
+    live = p.launch("--auto-merge", "K-2", host=ORCA)
+    assert live.status == 0, live.stderr
+    assert re.search(r'"/ticket K-2 --auto-merge"$', arg_after(create_call(p), "--command"))
+    p.run_dir("k-1-do-it", "K-1/do-it", stage="dev", ticket="# Do it\n", mode="medium")
+    resumed = p.launch("--dry-run", "--auto-merge", "K-1", host=ITERM)
+    assert resumed.status == 0, resumed.stderr
+    assert re.search(r'^  command: .*"/ticket K-1 --resume --auto-merge"$', resumed.stdout, re.MULTILINE)
+
+
 def test_resume_starts_on_the_recorded_modes_model(demo):
     p = demo(tickets={}, config={"modes": {"medium": {"session": "sonnet"}}})
     p.run_dir("k-1-do-it", "K-1/do-it", stage="dev", ticket="# Do it\n", mode="medium")

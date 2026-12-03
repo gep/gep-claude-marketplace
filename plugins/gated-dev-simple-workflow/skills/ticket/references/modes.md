@@ -121,11 +121,12 @@ raises:
 | R2 | The planner's `## Mode` line says `raise to medium: <reason>` | `planner` | `light` → `medium` | The review stage is added; nothing re-runs. H2 follows as usual. |
 | R3 | The developer asks at H2 in free text ("use heavy", "add a review") | `developer` | any upward | To `heavy`: as R1 (other change requests in the same text go to the planner under `FEEDBACK:`). To `medium` without other change requests: nothing re-runs, H2 is asked again showing the new mode; with change requests: re-plan as usual. |
 | R4 | After dev in light mode, the diff touches `riskPaths` (the check SKILL.md section 8 uses to pick the reviewer model) | `riskPaths` | `light` → `medium` | The review stage runs, on `models.reviewRisk`. |
+| R5 | After dev in light mode, or before the merge of SKILL.md section 9e, the run has auto-merge on (`autoMerge`, `--auto-merge`) | `autoMerge` | `light` → `medium` | The review stage runs (reviewer model by the `riskPaths` check): nothing is merged into the base branch without a review. |
 
 Rules for every raise:
 
 1. A raise to `heavy` is possible only before H2 is approved (R1, R3). After
-   approval only R4 exists.
+   approval only R4 and R5 exist.
 2. A request to lower the mode (at H2, or a planner line naming a lighter or
    the same mode) is not applied: the orchestrator says that a mode is never
    lowered and goes on with the current mode. A developer who wants a
@@ -225,7 +226,8 @@ as `keep`, and H2 says that the planner gave no valid mode line.
 Light mode has no review stage. Decided 2026-11-22: the review is added only
 by
 
-- R4, `riskPaths` in the diff, or
+- R4, `riskPaths` in the diff,
+- R5, auto-merge (no PR, so the review is the only one before the base branch), or
 - an explicit raise (R2, R3).
 
 Gated operations in the plan do **not** add a review: gated calls still stop
@@ -268,7 +270,7 @@ Written at kickoff step 6 and kept by every writer:
 | --- | --- |
 | `mode` | Current mode: `heavy`, `medium` or `light`. |
 | `modeReason` | One line: why the run has its current mode (the decision of §4, or the reason of the last raise). |
-| `modeHistory` | Raises in order, `[]` at kickoff. `from`, `to`: modes. `by`: `planner`, `developer` or `riskPaths`. `stage`: the `stage` the run enters for the raise (§6, point 2). `reason`: one line. `at`: ISO-8601. |
+| `modeHistory` | Raises in order, `[]` at kickoff. `from`, `to`: modes. `by`: `planner`, `developer`, `riskPaths` or `autoMerge`. `stage`: the `stage` the run enters for the raise (§6, point 2). `reason`: one line. `at`: ISO-8601. |
 
 A `state.json` without `mode` (a run started before modes existed) counts as
 `heavy`, the full pipeline it was started with.
