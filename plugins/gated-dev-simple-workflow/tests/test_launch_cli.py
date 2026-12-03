@@ -607,6 +607,25 @@ def test_bad_mode_values_are_refused_before_anything_runs(demo, argv):
     assert p.fb.calls("osascript") == []
 
 
+def test_auto_approve_reaches_ticket_for_new_runs_and_resumes(demo):
+    p = demo(tickets={"K-1": "# Do it\n", "K-2": "# Other\n"})
+    r = p.launch("--dry-run", "--mode", "light", "--auto-approve", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert re.search(r'^  command: .*"/ticket K-1 --mode light --auto-approve"$', r.stdout, re.MULTILINE)
+    assert "  plan:    auto-approved (--auto-approve)\n" in r.stdout
+    plain = p.launch("--dry-run", "K-1", host=ITERM)
+    assert "--auto-approve" not in plain.stdout and "plan:" not in plain.stdout
+    orca = p.launch("--dry-run", "--auto-approve", "K-1", host=ORCA)
+    assert re.search(r"^  note:    then /ticket K-1 --auto-approve in the new worktree$", orca.stdout, re.MULTILINE)
+    live = p.launch("--auto-approve", "K-2", host=ORCA)
+    assert live.status == 0, live.stderr
+    assert re.search(r'"/ticket K-2 --auto-approve"$', arg_after(create_call(p), "--command"))
+    p.run_dir("k-1-do-it", "K-1/do-it", stage="awaiting_plan_approval", ticket="# Do it\n", mode="light")
+    resumed = p.launch("--dry-run", "--auto-approve", "K-1", host=ITERM)
+    assert resumed.status == 0, resumed.stderr
+    assert re.search(r'^  command: .*"/ticket K-1 --resume --auto-approve"$', resumed.stdout, re.MULTILINE)
+
+
 def test_resume_starts_on_the_recorded_modes_model(demo):
     p = demo(tickets={}, config={"modes": {"medium": {"session": "sonnet"}}})
     p.run_dir("k-1-do-it", "K-1/do-it", stage="dev", ticket="# Do it\n", mode="medium")

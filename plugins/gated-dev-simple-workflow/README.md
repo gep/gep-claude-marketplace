@@ -35,7 +35,7 @@ flowchart TD
     S -->|"blocking questions"| Q1(["You answer"])
     Q1 --> S
     S --> P["ticket-planner agent<br/>writes plan.md"]
-    P --> A{{"Plan approval<br/>always a stop point"}}
+    P --> A{{"Plan approval<br/>a stop point unless auto-approved"}}
     A -->|"changes requested"| P
     A -->|"approved"| C["Commit ticket, spec, plan, decisions"]
     C --> D["ticket-dev-&lt;tier&gt; agent<br/>Plan-Step commits + dev-report.md"]
@@ -50,7 +50,7 @@ flowchart TD
 ```
 
 Stop points (where the run waits for you): blocking spec questions, **plan
-approval**, decisions an agent escalates (for example anything in
+approval** (unless you turn on [auto-approval](#plan-auto-approval)), decisions an agent escalates (for example anything in
 `riskPaths` or the escalation list), verification failures and other
 blockers, the review-loop limit, and agent failures. A prompt or denial from
 an approval gate such as `destructive-guard` is treated the same way: as a
@@ -162,12 +162,32 @@ so every worktree sees the same picture.
 /ticket PROJ-1 --resume
 /ticket PROJ-1 --address-review      # address new PR feedback now
 /ticket PROJ-1 --mode light          # fix the mode instead of letting the session decide
+/ticket PROJ-1 --auto-approve        # approve the plan without asking (see below)
 ```
 
 The run stops for you only at fixed points: blocking spec questions,
-**plan approval (always)**, important decisions an agent escalates,
+**plan approval** (unless auto-approved), important decisions an agent escalates,
 verification failures, review-loop limits and agent failures. After the plan
 is approved it commits, pushes the ticket branch and opens a PR with `gh`.
+
+### Plan auto-approval
+
+Off by default. Turn it on for every run with `"autoApprovePlan": true` in
+`.claude/gated-dev-simple-workflow/config.json`, or for one run with
+`/ticket PROJ-1 --auto-approve` (also with `--resume`; the launcher passes it
+on with `launch.py --auto-approve`). The run then goes
+from the plan straight to dev without asking you, and prints the plan
+summary it would have shown. It still asks at plan approval when:
+
+- the plan's `## Gated operations` table lists a call;
+- the planner gave no valid `## Mode` line;
+- you already asked for changes to the plan in this run.
+
+Only plan approval is skipped: escalated decisions, gate prompts,
+verification failures, the review-loop limit and agent failures still stop
+the run. The approval is recorded in `decisions.md` (committed with the plan)
+and the PR summary says `Plan: auto-approved`. `/ticket-flow` sessions read
+the same config, so a parent can run without plan stops.
 
 ### After the PR is open
 
@@ -345,6 +365,9 @@ invalid file or an unknown key stops the run with a message. Example:
 }
 ```
 
+`autoApprovePlan` (`false` by default) approves the plan without asking; see
+[Plan auto-approval](#plan-auto-approval).
+
 Modes (see [Modes](#modes)) use three more keys: `mode` (`auto` by default, or
 a fixed mode), `modes` (`{"light": {"session": "sonnet"}}`, session model per
 mode; `opus`, `sonnet` or a `claude-...` id, never `haiku`) and `modeRules`
@@ -452,6 +475,7 @@ or iTerm2 tab:
 python3 -I <plugin>/scripts/launch.py --dry-run PROJ-1 PROJ-2   # show what would open
 python3 -I <plugin>/scripts/launch.py PROJ-1 PROJ-2
 python3 -I <plugin>/scripts/launch.py --all                     # every ticket.md without a run
+python3 -I <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1 --auto-approve
 ```
 
 | Case | Where the session starts |
@@ -464,7 +488,8 @@ python3 -I <plugin>/scripts/launch.py --all                     # every ticket.m
 
 Sessions are named `<KEY> · <title>` (`<KEY> resume · <title>`) and get
 `TICKET_FLOW_KEY`; `--remote-control` also starts them with Remote Control.
-Outside Orca and iTerm2 only `--dry-run` works.
+`--auto-approve` passes `--auto-approve` to every `/ticket` it starts,
+resumes included ([Plan auto-approval](#plan-auto-approval)). Outside Orca and iTerm2 only `--dry-run` works.
 
 ### Notifications
 
@@ -541,7 +566,8 @@ Decisions made with the user while porting it:
 - **Orca and iTerm2 are supported**, as well as plain `git worktree`. The
   skill detects the host and adopts a linked worktree it was opened in. The
   launcher opens one session per ticket.
-- **Plan approval is always a stop point.** After it, the run commits,
+- **Plan approval is always a stop point** (until 0.17, which added opt-in
+  auto-approval, see below). After it, the run commits,
   pushes, opens a PR with `gh` and watches it. New feedback starts a
   follow-up round; a merge sends a notification and removes the worktree
   (the branch is kept).
@@ -803,6 +829,29 @@ local. Binding decisions:
   key with its default, `null` where the default is "not set". A test keeps
   it equal to the defaults in code and in SKILL.md section 8 (`riskPaths`). Dry runs and `--status` move nothing
   and read the old file.
+
+### Plan auto-approval (0.17, December 2026)
+
+Plan approval was a stop in every run. An opt-in skips it. Binding decisions:
+
+- **Off by default.** Config `autoApprovePlan` (`false`) or the per-run
+  option `--auto-approve`. There is no per-run way to turn it off; a config
+  `false` never turns off a run's recorded `true`. The run records
+  `autoApprovePlan`, `autoApprovePlanSource` and `planAutoApproved` in
+  `state.json`.
+- **Only H2.** Every other stop (H1, H3 to H7) is unchanged; auto-approval
+  answers nothing else.
+- **Falls back to asking** when the plan lists gated operations (those are
+  what the developer is meant to see before dev), when the planner's
+  `## Mode` line is invalid, and after a change request in the same run.
+- **Visible afterwards.** The H2 summary is printed anyway, the approval is a
+  decision in `decisions.md` (committed with the plan), and the PR summary
+  says `Plan: auto-approved`.
+- **Not a mode.** Independent of heavy, medium and light, and of
+  `/ticket-flow`, whose launched sessions read the same config.
+- **Launcher.** `launch.py --auto-approve` adds the option to the `/ticket`
+  prompt of every session it opens, a resume included. `flow.py launch` has
+  no such flag: a flow uses the config key.
 
 ### Lean gate follow-up
 

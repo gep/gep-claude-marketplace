@@ -19,7 +19,7 @@ class TicketProject:
     CONFIG_KEYS = frozenset(
         (
             "ticketsDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
-            "orchestratorRules", "tracker", "flow", "dryRunGate", "mode", "modes", "modeRules", "devTier",
+            "orchestratorRules", "tracker", "flow", "dryRunGate", "autoApprovePlan", "mode", "modes", "modeRules", "devTier",
         )
     )
     DEV_TIERS = frozenset(("auto", "godzilla", "workhorse", "pawn"))
@@ -159,6 +159,9 @@ class TicketProject:
         dry_run_gate = raw.get("dryRunGate", False)
         if not isinstance(dry_run_gate, bool):
             raise LaunchError(f"{file}: dryRunGate must be true or false")
+        auto_approve_plan = LaunchNaming._first(raw.get("autoApprovePlan"), False)
+        if not isinstance(auto_approve_plan, bool):
+            raise LaunchError(f"{file}: autoApprovePlan must be true or false")
         mode = raw.get("mode", "auto")
         if mode not in ("auto", *TicketProject.MODE_NAMES):
             raise LaunchError(f"{file}: mode must be one of auto, heavy, medium, light")
@@ -178,6 +181,7 @@ class TicketProject:
             "tracker": tracker,
             "flow": flow,
             "dryRunGate": dry_run_gate,
+            "autoApprovePlan": auto_approve_plan,
             "mode": mode,
             "modes": modes,
             "modeRules": mode_rules,

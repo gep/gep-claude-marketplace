@@ -12,7 +12,8 @@ its own and stops for the developer only at the points in §3.
 How many stages a ticket runs depends on its mode, decided once at kickoff
 ([modes.md](modes.md)): `heavy` runs spec → plan → dev → review, `medium`
 plan → dev → review, `light` plan → dev. Plan approval (H2) is a stop in
-every mode.
+every mode, unless plan auto-approval is turned on (`autoApprovePlan` or
+`--auto-approve`, off by default).
 
 ## 2. Principles
 
@@ -20,7 +21,7 @@ every mode.
 | --- | --- |
 | Files between stages | The ticket is `ticket.md`; context passes between stages only through files in the ticket directory and the recorded decisions. An issue tracker (Jira, `tracker` config) is read once at kickoff into `ticket.md` and updated by the orchestrator at fixed events; stage agents never use it. |
 | Project steps are additions | A project can add its own steps at fixed events (`orchestratorRules`). Tracker steps run before the project's rules at the same event. They run in the orchestrator, never in a stage agent, and cannot skip an interaction point or widen what the plan authorises. |
-| Plan approval always required | No product code is written and no gated action is attempted before the developer approves the plan (H2). |
+| Plan approval always required | No product code is written and no gated action is attempted before the plan is approved (H2): by the developer, or by auto-approval when the developer turned it on (`autoApprovePlan`, `--auto-approve`; off by default). Auto-approval falls back to asking when the plan lists gated operations, and is recorded in `decisions.md` and the PR. |
 | Important decisions always escalated | At any stage, including after the plan is approved (§4). |
 | Gates are separate | Approval gates are enforced by a `PreToolUse` hook (for example the `destructive-guard` plugin), not by prompt text. The pipeline treats a gate prompt or denial as a checkpoint and never works around it. It runs the same with or without a gate. |
 | One ticket per session | Parallel tickets run in separate sessions, each in its own worktree. |
@@ -33,7 +34,7 @@ from the orchestrator, recommended option first, except H4.
 | # | When | Shown | Options |
 | --- | --- | --- | --- |
 | H1 | Spec stage finds a blocking question (heavy only; in medium and light the planner's `NEEDS_DECISION` with `stage: plan`, asked as H3, takes this role) | Question, context, recommendation | An option or free text |
-| H2 | **Plan ready (mandatory, every mode)** | Plan summary, path to `plan.md`, the gated operations table, open decisions, the mode and its reason (and a raise the planner made) | Approve · Request changes (free text, then re-plan; the text may raise the mode, [modes.md §5](modes.md#5-raising-the-mode-d3)) · Abort |
+| H2 | **Plan ready (every mode; skipped only by auto-approval, see SKILL.md §6)** | Plan summary, path to `plan.md`, the gated operations table, open decisions, the mode and its reason (and a raise the planner made) | Approve · Request changes (free text, then re-plan; the text may raise the mode, [modes.md §5](modes.md#5-raising-the-mode-d3)) · Abort |
 | H3 | Any stage raises `NEEDS_DECISION` (§4) | Question, options, trade-offs, recommendation | An option or free text |
 | H4 | A gated tool call | The permission prompt with the exact call and the gate's reason | Allow · Deny |
 | H5 | Review loop limit (no review stage in light mode unless raised) (2 fix rounds) with critical or important findings open | Remaining findings | Accept as is · One more round · Take over manually |

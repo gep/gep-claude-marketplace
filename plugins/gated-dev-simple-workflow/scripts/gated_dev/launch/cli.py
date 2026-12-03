@@ -1,7 +1,7 @@
 """Command line of the launcher.
 
-    launch.py [--dry-run] [--remote-control] [--mode MODE] KEY...
-    launch.py [--dry-run] [--remote-control] [--mode MODE] --all
+    launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] KEY...
+    launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] --all
 """
 
 import os
@@ -20,10 +20,10 @@ class LaunchCli:
     """Parses the arguments and runs the launcher for each ticket."""
 
     # Arguments of the `/ticket` prompt. `--mode` takes one of MODES as its value.
-    ALLOWED_ARGS = frozenset(("--resume", "--mode"))
+    ALLOWED_ARGS = frozenset(("--resume", "--mode", "--auto-approve"))
     MODES = TicketProject.MODE_NAMES
 
-    USAGE = """Usage: launch.py [--dry-run] [--remote-control] [--mode MODE] (KEY... | --all)
+    USAGE = """Usage: launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] (KEY... | --all)
 
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
@@ -36,11 +36,13 @@ class LaunchCli:
                         modes.<MODE>.session (claude --model) and gets /ticket KEY --mode MODE;
                         without it the session decides the mode. Refused for a key with a run
                         (a resume uses the run's recorded mode)
+      --auto-approve    pass --auto-approve to /ticket: the plan is approved without asking
+                        (unless it lists gated operations); also for a resumed run
       --cwd DIR         a directory inside the repository (default: current)"""
 
     @staticmethod
     def parse_args(argv: Sequence[str]) -> dict:
-        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": False, "cwd": None, "mode": None, "help": False}
+        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": False, "cwd": None, "mode": None, "autoApprove": False, "help": False}
         i = 0
         while i < len(argv):
             a = argv[i]
@@ -50,6 +52,8 @@ class LaunchCli:
                 opts["dryRun"] = True
             elif a == "--remote-control":
                 opts["remoteControl"] = True
+            elif a == "--auto-approve":
+                opts["autoApprove"] = True
             elif a in ("--help", "-h"):
                 opts["help"] = True
             elif a == "--cwd":
@@ -101,6 +105,8 @@ class LaunchCli:
         if "ticketMode" in r:
             lines.append(f"  mode:    {r['ticketMode'] or ('not recorded' if r['mode'] == 'resume' else 'decided by the session')}")
             lines.append(f"  model:   {r.get('model') or 'default'}")
+        if r.get("autoApprove"):
+            lines.append("  plan:    auto-approved (--auto-approve)")
         if r.get("command"):
             lines.append(f"  command: {r['command']}")
         if r.get("note"):
@@ -173,6 +179,7 @@ class LaunchCli:
                     remote_control=opts["remoteControl"],
                     dry_run=opts["dryRun"],
                     ticket_mode=opts["mode"],
+                    auto_approve=opts["autoApprove"],
                     env=env,
                     run=run,
                     log=err,

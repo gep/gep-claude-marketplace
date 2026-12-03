@@ -26,6 +26,7 @@
   },
   "orchestratorRules": null,
   "dryRunGate": false,
+  "autoApprovePlan": false,
   "mode": "auto",
   "modes": {
     "heavy": { "session": "opus" },
