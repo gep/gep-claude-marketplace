@@ -627,6 +627,14 @@ def test_read_config_dry_run_gate(tmp_path):
         TicketProject(project(tmp_path / "bad", config={"dryRunGate": "yes"})).read_config()
 
 
+def test_read_config_auto_approve_plan(tmp_path):
+    assert TicketProject(project(tmp_path / "none")).read_config()["autoApprovePlan"] is False
+    assert TicketProject(project(tmp_path / "null", config={"autoApprovePlan": None})).read_config()["autoApprovePlan"] is False
+    assert TicketProject(project(tmp_path / "on", config={"autoApprovePlan": True})).read_config()["autoApprovePlan"] is True
+    with pytest.raises(LaunchError, match="autoApprovePlan must be true or false"):
+        TicketProject(project(tmp_path / "bad", config={"autoApprovePlan": "yes"})).read_config()
+
+
 def test_read_config_dev_tier(tmp_path):
     assert TicketProject(project(tmp_path / "none")).read_config()["devTier"] == "auto"
     for tier in ("auto", "godzilla", "workhorse", "pawn"):

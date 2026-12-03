@@ -34,6 +34,7 @@ one is reported as ignored.
   "models": { "plan": "opus", "reviewRisk": "opus", "devWorkhorse": "sonnet" },
   "orchestratorRules": ".claude/gated-dev-rules.md",
   "dryRunGate": false,
+  "autoApprovePlan": false,
   "mode": "auto",
   "modes": { "heavy": { "session": "opus" }, "light": { "session": "sonnet" } },
   "modeRules": ["anything under packages/billing is at least medium"],
@@ -59,6 +60,7 @@ one is reported as ignored.
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
 | `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Only Jira is supported; see [Tracker: Jira](#tracker-jira). |
 | `dryRunGate` | `false` | `true`: the planner dry-runs the calls it lists through `destructive-guard:check` and fills the `Gate` column of `## Gated operations` (`ask (risk 0.86)`); otherwise the column says `unknown`. Each checked call is one request to the gate's risk classifier and sends the redacted command, so it is off by default. Must be a boolean. `/ticket-flow` runs `/ticket` sessions and inherits the setting; nothing in the flow code calls the gate. |
+| `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
 | `mode` | `auto` | `auto` (the session decides per ticket) or `heavy`, `medium`, `light` for every ticket. See [Modes](#modes). |
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |

@@ -41,8 +41,10 @@ agent's `MODE=implement|fix-review|fix-pr`, which is unrelated.
 In every mode:
 
 - **H2 is a stop.** No product code is written and no gated action is
-  attempted before the developer approves the plan. Light mode stops at H2
-  too.
+  attempted before the plan is approved. Light mode stops at H2 too. Plan
+  auto-approval (`autoApprovePlan`, `--auto-approve`, off by default) is
+  independent of the mode: it skips H2 in any mode under the same
+  conditions (SKILL.md section 6).
 - The escalation list and `NEEDS_DECISION` ([pipeline-spec.md §4](pipeline-spec.md#4-important-decisions-and-needs_decision)),
   H3, H4, H6 and H7, scope checks, and gate handling: a gate prompt or denial
   is a checkpoint, never something to work around.

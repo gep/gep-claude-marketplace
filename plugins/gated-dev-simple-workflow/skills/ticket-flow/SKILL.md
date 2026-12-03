@@ -64,7 +64,7 @@ The developer decides at these points; the driver never decides for them:
 - no `tracker`, missing Jira tools or an unreadable parent (section 1);
 - a failed launch, a failed relaunch, a capped ticket (sections 3 and 6);
 - a candidate the judgement step cannot call (for example a dependency that may or may not be met): ask **Pick it** · **Skip it (recommended)** · **Stop**;
-- every plan approval, which happens in the launched session, not here.
+- every plan approval, which happens in the launched session, not here (with `autoApprovePlan` in the config the launched session approves the plan itself, under the rules of the ticket skill's section 6; the driver changes nothing about that).
 
 ## 5. Status
 
