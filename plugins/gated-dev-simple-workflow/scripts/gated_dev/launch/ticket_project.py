@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
+from gated_dev import ticket_file
 from gated_dev.errors import LaunchError
 from gated_dev.launch.naming import LaunchNaming
 from gated_dev.process import ProcessRunner
@@ -54,7 +55,6 @@ class TicketProject:
     }
     DEFAULT_STATUSES: ClassVar[dict[str, str]] = {"inProgress": "In Progress", "inReview": "In Review", "done": "Done"}
     _SITE = re.compile(r"[A-Za-z0-9.-]+")
-    _FRONT_MATTER = re.compile(r"---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 
     def __init__(self, root: str | Path, run: ProcessRunner.Run = ProcessRunner.default_run) -> None:
         self.root = root
@@ -343,22 +343,14 @@ class TicketProject:
         file = Path(self.root) / config["ticketsDir"] / key / "ticket.md"
         if not file.exists():
             raise LaunchError(f"{key}: no ticket file at {os.path.relpath(file, self.root)}")
-        text = file.read_text(encoding="utf-8")
-        body = text
-        base = None
-        front = TicketProject._FRONT_MATTER.match(text)
-        if front:
-            body = text[front.end() :]
-            found = re.search(r"^base:(.*)$", front[1], re.MULTILINE)
-            if found:
-                value = re.sub(r"""^(["'])(.*)\1$""", r"\2", found[1].strip())
-                if not LaunchNaming._SAFE_REF.fullmatch(value):
-                    raise LaunchError(f'{key}: invalid base "{value}"')
-                base = value
-        title = re.search(r"^# +(.+?)\s*$", body, re.MULTILINE)
+        meta, body = ticket_file.split(file.read_text(encoding="utf-8"))
+        base = meta.get("base")
+        if base is not None and not (isinstance(base, str) and LaunchNaming._SAFE_REF.fullmatch(base)):
+            raise LaunchError(f'{key}: invalid base "{base}"')
+        title = ticket_file.title(body)
         if not title:
             raise LaunchError(f'{key}: ticket.md has no "# " title')
-        return {"file": str(file), "title": title[1], "base": base}
+        return {"file": str(file), "title": title, "base": base}
 
 
     def list_ticket_keys(self, *, config: Mapping) -> list[str]:

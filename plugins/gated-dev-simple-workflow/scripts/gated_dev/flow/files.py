@@ -5,68 +5,29 @@ A flow named `all` takes every ticket; any other flow takes the tickets whose fr
 order. Front matter `status: done` drops a ticket; `blockedBy:` names tickets that must be done first.
 """
 
-import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
 
+from gated_dev import ticket_file
 from gated_dev.errors import LaunchError
 from gated_dev.flow.state import FlowState
 from gated_dev.launch.ticket_project import TicketProject
 
+ALL = "all"
+"""The flow name that takes every ticket of `ticketsDir`."""
+DONE = frozenset(("done", "closed", "merged"))
+
+
+def _rank(value: object) -> int | float | None:
+    try:
+        rank = float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+    return int(rank) if rank is not None and rank == int(rank) else rank
+
 
 class FileCandidates:
     """Lists, orders and filters the ticket files of a file-based flow. Writes nothing."""
-
-    ALL = "all"
-    """The flow name that takes every ticket of `ticketsDir`."""
-    DONE = frozenset(("done", "closed", "merged"))
-    _FRONT_MATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
-    _TITLE = re.compile(r"^# +(.+?)\s*$", re.MULTILINE)
-
-    @classmethod
-    def front_matter(cls, text: str) -> dict[str, Any]:
-        """The simple YAML front matter of a ticket: `key: value`, `key: [a, b]` and `key:` with `- item` lines."""
-        match = cls._FRONT_MATTER.match(text)
-        if not match:
-            return {}
-        result: dict[str, Any] = {}
-        current: str | None = None
-        for line in match[1].splitlines():
-            item = re.match(r"^\s+-\s*(.*?)\s*$", line)
-            if item and current is not None:
-                result.setdefault(current, [])
-                if isinstance(result[current], list):
-                    result[current].append(cls._unquote(item[1]))
-                continue
-            pair = re.match(r"^([A-Za-z][\w-]*)\s*:\s*(.*?)\s*$", line)
-            if not pair:
-                current = None
-                continue
-            current, value = pair[1], pair[2]
-            if value.startswith("[") and value.endswith("]"):
-                result[current] = [cls._unquote(v) for v in value[1:-1].split(",") if v.strip()]
-            elif value:
-                result[current] = cls._unquote(value)
-        return result
-
-    @staticmethod
-    def _unquote(value: str) -> str:
-        value = value.strip()
-        return re.sub(r"""^(["'])(.*)\1$""", r"\2", value)
-
-    @staticmethod
-    def _keys(value: Any) -> list[str]:
-        """`blockedBy` as a list: a YAML list, or one string with keys separated by commas or spaces."""
-        if isinstance(value, list):
-            return [v for v in value if v]
-        if isinstance(value, str):
-            return [v for v in re.split(r"[,\s]+", value) if v]
-        return []
-
-    @staticmethod
-    def _natural(key: str) -> list:
-        return [(0, int(part), "") if part.isdigit() else (1, 0, part.lower()) for part in re.split(r"(\d+)", key) if part]
 
     def __init__(self, project: TicketProject, *, auto_merged: Callable[[str], bool]) -> None:
         self.project = project
@@ -74,23 +35,15 @@ class FileCandidates:
 
     def _read(self, key: str, config: Mapping) -> dict:
         file = Path(self.project.root) / config["ticketsDir"] / key / "ticket.md"
-        text = file.read_text(encoding="utf-8")
-        meta = self.front_matter(text)
-        body = text[self._FRONT_MATTER.match(text).end() :] if self._FRONT_MATTER.match(text) else text
-        title = self._TITLE.search(body)
-        rank = meta.get("rank")
-        try:
-            rank = float(rank) if rank is not None else None
-        except (TypeError, ValueError):
-            rank = None
-        status = meta.get("status")
+        meta, body = ticket_file.split(file.read_text(encoding="utf-8"))
+        status, parent = meta.get("status"), meta.get("parent")
         return {
             "key": key,
-            "title": title[1] if title else None,
-            "parent": meta.get("parent") if isinstance(meta.get("parent"), str) else None,
-            "rank": int(rank) if rank is not None and rank == int(rank) else rank,
+            "title": ticket_file.title(body),
+            "parent": parent if isinstance(parent, str) else None,
+            "rank": _rank(meta.get("rank")),
             "status": status.lower() if isinstance(status, str) else None,
-            "blockedBy": self._keys(meta.get("blockedBy")),
+            "blockedBy": ticket_file.key_list(meta.get("blockedBy")),
             "file": str(file),
         }
 
@@ -99,7 +52,7 @@ class FileCandidates:
         if state.tickets.get(key, {}).get("status") == "merged":
             return True, "merged"
         ticket = tickets.get(key)
-        if ticket and ticket["status"] in self.DONE:
+        if ticket and ticket["status"] in DONE:
             return True, "done"
         try:
             if self.auto_merged(key):
@@ -120,8 +73,8 @@ class FileCandidates:
                 tickets[key] = self._read(key, config)
             except OSError as error:
                 tickets[key] = {"key": key, "title": None, "parent": None, "rank": None, "status": None, "blockedBy": [], "file": None, "error": str(error)}
-        members = [t for t in tickets.values() if t["key"] != parent and (parent == self.ALL or t["parent"] == parent)]
-        members.sort(key=lambda t: (t["rank"] is None, t["rank"] if t["rank"] is not None else 0, self._natural(t["key"])))
+        members = [t for t in tickets.values() if t["key"] != parent and (parent == ALL or t["parent"] == parent)]
+        members.sort(key=lambda t: (t["rank"] is None, t["rank"] or 0, ticket_file.natural_order(t["key"])))
         result = []
         for ticket in members:
             reason = self._not_ready(ticket, tickets, state, config)
@@ -135,7 +88,7 @@ class FileCandidates:
             return f"unreadable: {ticket['error']}"
         if not ticket["title"]:
             return 'ticket.md has no "# " title'
-        if ticket["status"] in self.DONE:
+        if ticket["status"] in DONE:
             return f"status: {ticket['status']}"
         if key in state.tickets:
             return f"in the flow ({state.tickets[key]['status']})"

@@ -7,8 +7,8 @@ import pytest
 
 from gated_dev.completed_run import CompletedRun
 from gated_dev.flow.cli import FlowCli
-from gated_dev.flow.files import FileCandidates
 from gated_dev.flow.state import FlowState
+from gated_dev.ticket_file import natural_order, parse_front_matter, split
 
 CLOCK = datetime(2026, 11, 22, 9, 0, 0, tzinfo=UTC)
 
@@ -73,8 +73,12 @@ def summary(result):
 
 def test_front_matter_forms():
     text = "---\nparent: EPIC\nrank: 2\nblockedBy: [A-1, 'A-2']\nother:\n  - x\n  - \"y\"\nstatus: Done\n---\n# T\n"
-    assert FileCandidates.front_matter(text) == {"parent": "EPIC", "rank": "2", "blockedBy": ["A-1", "A-2"], "other": ["x", "y"], "status": "Done"}
-    assert FileCandidates.front_matter("# no front matter\n") == {}
+    meta, body = split(text)
+    assert meta == {"parent": "EPIC", "rank": "2", "blockedBy": ["A-1", "A-2"], "other": ["x", "y"], "status": "Done"}
+    assert body == "# T\n"
+    assert split("# no front matter\n") == ({}, "# no front matter\n")
+    assert parse_front_matter("a: 1\nnot a pair\n  - orphan\n") == {"a": "1"}
+    assert sorted(["T-10", "t-2", "T-1"], key=natural_order) == ["T-1", "t-2", "T-10"]
 
 
 def test_all_takes_every_ticket_in_rank_then_natural_key_order(repo):
