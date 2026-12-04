@@ -534,11 +534,11 @@ Claude Code session per ticket, each running `/ticket <KEY>`, in a new Orca
 or iTerm2 tab:
 
 ```bash
-python3 -I <plugin>/scripts/launch.py --dry-run PROJ-1 PROJ-2   # show what would open
-python3 -I <plugin>/scripts/launch.py PROJ-1 PROJ-2
-python3 -I <plugin>/scripts/launch.py --all                     # every ticket.md without a run
-python3 -I <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1 --auto-approve
-python3 -I <plugin>/scripts/launch.py --auto-merge PROJ-1       # /ticket PROJ-1 --auto-merge
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --dry-run PROJ-1 PROJ-2   # show what would open
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py PROJ-1 PROJ-2
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --all                     # every ticket.md without a run
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1 --auto-approve
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --auto-merge PROJ-1       # /ticket PROJ-1 --auto-merge
 ```
 
 | Case | Where the session starts |
@@ -673,6 +673,16 @@ notifications are best-effort: with no suitable Python the hook stays
 silent. `jq` is no longer needed. An installed `destructive-guard` older than its
 Python version has no `lib/check.py`, so the planner writes `unknown` in
 the `Gate` column.
+
+### One Python launcher (0.20.1, December 2026)
+
+Skills start every script through `scripts/run.sh` (`GATE_INFRA_PYTHON`,
+else `python3.14`, else `python3`, always `-I`) instead of choosing an
+interpreter themselves; they used to try only `python3` and missed an
+installed `python3.14`. Without Python 3.14+ the script prints one line,
+`Requires Python 3.14+, ... Fix: uv venv ...`, and exits 3. `hooks/run-python.sh` wraps
+`run.sh` silently. A test rejects any other way of starting Python in the
+skills and the README.
 
 ### Class refactor (November 2026)
 
@@ -980,7 +990,7 @@ command).
 
 ## Requirements
 
-`git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook (`python3`, or `GATE_INFRA_PYTHON` when `python3` is older; install with `brew install python@3.14`, `uv python install 3.14` or from python.org); optional `notify-send` (Linux) for notifications (silent without Python).
+`git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook (`scripts/run.sh` takes `GATE_INFRA_PYTHON`, else `python3.14`, else `python3`; simplest: `uv venv --python 3.14 ~/.venvs/gated-dev` and `export GATE_INFRA_PYTHON=~/.venvs/gated-dev/bin/python` in your shell profile; or `brew install python@3.14` or python.org); optional `notify-send` (Linux) for notifications (silent without Python).
 
 ## Install
 
