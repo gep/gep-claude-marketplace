@@ -296,13 +296,13 @@ class TicketProject:
         """
         if raw is None:
             return None
-        if tracker is None:
-            raise LaunchError(f"{file}: flow requires tracker (flow searches the tracker for a parent's subtasks)")
         if not isinstance(raw, dict):
             raise LaunchError(f"{file}: flow must be an object")
         for k in raw:
             if k not in TicketProject.FLOW_KEYS:
                 raise LaunchError(f'{file}: flow has unknown key "{k}"')
+        if tracker is None and raw.get("jql") is not None:
+            raise LaunchError(f"{file}: flow.jql needs tracker (without one the flow takes the ticket files of ticketsDir)")
         flow = {**TicketProject.FLOW_DEFAULTS, "pickRules": [], **raw}
         if not isinstance(flow["max"], int) or isinstance(flow["max"], bool) or not 1 <= flow["max"] <= 10:
             raise LaunchError(f"{file}: flow.max must be an integer from 1 to 10")
@@ -372,6 +372,14 @@ class TicketProject:
             if d.is_dir() and LaunchNaming.is_safe_key(d.name) and config["keyPattern"].search(d.name) and (d / "ticket.md").exists()
         )
 
+
+    def ticket_branches(self, *, key: str) -> list[str]:
+        """Local and `origin` branches named `<KEY>/*` (a run's branch is kept after the run ends)."""
+        out = self.run(
+            "git",
+            ["-C", str(self.root), "for-each-ref", "--format=%(refname:short)", f"refs/heads/{key}/", f"refs/remotes/origin/{key}/"],
+        ).stdout
+        return [line.strip() for line in str(out).splitlines() if line.strip()]
 
     def find_run(self, *, key: str, config: Mapping) -> dict | None:
         """The ticket's run: the worktree on a `<KEY>/*` branch, with the `stage` and `mode` of its `state.json`.

@@ -1,10 +1,10 @@
 # Flow: pick rules and state
 
-Used by `/ticket-flow` (`skills/ticket-flow/SKILL.md`), which requires a Jira `tracker`. Stage agents and `/ticket` never read this file. Settings: the `flow` key in [config.md](config.md).
+Used by `/ticket-flow` (`skills/ticket-flow/SKILL.md`). Without a `tracker` (the default) the flow takes the ticket files of `ticketsDir` ("Pick: files"); with a Jira `tracker` it takes the subtasks of a Jira parent ("Pick"). Everything after the pick (slots, state, wait) is the same for both. Stage agents and `/ticket` never read this file. Settings: the `flow` key in [config.md](config.md).
 
 ## Pick
 
-Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `scripts/flow.py`.
+Jira flow. Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `scripts/flow.py`.
 
 1. **Query.** Run `flow.jql` (default `parent = {parent} ORDER BY Rank ASC`) with `{parent}` replaced, all pages. The order is the base priority.
 2. **Hard filter.** Drop a ticket, and record the reason, when:
@@ -16,6 +16,33 @@ Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `
 4. **Nothing left.** Report the reason, the most useful blocker first (for example "PROJ-3 blocked by PROJ-1 (In Progress)"). The reason is shown to the developer; the flow state records the reason of a launch only.
 5. **Mode.** After the pick, decide the subtask's mode from the issue just read with [modes.md section 4](modes.md#4-decision-rules-d2) (config `mode` other than `auto` is used as is; `modeRules` apply). Take the heavier mode when unsure.
 6. **Launch.** `flow.py launch --parent PARENT KEY --summary "<summary>" --reason "<pick reason>; mode <mode>: <reason>" --mode <mode>`. The driver never launches without `--mode`. The pick reason is a short sentence ("first ready subtask by rank; no blockers").
+
+## Pick: files
+
+File flow (no `tracker`). The deterministic part is `flow.py candidates --parent PARENT` (reads only).
+
+1. **Tickets.** Every `<ticketsDir>/<KEY>/ticket.md` of the main checkout whose directory name matches `keyPattern`. The flow `all` takes all of them; a flow with any other name takes those whose front matter has `parent: <name>` (the ticket named like the flow, if any, is not a candidate). A ticket the flow should run must be in the main checkout (committed on the base branch, or untracked there).
+2. **Order.** Front matter `rank:` (a number; lowest first; tickets without one come after), then the key in natural order (`T-2` before `T-10`).
+3. **Hard filter.** A ticket is not ready, with the reason shown, when:
+   - it cannot be read or has no `# ` title;
+   - its front matter says `status: done` (or `closed`, `merged`; any case);
+   - it is in the flow state, with any status;
+   - it has a run this flow did not launch, or a `<KEY>/*` branch (local or `origin`) from an earlier run: mark it `status: done` or delete the branch to make it pickable;
+   - a key in `blockedBy:` (`[A, B]`, a `- A` list, or `A, B`) is not done. A blocker is done when the flow state has it as `merged`, its ticket file says `status: done`, or a commit with the trailer `Ticket-Merge: <KEY>` is on `origin`. A blocker without a ticket file is not done.
+4. **Judgement, nothing left, mode, launch:** as steps 3 to 6 of "Pick", reading `ticket.md` instead of the issue. The summary passed to `launch` is the title.
+
+Front matter of a flow ticket (all keys optional):
+
+```markdown
+---
+parent: export
+rank: 2
+blockedBy: [EXP-1]
+status: todo
+---
+
+# Export reports as CSV
+```
 
 ## Slots
 

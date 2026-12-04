@@ -57,9 +57,11 @@ iTerm2).
 - After approval it commits, pushes and opens a PR with `gh`, then keeps
   watching the PR: new review feedback starts a follow-up round, a merge
   removes the worktree and notifies you.
+- `/ticket-flow` works through the ticket files (ordered and linked by
+  front matter), launching the next ready one as slots free.
 - Optional Jira tracker: fetches the issue and moves it To Do → In Progress
-  → In Review → Done. `/ticket-flow <PARENT>` works through all subtasks of a
-  Jira parent, launching the next ready one as slots free.
+  → In Review → Done; `/ticket-flow <PARENT>` then works through the
+  subtasks of a Jira parent.
 - A launcher opens one session per ticket, with desktop notifications when a
   session needs you. Projects can add their own steps at fixed events.
 - Needs `git`, `gh` and Python >= 3.14.

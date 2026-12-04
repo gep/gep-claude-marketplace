@@ -12,7 +12,7 @@ What ships:
 | --- | --- |
 | `/ticket` skill | The orchestrator. Runs in your main session, never writes product code, drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). |
-| `/ticket-flow` skill | Works through the subtasks of one Jira parent by launching a `/ticket` session for each. |
+| `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
@@ -130,11 +130,13 @@ flowchart LR
 Each stage transition also posts a short `Pipeline:` comment. Statuses only
 move forward, and a failed Jira call after kickoff is a warning, not a stop.
 
-### Running a parent: `/ticket-flow`
+### Running many tickets: `/ticket-flow`
 
-`/ticket-flow <PARENT>` is a driver session for the subtasks of one Jira
-parent. It reads Jira and launches sessions; all Jira writes stay in the
-launched `/ticket` sessions.
+`/ticket-flow [PARENT]` is a driver session for a set of tickets. By default
+they are the ticket files of `ticketsDir`; with a Jira tracker they are the
+subtasks of one Jira parent. It reads tickets and launches sessions; all
+writes stay in the launched `/ticket` sessions. The diagram shows the Jira
+flow; a file flow lists its candidates with `flow.py candidates` instead.
 
 ```mermaid
 flowchart TD
@@ -244,10 +246,39 @@ worktree adopts it.
 
 ## Running a whole parent
 
-`/ticket-flow` works through the subtasks of one Jira parent (an epic, or a
-story with subtasks) without you choosing each next ticket. It needs a Jira
-[tracker](#jira) in `.claude/gated-dev-simple-workflow/config.json` and stops with a message without
-one.
+`/ticket-flow` works through a set of tickets without you choosing each next
+ticket.
+
+**File flow (default, no tracker).** The tickets are the
+`<ticketsDir>/<KEY>/ticket.md` files of the main checkout. The optional front
+matter orders and links them:
+
+```markdown
+---
+parent: export        # the flow that takes it (/ticket-flow export)
+rank: 2               # lowest first; unranked tickets come last, then by key
+blockedBy: [EXP-1]    # picked only once these are done
+status: done          # never picked (also counts as done for blockedBy)
+---
+
+# Export reports as CSV
+```
+
+```text
+/ticket-flow                                # every ticket of ticketsDir (the flow "all")
+/ticket-flow export                         # the tickets with parent: export
+/ticket-flow --max 1 --dry-run              # show the pick, launch nothing
+```
+
+A ticket is not picked when it says `status: done`, is already in the flow
+state, has a run or a `<KEY>/*` branch from an earlier run, or has a
+`blockedBy` ticket that is not done (merged by this flow, `status: done`, or a
+`Ticket-Merge:` commit on `origin`). `flow.py candidates --parent all` prints
+the list in pick order with the reason for each ticket that is not ready.
+
+**Jira flow.** With a Jira [tracker](#jira) in
+`.claude/gated-dev-simple-workflow/config.json`, `PARENT` is a Jira issue (an
+epic, or a story with subtasks) and the flow takes its subtasks:
 
 ```text
 /ticket-flow PROJ-100                       # pick, launch, wait, repeat until nothing is left
@@ -259,7 +290,7 @@ one.
 /ticket-flow PROJ-100 --retry PROJ-104      # make a skipped or aborted ticket pickable again
 ```
 
-- **Pick.** Candidates come from `flow.jql` (default
+- **Pick (Jira).** Candidates come from `flow.jql` (default
   `parent = {parent} ORDER BY Rank ASC`, the base priority). A ticket is
   dropped when it is not in a To Do status, is already in the flow state, has
   a run you started by hand (listed, never picked) or has an `is blocked by`
@@ -724,6 +755,8 @@ and release). Binding decisions:
 - **D7. Jira writes stay in `/ticket`.** `/ticket-flow` reads Jira and
   launches sessions, nothing else.
 - **D8. Requires `tracker`.** A file-based flow is not part of it.
+  Superseded in 0.20: the file flow is the default (see
+  [File flow](#file-flow-020-december-2026)).
 
 Known limits and open questions are in [Running a whole parent](#running-a-whole-parent).
 The manual acceptance run (a demo repo and a sandbox Jira project, never a
@@ -915,6 +948,26 @@ Binding decisions:
   finding its `Ticket-Merge:` commit on `origin`.
 - **Launcher.** `launch.py --auto-merge` passes the option on; `flow.py
   launch` has no flag, a flow uses the config key.
+
+### File flow (0.20, December 2026)
+
+`/ticket-flow` without a `tracker` used to stop ("needs a Jira tracker"), so a
+repo with ticket files had no flow. Since 0.20 the file flow is the default
+and Jira is the variant. Decisions:
+
+- **F1. The tickets are the existing ticket files.** No new folder or format:
+  `<ticketsDir>/<KEY>/ticket.md`, as `/ticket` and the launcher already use.
+- **F2. The parent is a name, `all` by default.** `parent:` in the front
+  matter groups tickets; `/ticket-flow` alone runs every ticket. `all` is
+  accepted whatever `keyPattern` says.
+- **F3. Order and dependencies in front matter.** `rank`, `blockedBy`,
+  `status: done`: the Jira flow's Rank, `is blocked by` and To Do filter.
+- **F4. The hard filter is code.** `flow.py candidates` (read-only) applies
+  it, so the driver's judgement step only reads the ready tickets. A leftover
+  `<KEY>/*` branch blocks a ticket, so a ticket done before the flow existed
+  is not run twice.
+- **F5. `flow.jql` needs a tracker.** Setting it in a file flow is a config
+  error; the other `flow` keys apply to both.
 
 ### Lean gate follow-up
 

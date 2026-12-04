@@ -500,11 +500,11 @@ def test_invalid_tracker_config_exits_1(tmp_path):
     assert "tracker.type" in r.stderr
 
 
-def test_flow_without_tracker_exits_1(tmp_path):
-    p = Project(tmp_path, config={"flow": {"max": 2}})
+def test_flow_jql_without_tracker_exits_1(tmp_path):
+    p = Project(tmp_path, config={"flow": {"jql": "parent = {parent}"}})
     r = p.launch("--dry-run", "PROJ-7", host=ORCA)
     assert r.status == 1
-    assert "flow requires tracker" in r.stderr
+    assert "flow.jql needs tracker" in r.stderr
     assert r.stdout == ""
 
 
