@@ -7,10 +7,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
-from gated_dev import ticket_file
 from gated_dev.errors import LaunchError
 from gated_dev.launch.naming import LaunchNaming
 from gated_dev.process import ProcessRunner
+from gated_dev.ticket_file import TicketFile
 
 
 class TicketProject:
@@ -343,11 +343,11 @@ class TicketProject:
         file = Path(self.root) / config["ticketsDir"] / key / "ticket.md"
         if not file.exists():
             raise LaunchError(f"{key}: no ticket file at {os.path.relpath(file, self.root)}")
-        meta, body = ticket_file.split(file.read_text(encoding="utf-8"))
-        base = meta.get("base")
+        ticket = TicketFile(file.read_text(encoding="utf-8"))
+        base = ticket.meta.get("base")
         if base is not None and not (isinstance(base, str) and LaunchNaming._SAFE_REF.fullmatch(base)):
             raise LaunchError(f'{key}: invalid base "{base}"')
-        title = ticket_file.title(body)
+        title = ticket.title
         if not title:
             raise LaunchError(f'{key}: ticket.md has no "# " title')
         return {"file": str(file), "title": title, "base": base}

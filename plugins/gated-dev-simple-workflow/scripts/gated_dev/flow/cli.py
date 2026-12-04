@@ -21,7 +21,6 @@ from datetime import datetime
 from typing import Any, ClassVar
 
 from gated_dev.errors import FlowError, LaunchError
-from gated_dev.flow import files
 from gated_dev.flow.files import FileCandidates
 from gated_dev.flow.observer import FlowObserver
 from gated_dev.flow.state import FlowState
@@ -216,7 +215,7 @@ class FlowCli:
         for line in (notice, project.config_notice):
             if line:
                 self.err(line)
-        if not (opts["parent"] == files.ALL and not config["tracker"]):
+        if not (opts["parent"] == FileCandidates.ALL and not config["tracker"]):
             TicketProject.check_key(opts["parent"], config)
         settings = self._settings(config, opts)
         state = FlowState(

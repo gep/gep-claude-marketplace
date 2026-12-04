@@ -8,26 +8,18 @@ order. Front matter `status: done` drops a ticket; `blockedBy:` names tickets th
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from gated_dev import ticket_file
 from gated_dev.errors import LaunchError
 from gated_dev.flow.state import FlowState
 from gated_dev.launch.ticket_project import TicketProject
-
-ALL = "all"
-"""The flow name that takes every ticket of `ticketsDir`."""
-DONE = frozenset(("done", "closed", "merged"))
-
-
-def _rank(value: object) -> int | float | None:
-    try:
-        rank = float(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-    return int(rank) if rank is not None and rank == int(rank) else rank
+from gated_dev.ticket_file import TicketFile, TicketKey
 
 
 class FileCandidates:
     """Lists, orders and filters the ticket files of a file-based flow. Writes nothing."""
+
+    ALL = "all"
+    """The flow name that takes every ticket of `ticketsDir`."""
+    DONE = frozenset(("done", "closed", "merged"))
 
     def __init__(self, project: TicketProject, *, auto_merged: Callable[[str], bool]) -> None:
         self.project = project
@@ -35,15 +27,15 @@ class FileCandidates:
 
     def _read(self, key: str, config: Mapping) -> dict:
         file = Path(self.project.root) / config["ticketsDir"] / key / "ticket.md"
-        meta, body = ticket_file.split(file.read_text(encoding="utf-8"))
-        status, parent = meta.get("status"), meta.get("parent")
+        ticket = TicketFile(file.read_text(encoding="utf-8"))
+        status = ticket.text_value("status")
         return {
             "key": key,
-            "title": ticket_file.title(body),
-            "parent": parent if isinstance(parent, str) else None,
-            "rank": _rank(meta.get("rank")),
-            "status": status.lower() if isinstance(status, str) else None,
-            "blockedBy": ticket_file.key_list(meta.get("blockedBy")),
+            "title": ticket.title,
+            "parent": ticket.text_value("parent"),
+            "rank": ticket.number("rank"),
+            "status": status.lower() if status else None,
+            "blockedBy": ticket.keys("blockedBy"),
             "file": str(file),
         }
 
@@ -52,7 +44,7 @@ class FileCandidates:
         if state.tickets.get(key, {}).get("status") == "merged":
             return True, "merged"
         ticket = tickets.get(key)
-        if ticket and ticket["status"] in DONE:
+        if ticket and ticket["status"] in self.DONE:
             return True, "done"
         try:
             if self.auto_merged(key):
@@ -73,8 +65,8 @@ class FileCandidates:
                 tickets[key] = self._read(key, config)
             except OSError as error:
                 tickets[key] = {"key": key, "title": None, "parent": None, "rank": None, "status": None, "blockedBy": [], "file": None, "error": str(error)}
-        members = [t for t in tickets.values() if t["key"] != parent and (parent == ALL or t["parent"] == parent)]
-        members.sort(key=lambda t: (t["rank"] is None, t["rank"] or 0, ticket_file.natural_order(t["key"])))
+        members = [t for t in tickets.values() if t["key"] != parent and (parent == self.ALL or t["parent"] == parent)]
+        members.sort(key=lambda t: (t["rank"] is None, t["rank"] or 0, TicketKey(t["key"]).sort_key()))
         result = []
         for ticket in members:
             reason = self._not_ready(ticket, tickets, state, config)
@@ -88,7 +80,7 @@ class FileCandidates:
             return f"unreadable: {ticket['error']}"
         if not ticket["title"]:
             return 'ticket.md has no "# " title'
-        if ticket["status"] in DONE:
+        if ticket["status"] in self.DONE:
             return f"status: {ticket['status']}"
         if key in state.tickets:
             return f"in the flow ({state.tickets[key]['status']})"

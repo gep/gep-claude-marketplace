@@ -53,6 +53,12 @@ Both plugins run on Python; the repo contains no JavaScript. Design decisions an
 - No provider-specific packs, rules, prompt text or tests for Supabase or GCP/gcloud. Tests use fictional tools (`cloudctl`, `blobctl`, `dwh`, `dbhost`, `acmecloud`).
 - Keep MCP generic: no named MCP servers in prompts, packs or tests (the workflow's Jira support included); use made-up tool names (`mcp__tracker__editIssue`, `mcp__db__execute_sql`). A test enforces this for `jev/*.json`.
 
+## Python style (binding)
+
+- Write Python as classes. No modules of loose helper functions: stateless helpers go into a class (shared, in its own module, reused by every caller) as instance methods on an object built from the data they work on (for example `TicketFile(text).title`, `TicketKey(key).sort_key()`).
+- Use as few `@classmethod` and `@staticmethod` as possible; prefer instance methods. Constants are class attributes.
+- Existing module-level `main()` entry points of the scripts stay as they are.
+
 ## Test and validate
 
 There is no build step. Before committing:

@@ -8,7 +8,7 @@ import pytest
 from gated_dev.completed_run import CompletedRun
 from gated_dev.flow.cli import FlowCli
 from gated_dev.flow.state import FlowState
-from gated_dev.ticket_file import natural_order, parse_front_matter, split
+from gated_dev.ticket_file import TicketFile, TicketKey
 
 CLOCK = datetime(2026, 11, 22, 9, 0, 0, tzinfo=UTC)
 
@@ -73,12 +73,17 @@ def summary(result):
 
 def test_front_matter_forms():
     text = "---\nparent: EPIC\nrank: 2\nblockedBy: [A-1, 'A-2']\nother:\n  - x\n  - \"y\"\nstatus: Done\n---\n# T\n"
-    meta, body = split(text)
-    assert meta == {"parent": "EPIC", "rank": "2", "blockedBy": ["A-1", "A-2"], "other": ["x", "y"], "status": "Done"}
-    assert body == "# T\n"
-    assert split("# no front matter\n") == ({}, "# no front matter\n")
-    assert parse_front_matter("a: 1\nnot a pair\n  - orphan\n") == {"a": "1"}
-    assert sorted(["T-10", "t-2", "T-1"], key=natural_order) == ["T-1", "t-2", "T-10"]
+    ticket = TicketFile(text)
+    assert ticket.meta == {"parent": "EPIC", "rank": "2", "blockedBy": ["A-1", "A-2"], "other": ["x", "y"], "status": "Done"}
+    assert (ticket.body, ticket.title) == ("# T\n", "T")
+    assert (ticket.number("rank"), ticket.number("parent"), ticket.number("missing")) == (2, None, None)
+    assert (ticket.text_value("parent"), ticket.text_value("other")) == ("EPIC", None)
+    assert ticket.keys("blockedBy") == ["A-1", "A-2"]
+    assert TicketFile("---\nb: A-1, A-2 A-3\n---\n").keys("b") == ["A-1", "A-2", "A-3"]
+    plain = TicketFile("# no front matter\n")
+    assert (plain.meta, plain.body, plain.title) == ({}, "# no front matter\n", "no front matter")
+    assert TicketFile("---\na: 1\nnot a pair\n  - orphan\n---\n").meta == {"a": "1"}
+    assert sorted(["T-10", "t-2", "T-1"], key=lambda k: TicketKey(k).sort_key()) == ["T-1", "t-2", "T-10"]
 
 
 def test_all_takes_every_ticket_in_rank_then_natural_key_order(repo):
