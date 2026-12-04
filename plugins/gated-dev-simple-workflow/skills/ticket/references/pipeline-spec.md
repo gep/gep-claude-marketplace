@@ -212,7 +212,7 @@ with `stage: "dev-tier"`; the PR lists it nowhere under "Skipped checks".
 
 | Host | Detected by | Worktree created with | Removed with |
 | --- | --- | --- | --- |
-| Orca | `TERM_PROGRAM=Orca`, or `ORCA_TERMINAL_HANDLE` without `TERM_PROGRAM=iTerm.app`, and the repo is registered in Orca (`orca repo show --repo path:<root>`) | `orca worktree create --repo path:<root> ... --json` | `orca worktree rm` |
+| Orca | `TERM_PROGRAM=Orca`, or `ORCA_TERMINAL_HANDLE` without `TERM_PROGRAM=iTerm.app`, and the repo is registered in Orca (`orca repo show --repo path:<root>`) | `orca worktree create --repo path:<root> ... --json` | `orca worktree rm`, from a terminal in the main checkout's workspace when Orca refuses to stop the calling terminal (`caller_terminal_in_target_workspace`) |
 | iTerm2 | `TERM_PROGRAM=iTerm.app` or `ITERM_SESSION_ID` | `git worktree add --no-track -b` | `git worktree remove` |
 | other | anything else (including Orca with an unregistered repo) | `git worktree add --no-track -b` | `git worktree remove` |
 
