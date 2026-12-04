@@ -135,7 +135,9 @@ flowchart LR
 
 Once per session the plugin checks its settings and shows at most one
 warning: no `TYPESAFE_API_KEY`, an invalid Jev variable, removed 0.8
-variables, an unwritable `GATE_LOG`, or no suitable Python. A misconfigured
+variables, an unwritable `GATE_LOG`, or no suitable Python. It also adds the
+missing defaults to the settings file it is installed in and says which
+(see [Configuration](#configuration)). A misconfigured
 gate is then silent per call; it never asks just because a setting is wrong.
 
 ```mermaid
@@ -212,7 +214,24 @@ Every warning except the `.env` one ends with `GATE_ENABLED=0 turns the gate off
 
 Only env variables; no config file is needed. Set them in the `env` block of
 `~/.claude/settings.json` for every project, or of a project's
-`.claude/settings.json` to override per project. `GATE_LOG` and a file path in
+`.claude/settings.json` to override per project.
+
+**The defaults show up in your settings.** At session start the plugin adds
+every variable that has a default and is not set yet to the `env` block of the
+settings file it is installed in: `.claude/settings.local.json` for a local
+install, `.claude/settings.json` for a project install, `~/.claude/settings.json`
+(or `$CLAUDE_CONFIG_DIR/settings.json`) for a user install. The install scope is
+the most specific of these files whose `enabledPlugins` turns
+`destructive-guard@…` on. A variable that is already set, in any settings file,
+in the shell or as an empty value in that file, is never touched. Variables
+without a default (`GATE_LOG`, `TYPESAFE_API_KEY`, the prompt overrides) are not
+written. The session message says once what was added. Edit the values there;
+set `GATE_WRITE_DEFAULTS=0` to stop it (deleted variables are added back
+otherwise). Written defaults are pinned: a later plugin version with a
+different default does not change them, and in a project or local file they
+override what your user settings say.
+
+ `GATE_LOG` and a file path in
 `GATE_JEV_PROMPT` take an absolute path or one relative to the project:
 `CLAUDE_PROJECT_DIR` (Claude Code sets it for hooks), else the git root of the
 current directory.
@@ -221,6 +240,7 @@ current directory.
 | --- | --- | --- |
 | `GATE_ENABLED` | `1` | `0` turns both hooks and the session warning off (no Python is started). The only off switch. |
 | `GATE_ENV_GUARD` | `1` | `0` allows Read/Edit/Write of env files. |
+| `GATE_WRITE_DEFAULTS` | `1` | `0` stops writing the defaults into the install scope's settings file at session start (see above). A bad value is a notice only; nothing is written. |
 | `GATE_LOG` | unset | File to append one JSON line per handled call: `ts`, `tool`, `command` or `input` (redacted; `null` when it mentions `.env`), `probabilities`, `risk`, `usage`, `latencyMs`, `decision` (`ask`/`none`), `reason`, `warning`, and `misconfigured` when a setting is invalid (a bad `GATE_ENABLED`/`GATE_ENV_GUARD` value included). Missing directories are created. Not logged: calls when the gate is off, plugin faults that stop before Python runs (no Python, engine exit), and `.env` blocks of Read/Edit/Write. |
 | `GATE_INFRA_PYTHON` | unset | Python interpreter for the hooks and the check script (see [Install](#install)). A broken value is a plugin fault, with no fallback. |
 | `TYPESAFE_API_KEY` | unset | Your Jev key. Sent only as a bearer token. Not set = misconfigured (no decisions, one session warning). |
@@ -508,6 +528,18 @@ Risks accepted: every Bash and MCP call now waits on Jev (default budget
 1500 ms); every call's redacted text leaves the machine once a key is set;
 an outage or a broken install means prompts, not silence; scripts and
 `.env`-mentioning calls are judged only by Claude Code's own permissions.
+
+### Defaults in the settings file (1.1, December 2026)
+
+Setting up a project showed that the defaults were invisible: a threshold of
+`0.5` was set by hand without knowing it already was the default. The author
+asked for the defaults to be injected into the settings file that matches the
+install mode. Decisions: the scope is read from `enabledPlugins` (the files
+Claude Code itself uses, not its install records); only unset variables with a
+default are written, never a key, so nothing a user set in another scope is
+overridden at the time of writing; the session hook writes, `check --config`
+never does; `GATE_WRITE_DEFAULTS=0` is the opt-out. It is a notice outside the
+Lean model: the values written are the ones the session already runs on.
 
 ### Known gaps
 

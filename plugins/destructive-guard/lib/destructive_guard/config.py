@@ -16,6 +16,8 @@ from .paths import ProjectDir
 class GateConfig:
     _TRUE: ClassVar[set[str]] = {"1", "true", "yes", "on"}
     _FALSE: ClassVar[set[str]] = {"0", "false", "no", "off"}
+    # Unset GATE_LOG means no log. settings_defaults writes these into the install scope's settings.
+    DEFAULTS: ClassVar[dict[str, bool]] = {"enabled": True, "envGuard": True}
 
     @staticmethod
     def _value(env: Mapping[str, str], name: str) -> str | None:
@@ -42,8 +44,8 @@ class GateConfig:
     def read(cls, env: Mapping[str, str], *, cwd: str | Path | None = None) -> dict[str, Any]:
         """env -> {enabled, envGuard, log}. Raises ConfigError for a value it does not understand."""
         log = cls.log_path(env, cwd=cwd)
-        enabled = cls._flag(env, "GATE_ENABLED", True)
-        env_guard = cls._flag(env, "GATE_ENV_GUARD", True)
+        enabled = cls._flag(env, "GATE_ENABLED", cls.DEFAULTS["enabled"])
+        env_guard = cls._flag(env, "GATE_ENV_GUARD", cls.DEFAULTS["envGuard"])
         return {"enabled": enabled, "envGuard": env_guard, "log": log}
 
     @classmethod
