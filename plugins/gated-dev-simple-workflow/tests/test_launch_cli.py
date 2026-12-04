@@ -477,7 +477,10 @@ def test_main_reports_a_config_error_and_a_usage_error(tmp_path):
 def test_documented_invocations_run(tmp_path):
     """Every `launch` command line in the skill and the README names the shipped script and runs as a dry run."""
     gd = Path(__file__).resolve().parents[1]
-    pattern = re.compile(r'^\s*python3 -I "?(?:\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>)/(scripts/launch\.py)"? ([^#\n]*?)\s*(?:#.*)?$', re.MULTILINE)
+    root = r'"?(?:\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>)/'
+    pattern = re.compile(
+        rf'^\s*bash {root}scripts/run\.sh"? {root}(scripts/launch\.py)"? ([^#\n]*?)\s*(?:#.*)?$', re.MULTILINE
+    )
     found = []
     for doc in (gd / "skills" / "launch" / "SKILL.md", gd / "README.md"):
         found += [(doc.name, m.group(1), m.group(2).split()) for m in pattern.finditer(doc.read_text())]
