@@ -15,7 +15,7 @@ import sys
 from collections.abc import Mapping
 from typing import Any
 
-from ..errors import UsageError
+from ..usage_error import UsageError
 from .dry_run import GateDryRun
 from .report import CheckReport
 

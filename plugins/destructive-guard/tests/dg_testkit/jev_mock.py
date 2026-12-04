@@ -1,9 +1,10 @@
 """A local HTTP stand-in for the Jev classifier service."""
 
-import json
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from typing import Any, Self
+
+from dg_testkit.jev_handler import JevHandler
 
 
 class JevMock:
@@ -26,51 +27,8 @@ class JevMock:
         self._answers: list[dict[str, Any]] = [self._build()]
         self._release = threading.Event()
         self._lock = threading.Lock()
-        mock = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args: Any) -> None:
-                pass
-
-            def do_POST(self) -> None:
-                raw = self.rfile.read(int(self.headers.get("content-length") or 0))
-                try:
-                    body = json.loads(raw)
-                except ValueError:
-                    body = None
-                with mock._lock:
-                    mock.bodies.append(body)
-                    mock.headers.append({k.lower(): v for k, v in self.headers.items()})
-                    a = dict(mock._answers[min(len(mock.bodies), len(mock._answers)) - 1])
-                if a["kind"] == "hang":
-                    mock._release.wait(JevMock.HANG_MAX_SECONDS)
-                    self.close_connection = True
-                    return
-                if a["kind"] == "status":
-                    self.send_response(a["status"])
-                    if a["retry_after"] is not None:
-                        self.send_header("retry-after", a["retry_after"])
-                    self.send_header("content-length", "0")
-                    self.end_headers()
-                    return
-                if a["kind"] == "malformed":
-                    payload = b"{"
-                elif a["kind"] == "raw":
-                    payload = json.dumps(a["body"]).encode()
-                else:
-                    payload = json.dumps(
-                        {
-                            "answers": {a["question"]: {"type": "choice", "probabilities": a["probs"]}},
-                            "usage": a["usage"] or {"input_tokens": 1000, "output_tokens": 10},
-                        }
-                    ).encode()
-                self.send_response(200)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), JevHandler)
+        self._server.mock = self
         self._server.daemon_threads = True
         self._server.block_on_close = False
         self.url = f"http://127.0.0.1:{self._server.server_address[1]}/v1/systemone"

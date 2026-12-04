@@ -3,116 +3,27 @@
 import json
 import os
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
-from gated_dev.completed_run import CompletedRun
-from gated_dev.errors import LaunchError
 from gated_dev.flow.cli import FlowCli
-from gated_dev.flow.observer import FlowObserver
 from gated_dev.flow.state import FlowState
 from gated_dev.flow.waiter import FlowWaiter
-from gated_dev.launch.launcher import TicketLauncher
-from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
+from gd_testkit.flow_cli_runner import FlowCliRunner
+from gd_testkit.flow_clock import FlowClock
+from gd_testkit.flow_wait_repo import FlowWaitRepo
+from gd_testkit.flow_wait_stop import FlowWaitStop
 
-T0 = datetime(2026, 11, 22, 9, 0, 0, tzinfo=UTC)
+T0 = FlowClock.T0
 PR = "https://github.com/o/r/pull/7"
-CONFIG = {"ticketsDir": "docs/tickets"}
-
-
-class Stop(Exception):
-    """Raised by the fake sleep when the scripted polls are used up: the waiter found nothing."""
-
-
-class Clock:
-    def __init__(self):
-        self.t = T0
-        self.sleeps: list[float] = []
-        self.events: list = []  # one callable per sleep, run after the clock moved
-
-    def now(self):
-        return self.t
-
-    def sleep(self, seconds):
-        self.sleeps.append(seconds)
-        self.t += timedelta(seconds=seconds)
-        if not self.events:
-            raise Stop
-        self.events.pop(0)()
-
-
-class Repo:
-    """Fake git worktrees with `state.json` files, and a fake `gh`."""
-
-    def __init__(self, tmp_path):
-        self.tmp = tmp_path
-        self.clock = Clock()
-        self.branches: dict[str, str] = {}
-        self.prs: dict[str, str] = {}
-        self.gh_fail = False
-
-    def set_run(self, key, stage="dev", *, pr=None, heartbeat=None, age_hours=0.0):
-        wt = self.tmp / f"wt-{key}"
-        (wt / "docs" / "tickets" / key).mkdir(parents=True, exist_ok=True)
-        path = wt / "docs" / "tickets" / key / "state.json"
-        body = {"stage": stage, **({"prUrl": pr} if pr else {}), **({"watch": {"heartbeatAt": heartbeat}} if heartbeat else {})}
-        self.branches[key] = f"{key}/work"
-        if stage is None:
-            return wt  # just launched: no state.json yet
-        path.write_text(json.dumps(body))
-        mtime = (self.clock.t - timedelta(hours=age_hours)).timestamp()
-        os.utime(path, (mtime, mtime))
-        self.branches[key] = f"{key}/work"
-        return wt
-
-    def remove_run(self, key):
-        del self.branches[key]
-
-    def git(self, file, argv):
-        if argv[-1] == "--git-common-dir":
-            return CompletedRun(".git\n", "")
-        blocks = [f"worktree {self.tmp}\nbranch refs/heads/main"]
-        blocks += [f"worktree {self.tmp / f'wt-{k}'}\nbranch refs/heads/{b}" for k, b in self.branches.items()]
-        return CompletedRun("\n\n".join(blocks) + "\n", "")
-
-    def gh(self, cmd, args, *, cwd=None):
-        if self.gh_fail:
-            raise RuntimeError("gh failed")
-        return json.dumps({"state": self.prs.get(args[2], "OPEN")})
-
-    def heartbeat(self, minutes_ago):
-        return FlowState.iso(self.clock.t - timedelta(minutes=minutes_ago))
-
-    def state(self):
-        return FlowState(directory=self.tmp / ".git" / "gated-dev" / "flow", parent="PROJ-100", now=self.clock.now, is_alive=lambda pid: False)
-
-    def waiter(self):
-        observer = FlowObserver(TicketProject(self.tmp, self.git), run=self.gh)
-        return FlowWaiter(observer, sleep=self.clock.sleep, log=lambda line: None)
-
-    def launched(self, state, key, **fields):
-        ticket = state.add_launched(key, summary="s", reason="r", worktree=str(self.tmp / f"wt-{key}"))
-        path = self.tmp / f"wt-{key}" / "docs" / "tickets" / key / "state.json"
-        if path.exists():  # the run as an earlier observation saw it
-            run = json.loads(path.read_text())
-            ticket.update(stage=run["stage"], prUrl=run.get("prUrl"))
-        ticket.update(fields)
-        return ticket
-
-    def wait(self, state, **kwargs):
-        state.save()
-        return self.waiter().wait(state=state, config=CONFIG, **kwargs)
-
-    def saved(self):
-        reloaded = self.state()
-        reloaded.load()
-        return reloaded
+CONFIG = FlowWaitRepo.CONFIG
 
 
 @pytest.fixture
 def repo(tmp_path):
-    return Repo(tmp_path)
+    return FlowWaitRepo(tmp_path)
 
 
 def keys(result):
@@ -171,7 +82,7 @@ def test_lost_watch_and_relaunch_count(repo):
     saved = repo.saved().tickets["PROJ-1"]
     assert (saved["relaunches"], saved["lastRelaunchAt"]) == (1, FlowState.iso(repo.clock.t))
     # The relaunched session needs time to start its watch: no new report inside the window.
-    with pytest.raises(Stop):
+    with pytest.raises(FlowWaitStop):
         repo.waiter().wait(state=repo.saved(), config=CONFIG, lost_watch_minutes=10, poll_seconds=60)
     assert repo.saved().tickets["PROJ-1"]["relaunches"] == 1
 
@@ -180,7 +91,7 @@ def test_fresh_heartbeat_is_not_lost(repo):
     state = repo.state()
     repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(9))
     repo.launched(state, "PROJ-1")
-    with pytest.raises(Stop):
+    with pytest.raises(FlowWaitStop):
         repo.wait(state, lost_watch_minutes=10)
 
 
@@ -199,7 +110,7 @@ def test_relaunch_cap_reports_once_and_leaves_the_ticket(repo):
     assert result["outcome"] == "lost-watch"
     assert result["tickets"][0]["capped"] is True
     assert repo.saved().tickets["PROJ-1"]["relaunches"] == FlowWaiter.RELAUNCH_CAP
-    with pytest.raises(Stop):
+    with pytest.raises(FlowWaitStop):
         repo.waiter().wait(state=repo.saved(), config=CONFIG)
 
 
@@ -220,7 +131,7 @@ def test_merged_with_a_live_watch_is_left_to_the_ticket_session(repo):
     repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(1))
     repo.prs[PR] = "MERGED"
     repo.launched(state, "PROJ-1")
-    with pytest.raises(Stop):
+    with pytest.raises(FlowWaitStop):
         repo.wait(state)
     assert repo.saved().tickets["PROJ-1"]["status"] == "merged"
 
@@ -244,7 +155,7 @@ def test_stale_is_reported_once_per_run(repo):
     assert result["outcome"] == "stale"
     assert result["tickets"] == [{"key": "PROJ-1", "stage": "dev", "idleHours": 4.0}]
     assert repo.saved().tickets["PROJ-1"]["staleWarnedAt"] == FlowState.iso(repo.clock.t)
-    with pytest.raises(Stop):
+    with pytest.raises(FlowWaitStop):
         repo.waiter().wait(state=repo.saved(), config=CONFIG, stale_hours=3)
 
 
@@ -261,7 +172,7 @@ def test_fresh_run_is_not_stale_and_plan_approval_never_is(repo):
     repo.launched(state, "PROJ-1")
     repo.set_run("PROJ-2", "awaiting_plan_approval", age_hours=50)
     repo.launched(state, "PROJ-2")
-    with pytest.raises(Stop):
+    with pytest.raises(FlowWaitStop):
         repo.wait(state, stale_hours=3)
     assert repo.saved().tickets["PROJ-2"]["staleWarnedAt"] is None
 
@@ -314,7 +225,7 @@ def test_a_good_poll_resets_the_failure_count(repo):
 
     # 3 failures, 1 good, then failures again: never 5 in a row, so the script runs out instead.
     repo.clock.events = [lambda: None, lambda: None, heal, break_again, lambda: None, lambda: None, lambda: None]
-    with pytest.raises(Stop):
+    with pytest.raises(FlowWaitStop):
         repo.wait(state)
     assert len(repo.clock.sleeps) == 8
 
@@ -351,38 +262,9 @@ def test_waiter_leaves_the_lock_released(repo):
 # --- cli ------------------------------------------------------------------------
 
 
-class Cli:
-    def __init__(self, repo, *, launcher=None, monkeypatch=None):
-        self.repo = repo
-        self.out: list[str] = []
-        self.err: list[str] = []
-        self.launches: list[dict] = []
-        if launcher is not False:
-            monkeypatch.setattr(TicketLauncher, "launch_ticket", staticmethod(launcher or self.launch))
-
-    def launch(self, *, root, key, config, remote_control=False, dry_run=False, summary=None, parent=None, ticket_mode=None, env=None, run=None, log=None):
-        self.launches.append({"key": key, "dry_run": dry_run, "remote_control": remote_control, "ticket_mode": ticket_mode})
-        worktree = None if dry_run else {"path": str(self.repo.tmp / f"wt-{key}")}
-        return {"key": key, "mode": "orca-worktree", "cwd": "/x", "title": f"{key}: s", "launched": not dry_run, "worktree": worktree}
-
-    def run(self, *argv):
-        code = FlowCli.main(
-            list(argv),
-            env={},
-            run=self.repo.git,
-            gh_run=self.repo.gh,
-            sleep=self.repo.clock.sleep,
-            now=self.repo.clock.now,
-            is_alive=lambda pid: False,
-            out=self.out.append,
-            err=self.err.append,
-        )
-        return code, [json.loads(line) for line in self.out if line.startswith("{")]
-
-
 @pytest.fixture
 def cli(repo, monkeypatch):
-    return Cli(repo, monkeypatch=monkeypatch)
+    return FlowCliRunner(repo, monkeypatch=monkeypatch)
 
 
 def flow_file(repo):
@@ -405,7 +287,7 @@ def test_failed_launch_saves_nothing(repo, monkeypatch):
     def broken(**kwargs):
         raise LaunchError("orca failed")
 
-    cli = Cli(repo, launcher=broken, monkeypatch=monkeypatch)
+    cli = FlowCliRunner(repo, launcher=broken, monkeypatch=monkeypatch)
     code, lines = cli.run("launch", "--parent", "PROJ-100", "PROJ-1")
     assert code == 1
     assert lines == [{"outcome": "error", "message": "orca failed"}]
@@ -451,7 +333,7 @@ def test_launch_passes_the_summary_and_the_parent_to_the_launcher(repo, monkeypa
         seen.append((summary, parent))
         return {"key": key, "mode": "main-checkout", "launched": True, "worktree": None}
 
-    cli = Cli(repo, launcher=with_summary, monkeypatch=monkeypatch)
+    cli = FlowCliRunner(repo, launcher=with_summary, monkeypatch=monkeypatch)
     assert cli.run("launch", "--parent", "PROJ-100", "PROJ-1", "--summary", "Add export")[0] == 0
     assert seen == [("Add export", "PROJ-100")]
     assert repo.saved().tickets["PROJ-1"]["worktree"] is None

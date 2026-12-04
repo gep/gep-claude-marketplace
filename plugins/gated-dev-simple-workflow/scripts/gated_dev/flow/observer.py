@@ -5,9 +5,9 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
-from gated_dev.errors import LaunchError
 from gated_dev.flow.state import FlowState
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
 from gated_dev.watch.pr_client import PrClient
 
 
@@ -118,7 +118,7 @@ class FlowObserver:
                 errors.append(f"{key}: {error}")
         return self._result(ticket, seen, previous_stage)
 
-    def _auto_merged(self, key: str) -> bool:
+    def auto_merged(self, key: str) -> bool:
         """An auto-merge (no PR) of `key` reached `origin`: a commit with the trailer `Ticket-Merge: <key>`."""
         out = self.run(
             "git",
@@ -143,7 +143,7 @@ class FlowObserver:
                 return
         elif ticket.get("stage") != "aborted":
             try:
-                if self._auto_merged(key):
+                if self.auto_merged(key):
                     ticket["status"] = "merged"  # cleanup after an auto-merge removed the worktree
                     return
             except RuntimeError as error:

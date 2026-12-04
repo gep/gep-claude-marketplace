@@ -18,7 +18,7 @@ The two plugins are independent and installable on their own:
 | Plugin | What it is | Ships |
 | --- | --- | --- |
 | `destructive-guard` | `PreToolUse` approval gate decided by the Jev classifier. Installed once, globally; protects every session (human or agent). Configured **only through env variables**; needs `TYPESAFE_API_KEY` to do anything beyond the `.env` guard. | hooks, Jev client and prompts, Lean model, `check` skill |
-| `gated-dev-simple-workflow` | Ticket (file or Jira issue) → spec → plan → dev → review → PR pipeline (`/ticket`), and the subtasks of a Jira parent run in turn (`/ticket-flow`). Knows nothing about gate internals; works with or without the gate and treats any gate prompt or denial as a checkpoint, never something to work around. | `ticket` and `ticket-flow` skills, stage agents (spec, planner, three dev tiers, reviewer), launcher, flow CLI, PR watcher, `Notification` hook |
+| `gated-dev-simple-workflow` | Ticket (file or Jira issue) → spec → plan → dev → review → PR pipeline (`/ticket`), and a set of tickets run in turn (`/ticket-flow`: the ticket files by default, or the subtasks of a Jira parent). Knows nothing about gate internals; works with or without the gate and treats any gate prompt or denial as a checkpoint, never something to work around. | `ticket` and `ticket-flow` skills, stage agents (spec, planner, three dev tiers, reviewer), launcher, flow CLI, PR watcher, `Notification` hook |
 
 ### `destructive-guard` (`plugins/destructive-guard/`)
 
@@ -35,7 +35,7 @@ The two plugins are independent and installable on their own:
 ### `gated-dev-simple-workflow` (`plugins/gated-dev-simple-workflow/`)
 
 - `skills/ticket/SKILL.md` is the orchestrator: it runs in the main session, never writes product code, and drives one subagent per stage in a worktree per ticket (`git worktree`, Orca or iTerm2).
-- `skills/ticket-flow/SKILL.md` (`/ticket-flow PARENT`, needs `tracker`) is the driver for one Jira parent: it picks the next ready subtask, launches its `/ticket` session, waits and repeats. The deterministic part is `scripts/flow.py` + `scripts/gated_dev/flow/`; flow state lives in the git common dir; settings in the `flow` config key; the pick rules are in `skills/ticket/references/flow.md`. Jira writes stay in `/ticket`.
+- `skills/ticket-flow/SKILL.md` (`/ticket-flow [PARENT]`) is the driver for a set of tickets: without `tracker` the ticket files of `ticketsDir` (all, or those with front matter `parent: PARENT`; `flow.py candidates` applies `rank`, `blockedBy`, `status`), with one the subtasks of a Jira parent. It picks the next ready ticket, launches its `/ticket` session, waits and repeats. The deterministic part is `scripts/flow.py` + `scripts/gated_dev/flow/`; flow state lives in the git common dir; settings in the `flow` config key; the pick rules are in `skills/ticket/references/flow.md`. Jira writes stay in `/ticket`.
 - Agents in `agents/`: `ticket-spec` → `spec.md`, `ticket-planner` → `plan.md`, `ticket-dev-godzilla|workhorse|pawn` → commits + `dev-report.md`, `ticket-reviewer` → `review.md`. Each ends with `RESULT: OK <file>` or a `NEEDS_DECISION` block.
 - Modes `heavy`/`medium`/`light` (decided at kickoff, raised never lowered; `--mode`; config `mode`, `modes`, `modeRules`; haiku not allowed as a session model): rules in `skills/ticket/references/modes.md`; light skips spec and review, plan approval stays a stop.
 - File-based: the ticket is `docs/tickets/<KEY>/ticket.md` by default, and stages read/write files next to it. Optional Jira tracker (`tracker` in `.claude/gated-dev-simple-workflow/config.json`, behaviour in `skills/ticket/references/jira.md`): the orchestrator fetches the issue into `ticket.md` and moves it To Do → In Progress → In Review → Done using the session's own Jira tools. The stage agents stay tracker-free. Never name an MCP server or its tools in shipped files (`tests/test_no_named_mcp.py`).
@@ -52,6 +52,13 @@ Both plugins run on Python; the repo contains no JavaScript. Design decisions an
 - Never write the source project's app name, ticket keys, cloud/database project ids or branch names here. Use neutral placeholders (`my-app-dev`, `apps/web`, `PROJ-1`).
 - No provider-specific packs, rules, prompt text or tests for Supabase or GCP/gcloud. Tests use fictional tools (`cloudctl`, `blobctl`, `dwh`, `dbhost`, `acmecloud`).
 - Keep MCP generic: no named MCP servers in prompts, packs or tests (the workflow's Jira support included); use made-up tool names (`mcp__tracker__editIssue`, `mcp__db__execute_sql`). A test enforces this for `jev/*.json`.
+
+## Python style (binding)
+
+- Write Python as classes. No modules of loose helper functions: stateless helpers go into a class (shared, in its own module, reused by every caller) as instance methods on an object built from the data they work on (for example `TicketFile(text).title`, `TicketKey(key).sort_key()`).
+- Use as few `@classmethod` and `@staticmethod` as possible; prefer instance methods. Constants are class attributes.
+- One class per file, everywhere (shipped code, test helpers, exceptions): the module is named after its class (`TicketFile` in `ticket_file.py`, `LaunchError` in `launch_error.py`, test helpers in the plugin's testkit such as `gd_testkit/flow_clock.py`). No nested classes; a test file holds at most one helper class.
+- Existing module-level `main()` entry points of the scripts stay as they are.
 
 ## Test and validate
 

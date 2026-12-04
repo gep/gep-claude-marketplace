@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from gated_dev.errors import LaunchError
 from gated_dev.launch.cli import LaunchCli
 from gated_dev.launch.naming import LaunchNaming
 from gated_dev.launch.orca import OrcaWorktrees
 from gated_dev.launch.terminal import TerminalCommands
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -520,9 +520,11 @@ def test_read_config_flow_invalid(tmp_path, flow, message):
         TicketProject(project(tmp_path, config={"tracker": {"type": "jira"}, "flow": flow})).read_config()
 
 
-def test_read_config_flow_without_tracker_is_a_config_error(tmp_path):
-    with pytest.raises(LaunchError, match="flow requires tracker"):
-        TicketProject(project(tmp_path, config={"flow": {"max": 2}})).read_config()
+def test_read_config_flow_without_tracker_is_a_file_flow(tmp_path):
+    config = TicketProject(project(tmp_path / "files", config={"flow": {"max": 2}})).read_config()
+    assert config["flow"]["max"] == 2
+    with pytest.raises(LaunchError, match="flow.jql needs tracker"):
+        TicketProject(project(tmp_path / "jql", config={"flow": {"jql": "parent = {parent}"}})).read_config()
 
 
 def test_launch_ticket_summary_titles_a_tracker_ticket_without_ticket_md(tmp_path):

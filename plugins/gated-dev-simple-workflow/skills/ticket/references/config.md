@@ -68,7 +68,7 @@ one is reported as ignored.
 | `mode` | `auto` | `auto` (the session decides per ticket) or `heavy`, `medium`, `light` for every ticket. See [Modes](#modes). |
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
-| `flow` | none | Settings of `/ticket-flow`, which runs the subtasks of a Jira parent. Needs a `tracker`; see [Flow](#flow). |
+| `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent; see [Flow](#flow). |
 
 ## Tracker: Jira
 
@@ -133,8 +133,9 @@ An unknown mode, an unknown sub-key or a wrong type stops the run with a message
 
 ## Flow
 
-Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Setting
-`flow` without a `tracker` is a config error.
+Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Without
+a `tracker` the flow takes the ticket files of `ticketsDir`; `jql` then has no
+use, and setting it is a config error.
 
 ```json
 "flow": {
@@ -153,7 +154,7 @@ Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Setting
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max` | `1` | Runs holding a slot at once. 1 to 10. |
-| `jql` | `parent = {parent} ORDER BY Rank ASC` | Candidate query; must contain `{parent}`. The order is the base priority. |
+| `jql` | `parent = {parent} ORDER BY Rank ASC` | Jira flow only. Candidate query; must contain `{parent}`. The order is the base priority. |
 | `pickRules` | `[]` | Extra plain-language rules for the judgement step of the pick. |
 | `pollSeconds` | `60` | Poll interval of `flow.py wait`. 15 to 3600. |
 | `staleHours` | `3` | A slot-holding run whose `state.json` has not changed for this long is reported once. |
@@ -183,7 +184,8 @@ Users want to export a report ... (free text: goal, context, links, notes)
 With a `tracker`, kickoff generates the file from the Jira issue. Its front
 matter has `tracker: jira`, `url`, `type`, `status`, `parent` and `fetchedAt`,
 plus `base` when `baseFromParent` found a branch. The orchestrator uses only
-`base:` and `tracker:`; the rest is for readers. A hand-written file with no
+`base:` and `tracker:`; the rest is for readers. A file-based `/ticket-flow`
+also reads `parent:`, `rank:`, `blockedBy:` and `status:` ([flow.md](flow.md#pick-files)). A hand-written file with no
 `tracker:` key is kept only if the developer chooses that at kickoff.
 
 The spec agent reads only this file and the repository. Commit it on the

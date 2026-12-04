@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import GateConfig
-from .errors import ConfigError
+from .config_error import ConfigError
 from .jev.config import JevConfig
 from .paths import ProjectDir
 

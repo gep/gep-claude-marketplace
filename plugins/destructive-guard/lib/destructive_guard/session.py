@@ -22,8 +22,9 @@ from collections.abc import Mapping
 from typing import ClassVar
 
 from .config import GateConfig
-from .errors import ConfigError, JevConfigError
+from .config_error import ConfigError
 from .jev.config import JevConfig
+from .jev_config_error import JevConfigError
 from .log import GateLog
 from .settings_defaults import SettingsDefaults
 

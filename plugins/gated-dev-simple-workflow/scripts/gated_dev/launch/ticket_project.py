@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
-from gated_dev.errors import LaunchError
 from gated_dev.launch.naming import LaunchNaming
+from gated_dev.launch_error import LaunchError
 from gated_dev.process import ProcessRunner
+from gated_dev.ticket_file import TicketFile
 
 
 class TicketProject:
@@ -54,7 +55,6 @@ class TicketProject:
     }
     DEFAULT_STATUSES: ClassVar[dict[str, str]] = {"inProgress": "In Progress", "inReview": "In Review", "done": "Done"}
     _SITE = re.compile(r"[A-Za-z0-9.-]+")
-    _FRONT_MATTER = re.compile(r"---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 
     def __init__(self, root: str | Path, run: ProcessRunner.Run = ProcessRunner.default_run) -> None:
         self.root = root
@@ -296,13 +296,13 @@ class TicketProject:
         """
         if raw is None:
             return None
-        if tracker is None:
-            raise LaunchError(f"{file}: flow requires tracker (flow searches the tracker for a parent's subtasks)")
         if not isinstance(raw, dict):
             raise LaunchError(f"{file}: flow must be an object")
         for k in raw:
             if k not in TicketProject.FLOW_KEYS:
                 raise LaunchError(f'{file}: flow has unknown key "{k}"')
+        if tracker is None and raw.get("jql") is not None:
+            raise LaunchError(f"{file}: flow.jql needs tracker (without one the flow takes the ticket files of ticketsDir)")
         flow = {**TicketProject.FLOW_DEFAULTS, "pickRules": [], **raw}
         if not isinstance(flow["max"], int) or isinstance(flow["max"], bool) or not 1 <= flow["max"] <= 10:
             raise LaunchError(f"{file}: flow.max must be an integer from 1 to 10")
@@ -343,22 +343,14 @@ class TicketProject:
         file = Path(self.root) / config["ticketsDir"] / key / "ticket.md"
         if not file.exists():
             raise LaunchError(f"{key}: no ticket file at {os.path.relpath(file, self.root)}")
-        text = file.read_text(encoding="utf-8")
-        body = text
-        base = None
-        front = TicketProject._FRONT_MATTER.match(text)
-        if front:
-            body = text[front.end() :]
-            found = re.search(r"^base:(.*)$", front[1], re.MULTILINE)
-            if found:
-                value = re.sub(r"""^(["'])(.*)\1$""", r"\2", found[1].strip())
-                if not LaunchNaming._SAFE_REF.fullmatch(value):
-                    raise LaunchError(f'{key}: invalid base "{value}"')
-                base = value
-        title = re.search(r"^# +(.+?)\s*$", body, re.MULTILINE)
+        ticket = TicketFile(file.read_text(encoding="utf-8"))
+        base = ticket.meta.get("base")
+        if base is not None and not (isinstance(base, str) and LaunchNaming._SAFE_REF.fullmatch(base)):
+            raise LaunchError(f'{key}: invalid base "{base}"')
+        title = ticket.title
         if not title:
             raise LaunchError(f'{key}: ticket.md has no "# " title')
-        return {"file": str(file), "title": title[1], "base": base}
+        return {"file": str(file), "title": title, "base": base}
 
 
     def list_ticket_keys(self, *, config: Mapping) -> list[str]:
@@ -372,6 +364,14 @@ class TicketProject:
             if d.is_dir() and LaunchNaming.is_safe_key(d.name) and config["keyPattern"].search(d.name) and (d / "ticket.md").exists()
         )
 
+
+    def ticket_branches(self, *, key: str) -> list[str]:
+        """Local and `origin` branches named `<KEY>/*` (a run's branch is kept after the run ends)."""
+        out = self.run(
+            "git",
+            ["-C", str(self.root), "for-each-ref", "--format=%(refname:short)", f"refs/heads/{key}/", f"refs/remotes/origin/{key}/"],
+        ).stdout
+        return [line.strip() for line in str(out).splitlines() if line.strip()]
 
     def find_run(self, *, key: str, config: Mapping) -> dict | None:
         """The ticket's run: the worktree on a `<KEY>/*` branch, with the `stage` and `mode` of its `state.json`.

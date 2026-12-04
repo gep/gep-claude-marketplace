@@ -482,7 +482,7 @@ no JavaScript at all. Behaviour didn't change. How:
 ### Class refactor (November 2026)
 
 Every function moved into a class, one class per file, with no change in
-behaviour. The shared exceptions are in `errors.py`. Most of this code was
+behaviour. Each exception has its own file too (`config_error.py`, `jev_config_error.py`, `usage_error.py`; until 1.1.1 they shared `errors.py`). Most of this code was
 deleted again in 1.0; what remains (`jev/`, `config.py`, `hook.py`, the
 class-per-file layout) keeps the shape.
 

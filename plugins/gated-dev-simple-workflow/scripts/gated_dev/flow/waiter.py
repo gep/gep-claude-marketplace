@@ -6,9 +6,9 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import datetime
 
-from gated_dev.errors import FlowError
 from gated_dev.flow.observer import FlowObserver
 from gated_dev.flow.state import FlowState
+from gated_dev.flow_error import FlowError
 
 
 class FlowWaiter:
