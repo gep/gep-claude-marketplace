@@ -449,8 +449,26 @@ FLOW_DEFAULTS = {
     "pollSeconds": 60,
     "staleHours": 3,
     "lostWatchMinutes": 10,
-    "remoteControl": False,
+    "remoteControl": True,
 }
+
+
+def test_read_config_remote_control_defaults_to_true_and_flow_inherits_it(tmp_path):
+    assert TicketProject(project(tmp_path / "default", config={})).read_config()["remoteControl"] is True
+    off = TicketProject(project(tmp_path / "off", config={"remoteControl": False, "tracker": {"type": "jira"}, "flow": {}})).read_config()
+    assert off["remoteControl"] is False
+    assert off["flow"]["remoteControl"] is False
+    mixed = TicketProject(
+        project(tmp_path / "mixed", config={"remoteControl": False, "tracker": {"type": "jira"}, "flow": {"remoteControl": True}})
+    ).read_config()
+    assert mixed["flow"]["remoteControl"] is True
+    with pytest.raises(LaunchError, match="remoteControl must be true or false"):
+        TicketProject(project(tmp_path / "bad", config={"remoteControl": "yes"})).read_config()
+
+
+def test_launch_cli_parses_no_remote_control():
+    assert LaunchCli.parse_args(["K-1"])["remoteControl"] is None
+    assert LaunchCli.parse_args(["--no-remote-control", "K-1"])["remoteControl"] is False
 
 
 def test_read_config_flow_defaults_and_overrides(tmp_path):

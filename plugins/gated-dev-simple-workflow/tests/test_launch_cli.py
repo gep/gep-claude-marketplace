@@ -324,7 +324,7 @@ def test_launch_ticket_in_orca_fetch_orca_worktree_tab_in_that_worktree(demo):
     create = create_call(p)
     assert create[3] == "id:w9"
     assert re.fullmatch(
-        rf"""cd '{re.escape(str(p.wt_path))}' && TICKET_FLOW_KEY=K-1 claude --name "K-1 · Do it" "/ticket K-1\"""",
+        rf"""cd '{re.escape(str(p.wt_path))}' && TICKET_FLOW_KEY=K-1 claude --name "K-1 · Do it" --remote-control "K-1 · Do it" "/ticket K-1\"""",
         arg_after(create, "--command"),
     )
     assert (p.wt_path / "docs/tickets/K-1/ticket.md").exists()
@@ -351,6 +351,25 @@ def test_launch_ticket_in_orca_with_an_unregistered_repo_opens_in_the_main_check
     assert not [c for c in calls if c[0] == "worktree"]
     assert not p.fetched
     assert next(c for c in calls if c[0] == "terminal")[3] == "id:ws"
+
+
+def test_remote_control_is_on_by_default_and_no_remote_control_turns_it_off(demo):
+    on = demo()
+    r = on.launch("--dry-run", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert '--remote-control "K-1 · Do it"' in r.stdout
+    r = on.launch("--dry-run", "--no-remote-control", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert "--remote-control" not in r.stdout
+
+
+def test_remote_control_off_in_the_config_can_be_forced_on(demo):
+    off = demo(config={"remoteControl": False})
+    r = off.launch("--dry-run", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert "--remote-control" not in r.stdout
+    r = off.launch("--dry-run", "--remote-control", "K-1", host=ITERM)
+    assert '--remote-control "K-1 · Do it"' in r.stdout
 
 
 def test_launch_ticket_in_iterm_opens_the_main_checkout_and_runs_only_osascript(demo):
@@ -565,7 +584,7 @@ def test_mode_starts_the_session_on_the_modes_model_and_passes_mode_to_ticket(de
     r = p.launch("--mode", "heavy", "K-1", host=ITERM)
     assert r.status == 0, r.stderr
     assert "  mode:    heavy\n  model:   opus\n" in r.stdout
-    assert re.search(r'^  command: .* claude --model opus --name "K-1 · Do it" "/ticket K-1 --mode heavy"$', r.stdout, re.MULTILINE)
+    assert re.search(r'^  command: .* claude --model opus --name "K-1 · Do it" --remote-control "K-1 · Do it" "/ticket K-1 --mode heavy"$', r.stdout, re.MULTILINE)
     [call] = p.fb.calls("osascript")
     assert any("claude --model opus --name" in a for a in call["argv"])
 
@@ -574,7 +593,7 @@ def test_mode_in_orca_reaches_the_tab_command_in_the_new_worktree(demo):
     p = demo()
     r = p.launch("--mode", "medium", "K-1", host=ORCA)
     assert r.status == 0, r.stderr
-    assert re.search(r'claude --model sonnet --name "K-1 · Do it" "/ticket K-1 --mode medium"$', arg_after(create_call(p), "--command"))
+    assert re.search(r'claude --model sonnet --name "K-1 · Do it" --remote-control "K-1 · Do it" "/ticket K-1 --mode medium"$', arg_after(create_call(p), "--command"))
 
 
 def test_dry_run_shows_mode_and_model_per_key_without_mode_the_session_decides(demo):
@@ -651,7 +670,7 @@ def test_resume_starts_on_the_recorded_modes_model(demo):
     r = p.launch("K-1", host=ORCA)
     assert r.status == 0, r.stderr
     assert "  mode:    medium\n  model:   sonnet\n" in r.stdout
-    assert re.search(r'claude --model sonnet --name "K-1 resume · Do it" "/ticket K-1 --resume"$', arg_after(create_call(p), "--command"))
+    assert re.search(r'claude --model sonnet --name "K-1 resume · Do it" --remote-control "K-1 resume · Do it" "/ticket K-1 --resume"$', arg_after(create_call(p), "--command"))
 
 
 def test_resume_of_a_run_without_a_mode_starts_without_model(demo):

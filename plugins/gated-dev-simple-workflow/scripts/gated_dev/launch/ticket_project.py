@@ -20,6 +20,7 @@ class TicketProject:
         (
             "ticketsDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
             "orchestratorRules", "tracker", "flow", "dryRunGate", "autoApprovePlan", "autoMerge", "mode", "modes", "modeRules", "devTier",
+            "remoteControl",
         )
     )
     DEV_TIERS = frozenset(("auto", "godzilla", "workhorse", "pawn"))
@@ -43,7 +44,7 @@ class TicketProject:
         "pollSeconds": 60,
         "staleHours": 3,
         "lostWatchMinutes": 10,
-        "remoteControl": False,
+        "remoteControl": None,
     }
     MODE_NAMES = ("heavy", "medium", "light")
     MODE_DEFAULTS: ClassVar[dict[str, dict[str, str]]] = {
@@ -144,7 +145,10 @@ class TicketProject:
         if not isinstance(tickets_dir, str) or not tickets_dir or TicketProject._outside_repo(tickets_dir):
             raise LaunchError(f"{file}: ticketsDir must be a relative path inside the repo")
         tracker = TicketProject._read_tracker(raw.get("tracker"), file)
-        flow = TicketProject._read_flow(raw.get("flow"), file, tracker)
+        remote_control = LaunchNaming._first(raw.get("remoteControl"), True)
+        if not isinstance(remote_control, bool):
+            raise LaunchError(f"{file}: remoteControl must be true or false")
+        flow = TicketProject._read_flow(raw.get("flow"), file, tracker, remote_control)
         default_pattern = TicketProject.TRACKER_KEY_PATTERN if tracker else TicketProject.DEFAULT_KEY_PATTERN
         try:
             key_pattern = re.compile(LaunchNaming._first(raw.get("keyPattern"), default_pattern))
@@ -186,6 +190,7 @@ class TicketProject:
             "dryRunGate": dry_run_gate,
             "autoApprovePlan": auto_approve_plan,
             "autoMerge": auto_merge,
+            "remoteControl": remote_control,
             "mode": mode,
             "modes": modes,
             "modeRules": mode_rules,
@@ -284,8 +289,11 @@ class TicketProject:
         }
 
     @staticmethod
-    def _read_flow(raw: Any, file: Path, tracker: dict | None) -> dict | None:
-        """The checked `flow` config with defaults filled in, or None when it is not set."""
+    def _read_flow(raw: Any, file: Path, tracker: dict | None, remote_control: bool = True) -> dict | None:
+        """The checked `flow` config with defaults filled in, or None when it is not set.
+
+        `flow.remoteControl` left out or null takes the top-level `remoteControl`.
+        """
         if raw is None:
             return None
         if tracker is None:
@@ -310,6 +318,8 @@ class TicketProject:
         for hours in ("staleHours", "lostWatchMinutes"):
             if not TicketProject._is_number(flow[hours]) or flow[hours] <= 0:
                 raise LaunchError(f"{file}: flow.{hours} must be a positive number")
+        if flow["remoteControl"] is None:
+            flow["remoteControl"] = remote_control
         if not isinstance(flow["remoteControl"], bool):
             raise LaunchError(f"{file}: flow.remoteControl must be true or false")
         return flow

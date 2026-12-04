@@ -1,7 +1,7 @@
 """Command line of the /ticket-flow helper.
 
     flow.py status --parent P [--max N] [--candidate KEY]...
-    flow.py launch --parent P KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode MODE] [--remote-control] [--dry-run]
+    flow.py launch --parent P KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode MODE] [--[no-]remote-control] [--dry-run]
     flow.py skip   --parent P KEY [--reason TEXT]
     flow.py retry  --parent P KEY
     flow.py wait   --parent P [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
@@ -61,7 +61,7 @@ class FlowCli:
 
     status  [--max N] [--candidate KEY]...   observe the launched runs, save, print the flow
     launch  KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode heavy|medium|light]
-                  [--remote-control] [--dry-run]
+                  [--[no-]remote-control] [--dry-run]
                                              open the session of KEY (with that pipeline mode) and record it as launched
     skip    KEY [--reason TEXT]              never pick KEY
     retry   KEY                              forget a skipped or aborted KEY
@@ -75,7 +75,7 @@ class FlowCli:
     @classmethod
     def parse_args(cls, argv: Sequence[str]) -> dict:
         """Raises LaunchError with a usage message."""
-        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "remoteControl": False}
+        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "remoteControl": None}
         seen: set[str] = set()
         i = 0
         while i < len(argv):
@@ -85,8 +85,8 @@ class FlowCli:
             elif a in ("--dry-run", "-n"):
                 opts["dryRun"] = True
                 seen.add("dryRun")
-            elif a == "--remote-control":
-                opts["remoteControl"] = True
+            elif a in ("--remote-control", "--no-remote-control"):
+                opts["remoteControl"] = a == "--remote-control"
                 seen.add("remoteControl")
             elif a in cls.VALUE_OPTIONS:
                 name = cls.VALUE_OPTIONS[a]
@@ -175,6 +175,14 @@ class FlowCli:
         merged = {name: section.get(name, default) for name, default in self.DEFAULTS.items()}
         merged.update({name: opts[name] for name in self.DEFAULTS if name in opts})
         return merged
+
+    @staticmethod
+    def _remote_control(opts: Mapping, config: Mapping) -> bool:
+        """`--[no-]remote-control`, else `flow.remoteControl` (which defaults to the top-level `remoteControl`)."""
+        if opts["remoteControl"] is not None:
+            return opts["remoteControl"]
+        flow = config.get("flow") or {}
+        return flow.get("remoteControl", config.get("remoteControl", True))
 
     def _open_session(self, *, root: str, key: str, config: Mapping, parent: str, summary: str, mode: str | None = None, remote_control: bool, dry_run: bool) -> dict:
         """The launcher call: the summary names the ticket's worktree, the parent resolves `baseFromParent`."""
@@ -287,7 +295,7 @@ class FlowCli:
                 raise FlowError(f"{key} is already in the flow of {state.parent} ({state.tickets[key]['status']}); --retry only frees skipped or aborted tickets")
             if project.find_run(key=key, config=config) is not None:
                 raise FlowError(f"{key} already has a run; open it with /ticket {key} --resume")
-            return self._open_session(root=root, key=key, config=config, parent=state.parent, summary=summary, mode=mode, remote_control=opts["remoteControl"], dry_run=opts["dryRun"])
+            return self._open_session(root=root, key=key, config=config, parent=state.parent, summary=summary, mode=mode, remote_control=self._remote_control(opts, config), dry_run=opts["dryRun"])
 
         if opts["dryRun"]:
             state.load()  # reads only: a dry run takes no lock and writes nothing

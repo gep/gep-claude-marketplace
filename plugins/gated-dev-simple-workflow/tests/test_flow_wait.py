@@ -430,6 +430,12 @@ def test_launch_refuses_a_key_that_already_has_a_run(repo, cli):
     assert cli.launches == [] and not flow_file(repo).exists()
 
 
+def test_launch_takes_remote_control_from_the_config_unless_a_flag_overrides_it(repo, cli):
+    assert cli.run("launch", "--parent", "PROJ-100", "PROJ-1", "--dry-run")[0] == 0
+    assert cli.run("launch", "--parent", "PROJ-100", "PROJ-1", "--dry-run", "--no-remote-control")[0] == 0
+    assert [launch["remote_control"] for launch in cli.launches] == [True, False]
+
+
 def test_launch_dry_run_writes_nothing(repo, cli):
     code, lines = cli.run("launch", "--parent", "PROJ-100", "PROJ-1", "--dry-run", "--remote-control")
     assert code == 0

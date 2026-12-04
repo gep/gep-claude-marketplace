@@ -1,7 +1,7 @@
 """Command line of the launcher.
 
-    launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] [--auto-merge] KEY...
-    launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] [--auto-merge] --all
+    launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] KEY...
+    launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] --all
 """
 
 import os
@@ -23,7 +23,7 @@ class LaunchCli:
     ALLOWED_ARGS = frozenset(("--resume", "--mode", "--auto-approve", "--auto-merge"))
     MODES = TicketProject.MODE_NAMES
 
-    USAGE = """Usage: launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] [--auto-merge] (KEY... | --all)
+    USAGE = """Usage: launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] (KEY... | --all)
 
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
@@ -31,7 +31,9 @@ class LaunchCli:
       KEY...            tickets to open (<ticketsDir>/<KEY>/ticket.md, or a Jira key when "tracker" is configured)
       --all             every ticket file in the main checkout that has no run yet
       --dry-run         print what would be opened; run nothing
-      --remote-control  also start each session with --remote-control
+      --remote-control  start each session with --remote-control (default: config remoteControl, true)
+      --no-remote-control
+                        start each session without --remote-control
       --mode MODE       heavy, medium or light for every key: the session starts on
                         modes.<MODE>.session (claude --model) and gets /ticket KEY --mode MODE;
                         without it the session decides the mode. Refused for a key with a run
@@ -44,7 +46,7 @@ class LaunchCli:
 
     @staticmethod
     def parse_args(argv: Sequence[str]) -> dict:
-        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": False, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "help": False}
+        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": None, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "help": False}
         i = 0
         while i < len(argv):
             a = argv[i]
@@ -54,6 +56,8 @@ class LaunchCli:
                 opts["dryRun"] = True
             elif a == "--remote-control":
                 opts["remoteControl"] = True
+            elif a == "--no-remote-control":
+                opts["remoteControl"] = False
             elif a == "--auto-approve":
                 opts["autoApprove"] = True
             elif a == "--auto-merge":
@@ -182,7 +186,7 @@ class LaunchCli:
                     root=root,
                     key=key,
                     config=config,
-                    remote_control=opts["remoteControl"],
+                    remote_control=config["remoteControl"] if opts["remoteControl"] is None else opts["remoteControl"],
                     dry_run=opts["dryRun"],
                     ticket_mode=opts["mode"],
                     auto_approve=opts["autoApprove"],
