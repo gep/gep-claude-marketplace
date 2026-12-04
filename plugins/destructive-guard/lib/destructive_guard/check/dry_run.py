@@ -56,7 +56,7 @@ class GateDryRun:
         except ConfigError as e:
             out["error"] = str(e)
         out["jev"] = self._jev_summary()
-        out["sessionWarning"] = SessionCheck.message(self.env)
+        out["sessionWarning"] = SessionCheck.message(self.env, write_defaults=False)
         return out
 
     def check_call(self, call: Mapping[str, Any]) -> dict[str, Any]:

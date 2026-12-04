@@ -5,14 +5,14 @@
   },
   "metadata": {
     "description": "Claude Code plugins and skills maintained by Gep",
-    "version": "0.30.0"
+    "version": "0.31.0"
   },
   "plugins": [
     {
       "name": "destructive-guard",
       "source": "./plugins/destructive-guard",
-      "description": "Jev-only PreToolUse approval gate, configured through env variables. Sends each Bash and MCP call (redacted) to the Jev classifier and asks before risky ones, and asks with a warning when Jev cannot answer; never allows or denies. Blocks .env file access. A session warning says when it is not configured or GATE_LOG cannot be written. Includes a check skill and a Lean model of the gate. Keeps its config local and git-ignored in .claude/gated-dev-simple-workflow/. Needs Python >= 3.14.",
-      "version": "1.0.4"
+      "description": "Jev-only PreToolUse approval gate, configured through env variables. Sends each Bash and MCP call (redacted) to the Jev classifier and asks before risky ones, and asks with a warning when Jev cannot answer; never allows or denies. Blocks .env file access. At session start it writes the defaults into the env block of the settings file it is installed in (user, project or local) and warns when it is not configured or GATE_LOG cannot be written. Includes a check skill and a Lean model of the gate. Keeps its config local and git-ignored in .claude/gated-dev-simple-workflow/. Needs Python >= 3.14.",
+      "version": "1.1.0"
     },
     {
       "name": "gated-dev-simple-workflow",

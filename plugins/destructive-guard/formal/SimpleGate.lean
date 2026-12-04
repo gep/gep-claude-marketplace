@@ -173,7 +173,10 @@ def hook (e : Env) (c : Config) (s : Setting) (q : String → JevResult) : Call 
       if e.mentionsEnv p = true then ⟨.none, some .envReference⟩
       else judge c (q (e.redact p))
 
-/-- The `SessionStart` hook: warn once about a misconfigured setting. -/
+/-- The `SessionStart` hook: warn once about a misconfigured setting.
+    Outside the model, as notices that change no decision: removed 0.8
+    variables, an unwritable `GATE_LOG`, and the defaults written into the
+    install scope's settings file (they are the values this session runs on). -/
 def sessionStart : Setting → Option SessionIssue
   | .misconfigured w => some w
   | .on => none

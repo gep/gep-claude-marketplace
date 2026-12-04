@@ -10,8 +10,9 @@ Lean model (formal/SimpleGate.lean) -> code:
 | `Setting.misconfigured w`    | `SessionCheck.issue` returns a `JevConfigError` / `ConfigError` |
 | `Setting.on`                 | `SessionCheck.issue` returns None: no output                  |
 
-Outside the model (notices only, they never change a decision): the removed 0.8 variables and a
-GATE_LOG path that cannot be written. They join the same message.
+Outside the model (notices only, they never change a decision): the removed 0.8 variables, a
+GATE_LOG path that cannot be written, and the default settings written into the install scope's
+settings file (settings_defaults.py). They join the same message.
 """
 
 import json
@@ -24,6 +25,7 @@ from .config import GateConfig
 from .errors import ConfigError, JevConfigError
 from .jev.config import JevConfig
 from .log import GateLog
+from .settings_defaults import SettingsDefaults
 
 
 class SessionCheck:
@@ -56,8 +58,9 @@ class SessionCheck:
         return None
 
     @classmethod
-    def message(cls, env: Mapping[str, str]) -> str | None:
-        """The one `systemMessage`, or None when there is nothing to say."""
+    def message(cls, env: Mapping[str, str], *, write_defaults: bool = True) -> str | None:
+        """The one `systemMessage`, or None when there is nothing to say. `write_defaults=False` (the
+        check skill) never touches a settings file."""
         try:
             if not GateConfig.read(env)["enabled"]:
                 return None
@@ -74,6 +77,9 @@ class SessionCheck:
         log_problem = GateLog.problem(log)
         if log_problem is not None:
             parts.append(f"cannot write GATE_LOG {log} ({log_problem}): no log this session")
+        defaults = SettingsDefaults.apply(env) if write_defaults else None
+        if defaults is not None:
+            parts.append(defaults)
         if not parts:
             return None
         return cls.PREFIX + "; ".join(parts)
