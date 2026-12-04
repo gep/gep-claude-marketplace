@@ -20,13 +20,14 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, ClassVar
 
-from gated_dev.errors import FlowError, LaunchError
 from gated_dev.flow.files import FileCandidates
 from gated_dev.flow.observer import FlowObserver
 from gated_dev.flow.state import FlowState
 from gated_dev.flow.waiter import FlowWaiter
+from gated_dev.flow_error import FlowError
 from gated_dev.launch.launcher import TicketLauncher
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
 from gated_dev.process import ProcessRunner
 from gated_dev.watch.pr_client import PrClient
 

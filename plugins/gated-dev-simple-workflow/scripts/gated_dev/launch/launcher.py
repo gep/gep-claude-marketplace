@@ -5,11 +5,11 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from gated_dev.errors import LaunchError
 from gated_dev.launch.naming import LaunchNaming
 from gated_dev.launch.orca import OrcaWorktrees
 from gated_dev.launch.terminal import TerminalCommands
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
 from gated_dev.process import ProcessRunner
 
 

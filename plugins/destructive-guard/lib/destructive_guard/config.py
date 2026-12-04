@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
-from .errors import ConfigError
+from .config_error import ConfigError
 from .paths import ProjectDir
 
 

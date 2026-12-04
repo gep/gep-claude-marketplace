@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
-from gated_dev.errors import LaunchError
 from gated_dev.launch.naming import LaunchNaming
+from gated_dev.launch_error import LaunchError
 from gated_dev.process import ProcessRunner
 from gated_dev.ticket_file import TicketFile
 

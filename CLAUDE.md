@@ -57,6 +57,7 @@ Both plugins run on Python; the repo contains no JavaScript. Design decisions an
 
 - Write Python as classes. No modules of loose helper functions: stateless helpers go into a class (shared, in its own module, reused by every caller) as instance methods on an object built from the data they work on (for example `TicketFile(text).title`, `TicketKey(key).sort_key()`).
 - Use as few `@classmethod` and `@staticmethod` as possible; prefer instance methods. Constants are class attributes.
+- One class per file, everywhere (shipped code, test helpers, exceptions): the module is named after its class (`TicketFile` in `ticket_file.py`, `LaunchError` in `launch_error.py`, test helpers in the plugin's testkit such as `gd_testkit/flow_clock.py`). No nested classes; a test file holds at most one helper class.
 - Existing module-level `main()` entry points of the scripts stay as they are.
 
 ## Test and validate

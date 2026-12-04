@@ -680,7 +680,8 @@ One class per file, with no change in behaviour:
 - `gated_dev/launch/`: naming, terminal commands, ticket project, Orca
   worktrees, launcher, CLI;
 - `gated_dev/watch/`: PR client, feedback detector, watcher, CLI;
-- `notify.py`, `process.py` and `errors.py`.
+- `notify.py`, `process.py`, and one file per exception (`launch_error.py`,
+  `flow_error.py`; until 0.20 they shared `errors.py`).
 
 ### Jira tracker (0.10, November 2026)
 

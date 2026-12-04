@@ -9,9 +9,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..config import GateConfig
-from ..errors import ConfigError, JevConfigError
+from ..config_error import ConfigError
 from ..hook import GateHook
 from ..jev.config import JevConfig
+from ..jev_config_error import JevConfigError
 from ..session import SessionCheck
 
 

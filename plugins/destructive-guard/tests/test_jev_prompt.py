@@ -8,10 +8,10 @@ import re
 
 import pytest
 
-from destructive_guard.errors import JevConfigError
 from destructive_guard.jev.config import JevConfig
 from destructive_guard.jev.judge import JevJudge
 from destructive_guard.jev.prompt import JevPrompt
+from destructive_guard.jev_config_error import JevConfigError
 from dg_testkit import DG
 from dg_testkit.hook import HookRunner
 

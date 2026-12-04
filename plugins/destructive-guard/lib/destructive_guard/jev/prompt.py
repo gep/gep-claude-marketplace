@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ..errors import JevConfigError
+from ..jev_config_error import JevConfigError
 from ..paths import ProjectDir
 from .config import JevConfig
 
