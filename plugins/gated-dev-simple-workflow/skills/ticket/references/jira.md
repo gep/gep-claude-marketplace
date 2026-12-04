@@ -106,7 +106,7 @@ Forward only.
 | --- | --- | --- |
 | Kickoff (`started`) | to `inProgress` | in `startFrom` (default: any status in Jira's To Do category) |
 | PR opened or reused (`pr-opened`) | to `inReview` | `inProgress` or a `startFrom` status |
-| PR merged (`merged`) | to `done` | not already `done` |
+| PR merged, or auto-merged into the base (`merged`) | to `done` | not already `done` |
 | Abort, restart, PR feedback rounds, resume | none | n/a |
 
 Also at kickoff, when `assign` is true (default), assign the issue to the
@@ -141,7 +141,10 @@ H-answer that changes scope.
 
 - Every comment starts with `Pipeline:` so intake can skip it.
 - `merged` is skipped when the issue already has a `Pipeline: PR merged`
-  comment, so re-running the merge step is safe.
+  comment, so re-running the merge step is safe. An auto-merge run (no PR)
+  posts `Pipeline: merged into <baseBranch>` with the merge commit instead,
+  and skips it the same way when such a comment exists. It never moves the
+  issue to In Review (no `pr-opened`).
 - Before posting a comment, post every queued `state.tracker.pending` comment,
   oldest first.
 

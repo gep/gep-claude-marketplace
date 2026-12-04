@@ -1,7 +1,7 @@
 """Command line of the launcher.
 
-    launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] KEY...
-    launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] --all
+    launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] [--auto-merge] KEY...
+    launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] [--auto-merge] --all
 """
 
 import os
@@ -20,10 +20,10 @@ class LaunchCli:
     """Parses the arguments and runs the launcher for each ticket."""
 
     # Arguments of the `/ticket` prompt. `--mode` takes one of MODES as its value.
-    ALLOWED_ARGS = frozenset(("--resume", "--mode", "--auto-approve"))
+    ALLOWED_ARGS = frozenset(("--resume", "--mode", "--auto-approve", "--auto-merge"))
     MODES = TicketProject.MODE_NAMES
 
-    USAGE = """Usage: launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] (KEY... | --all)
+    USAGE = """Usage: launch.py [--dry-run] [--remote-control] [--mode MODE] [--auto-approve] [--auto-merge] (KEY... | --all)
 
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
@@ -38,11 +38,13 @@ class LaunchCli:
                         (a resume uses the run's recorded mode)
       --auto-approve    pass --auto-approve to /ticket: the plan is approved without asking
                         (unless it lists gated operations); also for a resumed run
+      --auto-merge      pass --auto-merge to /ticket: no PR; after the review the branch is
+                        merged into its base branch and the run closes; also for a resume
       --cwd DIR         a directory inside the repository (default: current)"""
 
     @staticmethod
     def parse_args(argv: Sequence[str]) -> dict:
-        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": False, "cwd": None, "mode": None, "autoApprove": False, "help": False}
+        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": False, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "help": False}
         i = 0
         while i < len(argv):
             a = argv[i]
@@ -54,6 +56,8 @@ class LaunchCli:
                 opts["remoteControl"] = True
             elif a == "--auto-approve":
                 opts["autoApprove"] = True
+            elif a == "--auto-merge":
+                opts["autoMerge"] = True
             elif a in ("--help", "-h"):
                 opts["help"] = True
             elif a == "--cwd":
@@ -107,6 +111,8 @@ class LaunchCli:
             lines.append(f"  model:   {r.get('model') or 'default'}")
         if r.get("autoApprove"):
             lines.append("  plan:    auto-approved (--auto-approve)")
+        if r.get("autoMerge"):
+            lines.append("  merge:   into the base branch after review, no PR (--auto-merge)")
         if r.get("command"):
             lines.append(f"  command: {r['command']}")
         if r.get("note"):
@@ -180,6 +186,7 @@ class LaunchCli:
                     dry_run=opts["dryRun"],
                     ticket_mode=opts["mode"],
                     auto_approve=opts["autoApprove"],
+                    auto_merge=opts["autoMerge"],
                     env=env,
                     run=run,
                     log=err,

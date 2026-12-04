@@ -11,7 +11,7 @@ Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `
    - its status is not in `tracker.startFrom` (default: any status in Jira's To Do category);
    - it is in the flow state, with any status (`launched`, `merged`, `aborted`, `skipped`);
    - it already has a run that this flow did not launch (started by hand): `flow.py status --candidate KEY` lists it under `foreign`; it is shown, never picked;
-   - an `is blocked by` link points to an issue that is not Done. An issue whose PR this flow saw merged counts as Done even when Jira has not caught up (the `merged` status in the flow state).
+   - an `is blocked by` link points to an issue that is not Done. An issue whose PR (or auto-merge) this flow saw merged counts as Done even when Jira has not caught up (the `merged` status in the flow state).
 3. **Judgement**, on what is left, in query order. Drop a ticket whose description names an unfinished dependency, or that needs a person (a meeting, a purchase, a contract). Apply `flow.pickRules`. Take the first ticket left.
 4. **Nothing left.** Report the reason, the most useful blocker first (for example "PROJ-3 blocked by PROJ-1 (In Progress)"). The reason is shown to the developer; the flow state records the reason of a launch only.
 5. **Mode.** After the pick, decide the subtask's mode from the issue just read with [modes.md section 4](modes.md#4-decision-rules-d2) (config `mode` other than `auto` is used as is; `modeRules` apply). Take the heavier mode when unsure.
@@ -53,7 +53,7 @@ A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `p
 ```
 
 - `status`: `launched`, `merged`, `aborted` or `skipped`. `stage`, `worktree` and `prUrl` are copied from the run on every observation (`flow.py status`, and every poll of `flow.py wait`).
-- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; a run in stage `aborted`, or gone after it had a worktree, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent PARENT KEY`).
+- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent PARENT KEY`).
 - `picks` keeps the last 50 decisions.
 - Writes are atomic (temp file and rename) and hold a lock file (`<PARENT>.lock`, with the pid) for the write; a lock whose pid is gone is stale.
 

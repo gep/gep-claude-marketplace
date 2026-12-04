@@ -583,9 +583,10 @@ def test_list_ticket_keys_lists_ticket_dirs_whose_key_matches(tmp_path):
 
 def test_parse_args_keys_or_all_flags_errors():
     assert LaunchCli.parse_args(["-n", "--remote-control", "A-1", "B-2"]) == {
-        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "autoApprove": False, "help": False,
+        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "help": False,
     }  # fmt: skip
     assert LaunchCli.parse_args(["--auto-approve", "A-1"])["autoApprove"] is True
+    assert LaunchCli.parse_args(["--auto-merge", "A-1"])["autoMerge"] is True
     assert LaunchCli.parse_args(["--all", "--cwd", "/r"])["cwd"] == "/r"
     assert LaunchCli.parse_args(["--mode", "light", "A-1"])["mode"] == "light"
     assert LaunchCli.parse_args(["--help"])["help"]
@@ -634,6 +635,14 @@ def test_read_config_auto_approve_plan(tmp_path):
     assert TicketProject(project(tmp_path / "on", config={"autoApprovePlan": True})).read_config()["autoApprovePlan"] is True
     with pytest.raises(LaunchError, match="autoApprovePlan must be true or false"):
         TicketProject(project(tmp_path / "bad", config={"autoApprovePlan": "yes"})).read_config()
+
+
+def test_read_config_auto_merge(tmp_path):
+    assert TicketProject(project(tmp_path / "none")).read_config()["autoMerge"] is False
+    assert TicketProject(project(tmp_path / "null", config={"autoMerge": None})).read_config()["autoMerge"] is False
+    assert TicketProject(project(tmp_path / "on", config={"autoMerge": True})).read_config()["autoMerge"] is True
+    with pytest.raises(LaunchError, match="autoMerge must be true or false"):
+        TicketProject(project(tmp_path / "bad", config={"autoMerge": 1})).read_config()
 
 
 def test_read_config_dev_tier(tmp_path):
@@ -728,6 +737,7 @@ def test_tracker_ticket_without_summary_or_outside_orca_starts_in_the_main_check
 def test_auto_approve_is_an_allowed_ticket_arg_and_reaches_the_command():
     LaunchCli.check_ticket_args(["--mode", "light", "--auto-approve"])
     LaunchCli.check_ticket_args(["--resume", "--auto-approve"])
+    LaunchCli.check_ticket_args(["--resume", "--auto-approve", "--auto-merge"])
     assert TerminalCommands.build_shell_command(cwd="/x", key="K-1", args=["--auto-approve"]) == (
         """cd '/x' && TICKET_FLOW_KEY=K-1 claude --name "K-1" "/ticket K-1 --auto-approve\""""
     )

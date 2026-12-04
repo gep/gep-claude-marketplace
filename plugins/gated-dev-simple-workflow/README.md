@@ -163,12 +163,14 @@ so every worktree sees the same picture.
 /ticket PROJ-1 --address-review      # address new PR feedback now
 /ticket PROJ-1 --mode light          # fix the mode instead of letting the session decide
 /ticket PROJ-1 --auto-approve        # approve the plan without asking (see below)
+/ticket PROJ-1 --auto-merge          # no PR: merge into the base branch after review (see below)
 ```
 
 The run stops for you only at fixed points: blocking spec questions,
 **plan approval** (unless auto-approved), important decisions an agent escalates,
 verification failures, review-loop limits and agent failures. After the plan
-is approved it commits, pushes the ticket branch and opens a PR with `gh`.
+is approved it commits, pushes the ticket branch and opens a PR with `gh`
+(or, with [auto-merge](#auto-merge-no-pr), merges into the base branch).
 
 ### Plan auto-approval
 
@@ -188,6 +190,33 @@ verification failures, the review-loop limit and agent failures still stop
 the run. The approval is recorded in `decisions.md` (committed with the plan)
 and the PR summary says `Plan: auto-approved`. `/ticket-flow` sessions read
 the same config, so a parent can run without plan stops.
+
+### Auto-merge (no PR)
+
+Off by default: a run opens a PR and watches it. Turn auto-merge on for every
+run with `"autoMerge": true` in `.claude/gated-dev-simple-workflow/config.json`,
+or for one run with `/ticket PROJ-1 --auto-merge` (also with `--resume` while
+no PR exists; the launcher passes it on with `launch.py --auto-merge`). Plan
+approval shows `Delivery: merge into <base> after review, no PR`.
+
+After the review passes (or you accept open findings at the review-loop
+limit) and the plan's verification passes, the run:
+
+1. merges the ticket branch into `origin/<base>` (the branch the worktree was
+   created from) with one `--no-ff` merge commit carrying the trailer
+   `Ticket-Merge: <KEY>`, on a detached HEAD in the worktree;
+2. re-runs the verification on the merge commit when the base moved since
+   the branch was created;
+3. pushes the merge commit to `<base>` with a plain push (never forced) and
+   fast-forwards the local `<base>` when that is safe;
+4. closes as after a PR merge: Jira to Done, a notification, the worktree
+   removed, the branch kept.
+
+A light run is raised to medium so a review always runs first (R5). A merge
+conflict, a failing verification of the merge or a rejected push (a
+protected branch, a gate denial) asks **Open a PR instead** · **Take over
+manually** (or **Retry**) · **Abort**; nothing is resolved or forced for you.
+With `destructive-guard`, the push to the base branch may ask as usual.
 
 ### After the PR is open
 
@@ -335,7 +364,7 @@ ticket worktree. Every stage works on files next to it:
 re-enters from its start: `spec` → `plan` → `awaiting_plan_approval` → `dev`
 → `review` → `complete` → `done` ⇄ `addressing_review` → `merged` (or
 `aborted`). It also holds the branch, worktree, base, review round,
-decisions, warnings, the PR URL, the time of the last PR feedback handled
+decisions, warnings, the PR URL (or, after an auto-merge, `merge`: the merge commit), the time of the last PR feedback handled
 (`lastAddressedCommentAt`) and the watcher's heartbeat (`watch`).
 
 ## Configuration
@@ -366,7 +395,9 @@ invalid file or an unknown key stops the run with a message. Example:
 ```
 
 `autoApprovePlan` (`false` by default) approves the plan without asking; see
-[Plan auto-approval](#plan-auto-approval).
+[Plan auto-approval](#plan-auto-approval). `autoMerge` (`false` by default)
+merges into the base branch after review instead of opening a PR; see
+[Auto-merge](#auto-merge-no-pr).
 
 Modes (see [Modes](#modes)) use three more keys: `mode` (`auto` by default, or
 a fixed mode), `modes` (`{"light": {"session": "sonnet"}}`, session model per
@@ -476,6 +507,7 @@ python3 -I <plugin>/scripts/launch.py --dry-run PROJ-1 PROJ-2   # show what woul
 python3 -I <plugin>/scripts/launch.py PROJ-1 PROJ-2
 python3 -I <plugin>/scripts/launch.py --all                     # every ticket.md without a run
 python3 -I <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1 --auto-approve
+python3 -I <plugin>/scripts/launch.py --auto-merge PROJ-1       # /ticket PROJ-1 --auto-merge
 ```
 
 | Case | Where the session starts |
@@ -489,7 +521,8 @@ python3 -I <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1
 Sessions are named `<KEY> · <title>` (`<KEY> resume · <title>`) and get
 `TICKET_FLOW_KEY`; `--remote-control` also starts them with Remote Control.
 `--auto-approve` passes `--auto-approve` to every `/ticket` it starts,
-resumes included ([Plan auto-approval](#plan-auto-approval)). Outside Orca and iTerm2 only `--dry-run` works.
+resumes included ([Plan auto-approval](#plan-auto-approval)); `--auto-merge`
+likewise passes `--auto-merge` ([Auto-merge](#auto-merge-no-pr)). Outside Orca and iTerm2 only `--dry-run` works.
 
 ### Notifications
 
@@ -852,6 +885,34 @@ Plan approval was a stop in every run. An opt-in skips it. Binding decisions:
 - **Launcher.** `launch.py --auto-approve` adds the option to the `/ticket`
   prompt of every session it opens, a resume included. `flow.py launch` has
   no such flag: a flow uses the config key.
+
+### Auto-merge (0.18, December 2026)
+
+A run could only end in a PR. An opt-in merges into the base branch instead.
+Binding decisions:
+
+- **Off by default.** Config `autoMerge` (`false`) or the per-run option
+  `--auto-merge`, recorded as `autoMerge` and `autoMergeSource` in
+  `state.json`; like auto-approval there is no per-run way to turn it off, and
+  it cannot be turned on once a PR exists.
+- **Into the base the worktree came from.** The target is `baseBranch` of the
+  run on `origin` (the same ref the branch was created from), never another
+  branch. One `--no-ff` merge commit, so the base's first-parent history shows
+  one commit per ticket and the trailer `Ticket-Merge: <KEY>` finds it; the
+  merge is made on a detached HEAD so the base is never checked out in the
+  worktree, and the worktree goes back to its branch afterwards.
+- **Never without a review.** A light run is raised to medium (R5,
+  `by: autoMerge`). Open review findings are merged only after Accept as is.
+- **Never forced.** A plain push that only fast-forwards the base; a moved
+  base is merged again (up to three times), and verification re-runs on the
+  merge when the base moved. Conflicts are never resolved by the pipeline:
+  the fallback is a PR.
+- **Closes like a merged PR.** Section 9d runs with the merge commit instead
+  of the PR; the tracker goes to Done (comment `Pipeline: merged into <base>`).
+  `/ticket-flow` counts a run that is gone after an auto-merge as merged by
+  finding its `Ticket-Merge:` commit on `origin`.
+- **Launcher.** `launch.py --auto-merge` passes the option on; `flow.py
+  launch` has no flag, a flow uses the config key.
 
 ### Lean gate follow-up
 

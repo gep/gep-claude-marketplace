@@ -79,6 +79,7 @@ class TicketLauncher:
         parent: str | None = None,
         ticket_mode: str | None = None,
         auto_approve: bool = False,
+        auto_merge: bool = False,
         env: Mapping[str, str] | None = None,
         run: ProcessRunner.Run = ProcessRunner.default_run,
         log: Callable[[str], None] = lambda line: None,
@@ -97,6 +98,8 @@ class TicketLauncher:
 
         `auto_approve` adds `--auto-approve` to the `/ticket` prompt, for a new run and a resume alike
         (the session then approves the plan without asking, under the ticket skill's rules).
+        `auto_merge` adds `--auto-merge` likewise (no PR: the session merges into the base branch after
+        the review).
 
         Returns `{key, mode, ticketMode, model, host, cwd, command, title, base, worktree, note,
         launched}` where `mode` is `resume`, `orca-worktree` or `main-checkout`, `ticketMode` the
@@ -115,7 +118,9 @@ class TicketLauncher:
 
         if not isinstance(auto_approve, bool):
             raise LaunchError(f"auto_approve must be a boolean: {LaunchNaming._json(auto_approve)}")
-        extra = ["--auto-approve"] if auto_approve else []
+        if not isinstance(auto_merge, bool):
+            raise LaunchError(f"auto_merge must be a boolean: {LaunchNaming._json(auto_merge)}")
+        extra = [*(["--auto-approve"] if auto_approve else []), *(["--auto-merge"] if auto_merge else [])]
 
         def session_model(mode: str | None) -> str | None:
             return (config.get("modes") or TicketProject.MODE_DEFAULTS)[mode]["session"] if mode else None
@@ -124,7 +129,7 @@ class TicketLauncher:
             mode = plan.get("ticketMode", ticket_mode)
             args = [*plan["args"], "--mode", mode] if mode and "--resume" not in plan["args"] else plan["args"]
             args = [*args, *extra]
-            result = {**base, **plan, "args": args, "ticketMode": mode, "model": session_model(mode), "autoApprove": auto_approve, "launched": False}
+            result = {**base, **plan, "args": args, "ticketMode": mode, "model": session_model(mode), "autoApprove": auto_approve, "autoMerge": auto_merge, "launched": False}
             result["title"] = LaunchNaming.session_name(key=key, args=args, summary=plan["summary"])
             result["command"] = TerminalCommands.build_shell_command(
                 cwd=plan["cwd"], key=key, args=args, remote_control=remote_control, summary=plan["summary"], model=result["model"]
@@ -209,6 +214,7 @@ class TicketLauncher:
                 "ticketMode": ticket_mode,
                 "model": session_model(ticket_mode),
                 "autoApprove": auto_approve,
+                "autoMerge": auto_merge,
                 "base": branch_base,
                 "cwd": f"<new Orca worktree {argv[argv.index('--name') + 1]}>",
                 "title": LaunchNaming.session_name(key=key, summary=summary),

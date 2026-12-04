@@ -19,7 +19,7 @@ class TicketProject:
     CONFIG_KEYS = frozenset(
         (
             "ticketsDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
-            "orchestratorRules", "tracker", "flow", "dryRunGate", "autoApprovePlan", "mode", "modes", "modeRules", "devTier",
+            "orchestratorRules", "tracker", "flow", "dryRunGate", "autoApprovePlan", "autoMerge", "mode", "modes", "modeRules", "devTier",
         )
     )
     DEV_TIERS = frozenset(("auto", "godzilla", "workhorse", "pawn"))
@@ -162,6 +162,9 @@ class TicketProject:
         auto_approve_plan = LaunchNaming._first(raw.get("autoApprovePlan"), False)
         if not isinstance(auto_approve_plan, bool):
             raise LaunchError(f"{file}: autoApprovePlan must be true or false")
+        auto_merge = LaunchNaming._first(raw.get("autoMerge"), False)
+        if not isinstance(auto_merge, bool):
+            raise LaunchError(f"{file}: autoMerge must be true or false")
         mode = raw.get("mode", "auto")
         if mode not in ("auto", *TicketProject.MODE_NAMES):
             raise LaunchError(f"{file}: mode must be one of auto, heavy, medium, light")
@@ -182,6 +185,7 @@ class TicketProject:
             "flow": flow,
             "dryRunGate": dry_run_gate,
             "autoApprovePlan": auto_approve_plan,
+            "autoMerge": auto_merge,
             "mode": mode,
             "modes": modes,
             "modeRules": mode_rules,

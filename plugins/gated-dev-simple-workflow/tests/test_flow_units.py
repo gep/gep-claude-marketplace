@@ -169,6 +169,8 @@ class Repo:
         self.prs: dict[str, str] = {}
         self.gh_calls: list[list[str]] = []
         self.gh_fail = False
+        self.merge_bodies: list[str] = []  # commit messages `git log --remotes=origin` finds
+        self.git_log_calls: list[list[str]] = []
 
     def add_run(self, key, stage="dev", *, extra=None, branch=None):
         wt = self.tmp / f"wt-{key}"
@@ -184,6 +186,11 @@ class Repo:
         return CompletedRun("\n\n".join(blocks) + "\n", "")
 
     def gh(self, cmd, args, *, cwd=None):
+        if cmd == "git":
+            self.git_log_calls.append(args)
+            if self.gh_fail:
+                raise RuntimeError("git failed")
+            return "".join(f"{body}\0" for body in self.merge_bodies)
         self.gh_calls.append(args)
         if self.gh_fail:
             raise RuntimeError("gh failed")
@@ -332,6 +339,38 @@ def test_run_gone_with_an_open_pr_is_aborted(tmp_path):
     launched(state, "PROJ-1", worktree="/wt/x", stage="done", prUrl=PR)
     repo.observer().observe(state, config=CONFIG)
     assert state.tickets["PROJ-1"]["status"] == "aborted"
+
+
+def test_run_gone_after_an_auto_merge_is_merged_not_aborted(tmp_path):
+    repo = Repo(tmp_path)
+    repo.merge_bodies = ["Merge PROJ-10/x into main\n\nfeat(PROJ-10): other\n\nTicket-Merge: PROJ-10\n",
+                         "Merge PROJ-1/x into main\n\nfeat(PROJ-1): it\n\nTicket-Merge: PROJ-1\nCo-Authored-By: a <b@c>\n"]  # fmt: skip
+    state = new_state(tmp_path)
+    launched(state, "PROJ-1", worktree="/wt/x", stage="complete")
+    report = repo.observer().observe(state, config=CONFIG)
+    assert state.tickets["PROJ-1"]["status"] == "merged"
+    assert report["freeSlots"] == 1
+    [args] = repo.git_log_calls
+    assert "--remotes=origin" in args and "--grep=Ticket-Merge: PROJ-1" in args
+
+
+def test_run_gone_without_its_own_merge_commit_is_aborted(tmp_path):
+    repo = Repo(tmp_path)
+    repo.merge_bodies = ["Merge\n\nTicket-Merge: PROJ-10\n"]  # a prefix match is not this ticket
+    state = new_state(tmp_path)
+    launched(state, "PROJ-1", worktree="/wt/x", stage="complete")
+    repo.observer().observe(state, config=CONFIG)
+    assert state.tickets["PROJ-1"]["status"] == "aborted"
+
+
+def test_run_gone_and_git_failing_leaves_the_ticket_launched(tmp_path):
+    repo = Repo(tmp_path)
+    repo.gh_fail = True
+    state = new_state(tmp_path)
+    launched(state, "PROJ-1", worktree="/wt/x", stage="complete")
+    report = repo.observer().observe(state, config=CONFIG)
+    assert state.tickets["PROJ-1"]["status"] == "launched"
+    assert report["errors"] == ["PROJ-1: git failed"]
 
 
 def test_several_runs_are_reported_and_leave_the_ticket_alone(tmp_path):
