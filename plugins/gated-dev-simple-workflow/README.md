@@ -519,7 +519,9 @@ python3 -I <plugin>/scripts/launch.py --auto-merge PROJ-1       # /ticket PROJ-1
 | Ticket with a run | Its worktree, with `/ticket <KEY> --resume` (for a finished run, `stage: done`, that restarts the PR watch) |
 
 Sessions are named `<KEY> · <title>` (`<KEY> resume · <title>`) and get
-`TICKET_FLOW_KEY`; `--remote-control` also starts them with Remote Control.
+`TICKET_FLOW_KEY`, and start with Remote Control (`claude --remote-control`)
+by default: config `remoteControl` (`true`); `--no-remote-control` turns it
+off for one call.
 `--auto-approve` passes `--auto-approve` to every `/ticket` it starts,
 resumes included ([Plan auto-approval](#plan-auto-approval)); `--auto-merge`
 likewise passes `--auto-merge` ([Auto-merge](#auto-merge-no-pr)). Outside Orca and iTerm2 only `--dry-run` works.

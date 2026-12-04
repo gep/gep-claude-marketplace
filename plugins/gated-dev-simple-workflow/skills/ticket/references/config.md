@@ -36,6 +36,7 @@ one is reported as ignored.
   "dryRunGate": false,
   "autoApprovePlan": false,
   "autoMerge": false,
+  "remoteControl": true,
   "mode": "auto",
   "modes": { "heavy": { "session": "opus" }, "light": { "session": "sonnet" } },
   "modeRules": ["anything under packages/billing is at least medium"],
@@ -63,6 +64,7 @@ one is reported as ignored.
 | `dryRunGate` | `false` | `true`: the planner dry-runs the calls it lists through `destructive-guard:check` and fills the `Gate` column of `## Gated operations` (`ask (risk 0.86)`); otherwise the column says `unknown`. Each checked call is one request to the gate's risk classifier and sends the redacted command, so it is off by default. Must be a boolean. `/ticket-flow` runs `/ticket` sessions and inherits the setting; nothing in the flow code calls the gate. |
 | `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
 | `autoMerge` | `false` | `true`: no PR. After the review the run merges the ticket branch into the base branch it was created from (one `--no-ff` merge commit with the trailer `Ticket-Merge: <KEY>`, pushed to `origin/<base>` with a plain push; the local base branch is fast-forwarded when that is safe), then closes as after a PR merge: tracker to Done, notification, worktree removed, branch kept. A light run is raised to medium so the review runs (R5). A conflict, a failing verification of the merge result or a rejected push asks Open a PR instead · Take over manually (or Retry) · Abort; nothing is forced. Shown at H2. `/ticket <KEY> --auto-merge` (and `launch.py --auto-merge`) turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 9e. |
+| `remoteControl` | `true` | `true`: the launcher (`launch.py`, and `/ticket-flow` unless `flow.remoteControl` says otherwise) starts each session with `claude --remote-control`, so it can be followed and answered from claude.ai or the Claude app. `launch.py --no-remote-control` (or `--remote-control`) overrides it for one call. Must be a boolean. A session you start yourself with `/ticket` is not affected. |
 | `mode` | `auto` | `auto` (the session decides per ticket) or `heavy`, `medium`, `light` for every ticket. See [Modes](#modes). |
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
@@ -144,7 +146,7 @@ Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Setting
   "pollSeconds": 60,
   "staleHours": 3,
   "lostWatchMinutes": 10,
-  "remoteControl": false
+  "remoteControl": true
 }
 ```
 
@@ -156,7 +158,7 @@ Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Setting
 | `pollSeconds` | `60` | Poll interval of `flow.py wait`. 15 to 3600. |
 | `staleHours` | `3` | A slot-holding run whose `state.json` has not changed for this long is reported once. |
 | `lostWatchMinutes` | `10` | A `done` run with an open PR and a watch heartbeat older than this has lost its watch; the driver reopens its session. |
-| `remoteControl` | `false` | Launch sessions with `--remote-control`. |
+| `remoteControl` | top-level `remoteControl` (`true`) | Launch the flow's sessions with `--remote-control`; `false` turns it off for the flow only. |
 
 An unknown sub-key or a wrong type stops the run with a message. The flags
 `--max N` and `--once` of `/ticket-flow` override per run; `--max` is stored in

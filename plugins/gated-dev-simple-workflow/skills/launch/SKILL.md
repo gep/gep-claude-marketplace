@@ -19,8 +19,10 @@ than 3.14, run the script with the interpreter in `$GATE_INFRA_PYTHON` instead
    ```
 
 2. Ask the user to confirm (each tab starts a new Claude session), then run the
-   same command without `--dry-run`. Add `--remote-control` only when the user
-   asks for it.
+   same command without `--dry-run`. Sessions start with Remote Control by
+   default (config `remoteControl`, `true`); add `--no-remote-control` only
+   when the user asks for sessions without it (or `--remote-control` to force
+   it on when the config turned it off).
 3. Report per key what opened (`mode`, `title`) and any error line verbatim.
 
 Ticket mode (`--mode heavy|medium|light`, applies to every key of the call):

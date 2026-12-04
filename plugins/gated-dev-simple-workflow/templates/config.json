@@ -28,6 +28,7 @@
   "dryRunGate": false,
   "autoApprovePlan": false,
   "autoMerge": false,
+  "remoteControl": true,
   "mode": "auto",
   "modes": {
     "heavy": { "session": "opus" },
