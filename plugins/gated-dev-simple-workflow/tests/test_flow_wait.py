@@ -147,6 +147,51 @@ def test_orphan_found_together_with_slot_free_is_not_lost(repo):
     assert (second["outcome"], keys(second)) == ("merged-orphan", ["PROJ-1"])
 
 
+def test_auto_merged_run_gone_frees_its_slot_and_is_never_relaunched(repo):
+    """The cause of tickets opened twice: an auto-merge has no PR and no watch, and its cleanup removes
+    the worktree. It frees the slot as merged, and the next wait must not report it as an orphan."""
+    state = repo.state()
+    repo.set_run("PROJ-1", "complete")
+    repo.launched(state, "PROJ-1")
+    repo.auto_merged.add("PROJ-1")
+
+    def merged_and_cleaned_up():
+        repo.remove_run("PROJ-1")
+
+    repo.clock.events = [merged_and_cleaned_up]
+    first = repo.wait(state)
+    assert (first["outcome"], keys(first)) == ("slot-free", ["PROJ-1"])
+    saved = repo.saved().tickets["PROJ-1"]
+    assert (saved["status"], saved.get("orphan")) == ("merged", False)
+    with pytest.raises(FlowWaitStop):
+        repo.waiter().wait(state=repo.saved(), config=CONFIG)
+    assert repo.saved().tickets["PROJ-1"]["relaunches"] == 0
+
+
+def test_merged_pr_whose_run_is_gone_had_its_cleanup_and_is_not_an_orphan(repo):
+    state = repo.state()
+    repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(30))
+    repo.launched(state, "PROJ-1")
+    repo.prs[PR] = "MERGED"
+    repo.remove_run("PROJ-1")
+    with pytest.raises(FlowWaitStop):
+        repo.wait(state)
+    saved = repo.saved().tickets["PROJ-1"]
+    assert (saved["status"], saved.get("orphan"), saved["relaunches"]) == ("merged", False, 0)
+
+
+def test_run_merging_on_a_detached_head_keeps_its_slot(repo):
+    """Section 9e builds the merge commit on a detached HEAD: the run must not look gone (aborted)."""
+    state = repo.state()
+    repo.set_run("PROJ-1", "complete")
+    repo.launched(state, "PROJ-1")
+    repo.set_run("PROJ-1", "complete", detached=True)
+    with pytest.raises(FlowWaitStop):
+        repo.wait(state)
+    saved = repo.saved().tickets["PROJ-1"]
+    assert (saved["status"], saved["stage"]) == ("launched", "complete")
+
+
 def test_stale_is_reported_once_per_run(repo):
     state = repo.state()
     repo.set_run("PROJ-1", "dev", age_hours=4)

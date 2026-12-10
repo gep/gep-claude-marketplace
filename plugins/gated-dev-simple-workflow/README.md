@@ -328,7 +328,8 @@ Known limits:
 - A "nothing ready" pick is reported in chat with its reason, but the flow
   state does not record it. Only launch reasons are recorded.
 - A lost PR watch (its session was closed while the PR was open) is reopened
-  with `launch.py`, which resumes the run and restarts the watch. After 3
+  with `launch.py --resume`, which resumes the run and restarts the watch, and
+  refuses a ticket whose run is gone instead of starting it again. After 3
   relaunches the ticket is left to you.
 - Not decided yet: whether an open PR should hold a slot (today it frees
   one), whether the driver moves the parent issue, and the relaunch cap of 3
@@ -555,7 +556,9 @@ by default: config `remoteControl` (`true`); `--no-remote-control` turns it
 off for one call.
 `--auto-approve` passes `--auto-approve` to every `/ticket` it starts,
 resumes included ([Plan auto-approval](#plan-auto-approval)); `--auto-merge`
-likewise passes `--auto-merge` ([Auto-merge](#auto-merge-no-pr)). Outside Orca and iTerm2 only `--dry-run` works.
+likewise passes `--auto-merge` ([Auto-merge](#auto-merge-no-pr)). `--resume`
+only resumes: a key without a run is refused instead of starting a new run
+(`/ticket-flow` relaunches this way). Outside Orca and iTerm2 only `--dry-run` works.
 
 ### Notifications
 
@@ -979,6 +982,27 @@ and Jira is the variant. Decisions:
   is not run twice.
 - **F5. `flow.jql` needs a tracker.** Setting it in a file flow is a config
   error; the other `flow` keys apply to both.
+
+### Flow fixes (0.20.2, December 2026)
+
+A file flow with `autoMerge` opened some tickets two or three times. Two
+causes, both in how the flow read an auto-merged run:
+
+- **A merged run counted as an orphan.** The waiter marked any ticket that
+  became merged without a live PR watch as `merged-orphan`, and the driver
+  relaunched it. An auto-merge has no PR and no watch, and its cleanup removes
+  the worktree, so every auto-merged ticket seen merged before its stage
+  turned `merged` was relaunched. The launcher found no run and started the
+  ticket again in a new worktree (`<KEY>/<slug>-2`). Now only a run that still
+  exists, has a merged PR and waits in `done` or `addressing_review` is an
+  orphan, and the driver relaunches with `launch.py --resume`, which refuses
+  a key without a run.
+- **A merging run looked gone.** An auto-merge builds its merge commit on a
+  detached HEAD (section 9e). The run lookup only knew `<KEY>/*` branches, so
+  for those minutes the run was gone: the flow marked it `aborted` and freed
+  its slot, and a later `--retry` would run it again. A detached worktree
+  whose `state.json` names a `<KEY>/*` branch is now the run (in the flow, the
+  launcher and `/ticket`).
 
 ### Lean gate follow-up
 

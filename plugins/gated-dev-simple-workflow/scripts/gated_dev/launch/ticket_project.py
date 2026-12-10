@@ -376,28 +376,34 @@ class TicketProject:
     def find_run(self, *, key: str, config: Mapping) -> dict | None:
         """The ticket's run: the worktree on a `<KEY>/*` branch, with the `stage` and `mode` of its `state.json`.
 
-        The stage is None without one; the mode is None unless it is heavy, medium or light (a run
-        from before modes has none). Aborted runs are ignored. Returns None when there is no run;
-        raises when several are left.
+        A worktree on a detached HEAD is the run too when its `state.json` names a `<KEY>/*` branch:
+        an auto-merge builds the merge commit on a detached HEAD (ticket skill, section 9e), and the
+        run must not look gone meanwhile. The stage is None without a `state.json`; the mode is None
+        unless it is heavy, medium or light (a run from before modes has none). Aborted runs are
+        ignored. Returns None when there is no run; raises when several are left.
         """
         out = self.run("git", ["-C", str(self.root), "worktree", "list", "--porcelain"]).stdout
         runs = []
         for block in re.split(r"\n\n+", str(out)):
             wt = re.search(r"^worktree (.+)$", block, re.MULTILINE)
             branch = re.search(r"^branch refs/heads/(.+)$", block, re.MULTILINE)
-            if not wt or not branch or not branch[1].startswith(f"{key}/"):
+            detached = re.search(r"^detached$", block, re.MULTILINE)
+            if not wt or not (detached or (branch and branch[1].startswith(f"{key}/"))):
                 continue
-            stage = mode = None
+            state: object = None
             try:
                 state = json.loads((Path(wt[1]) / config["ticketsDir"] / key / "state.json").read_text(encoding="utf-8"))
-                stage = LaunchNaming._get(state, "stage")
-                mode = LaunchNaming._get(state, "mode")
             except (OSError, ValueError):
                 pass
+            name = branch[1] if branch else LaunchNaming._get(state, "branch")
+            if not isinstance(name, str) or not name.startswith(f"{key}/"):
+                continue  # a detached worktree of another ticket, or with no state.json naming the branch
+            stage = LaunchNaming._get(state, "stage")
+            mode = LaunchNaming._get(state, "mode")
             if mode not in TicketProject.MODE_NAMES:
                 mode = None
             if stage != "aborted":
-                runs.append({"path": wt[1], "branch": branch[1], "stage": stage, "mode": mode})
+                runs.append({"path": wt[1], "branch": name, "stage": stage, "mode": mode})
         if len(runs) > 1:
             raise LaunchError(f"{key}: several runs ({', '.join(r['branch'] for r in runs)}); open the one you want with /ticket {key} --resume")
         return runs[0] if runs else None

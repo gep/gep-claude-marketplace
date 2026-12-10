@@ -107,6 +107,33 @@ def test_find_run_finds_the_key_worktree_ignores_aborted_runs_rejects_several(tm
     assert two.stdout == ""
 
 
+def test_find_run_takes_a_detached_worktree_whose_state_names_the_key_branch(tmp_path):
+    """An auto-merge builds its merge commit on a detached HEAD (ticket skill 9e): still the run."""
+    p = LaunchProject(tmp_path, tickets={"K-1": "# Do it\n", "K-2": "# Other\n"})
+    a = p.run_dir("k-1-a", "K-1/a", stage="complete", ticket="# Do it\n")
+    (a / "docs" / "tickets" / "K-1" / "state.json").write_text('{"stage": "complete", "branch": "K-1/a"}')
+    GitRepo.git(a, "switch", "-q", "--detach")
+    r = p.launch("--dry-run", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith("K-1: resume\n")
+    assert f"  cwd:     {a}\n" in r.stdout
+    other = p.launch("--dry-run", "K-2", host=ITERM)  # the detached run of K-1 is not K-2's
+    assert other.stdout.startswith("K-2: main-checkout\n"), other.stderr
+
+
+def test_resume_only_refuses_a_key_without_a_run(demo):
+    p = demo()
+    r = p.launch("--resume", "K-1", host=ORCA)
+    assert r.status == 1
+    assert "K-1: K-1 has no run to resume" in r.stderr
+    assert not [a for a in p.orca_calls() if a[:2] in (["worktree", "create"], ["terminal", "create"])]
+    wt = p.run_dir("k-1-a", "K-1/a", stage="done", ticket="# Do it\n")
+    again = p.launch("--resume", "--dry-run", "K-1", host=ITERM)
+    assert again.status == 0, again.stderr
+    assert again.stdout.startswith("K-1: resume\n")
+    assert f"  cwd:     {wt}\n" in again.stdout
+
+
 # --- resolveBase --------------------------------------------------------------
 
 

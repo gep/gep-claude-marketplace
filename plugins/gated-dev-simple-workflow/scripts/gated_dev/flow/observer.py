@@ -59,7 +59,8 @@ class FlowObserver:
         """Updates every `launched` ticket of the state from its run.
 
         Returns `{observations: {key: {...}}, foreign: [key], slotsUsed, freeSlots, errors: [str]}`.
-        An observation has `status, stage, slot, prUrl, heartbeatAt, changedAt, changed (stage moved)`.
+        An observation has `status, stage, slot, prUrl, heartbeatAt, changedAt, changed (stage moved)` and
+        `run` (False when the worktree is gone, so its heartbeat and change times are None).
         `foreign` lists the `candidates` that have a run this flow did not launch (not in the state).
         A failed `find_run` or `gh` call is listed in `errors` and leaves that ticket as it was.
         """
@@ -89,13 +90,14 @@ class FlowObserver:
 
     def _observe_ticket(self, state: FlowState, key: str, ticket: dict, config: Mapping, errors: list[str]) -> dict:
         previous_stage = ticket.get("stage")
-        seen: dict = {"heartbeatAt": None, "changedAt": None}
+        seen: dict = {"heartbeatAt": None, "changedAt": None, "run": True}
         try:
             run = self.project.find_run(key=key, config=config)
         except LaunchError as error:
             errors.append(str(error))
             return self._result(ticket, seen, previous_stage)
         if run is None:
+            seen["run"] = False
             self._run_gone(key, ticket, errors)
             return self._result(ticket, seen, previous_stage)
 
@@ -159,5 +161,6 @@ class FlowObserver:
             "prUrl": ticket.get("prUrl"),
             "heartbeatAt": seen["heartbeatAt"],
             "changedAt": seen["changedAt"],
+            "run": seen["run"],
             "changed": ticket.get("stage") != previous_stage,
         }

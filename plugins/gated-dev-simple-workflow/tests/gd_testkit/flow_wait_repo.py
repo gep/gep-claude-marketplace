@@ -23,13 +23,17 @@ class FlowWaitRepo:
         self.clock = FlowClock()
         self.branches: dict[str, str] = {}
         self.prs: dict[str, str] = {}
+        self.detached: set[str] = set()
+        self.auto_merged: set[str] = set()
         self.gh_fail = False
 
-    def set_run(self, key, stage="dev", *, pr=None, heartbeat=None, age_hours=0.0):
+    def set_run(self, key, stage="dev", *, pr=None, heartbeat=None, age_hours=0.0, detached=False):
+        """A run of `key` on `<key>/work`; `detached` puts its worktree on a detached HEAD (an auto-merge)."""
         wt = self.tmp / f"wt-{key}"
         (wt / "docs" / "tickets" / key).mkdir(parents=True, exist_ok=True)
         path = wt / "docs" / "tickets" / key / "state.json"
-        body = {"stage": stage, **({"prUrl": pr} if pr else {}), **({"watch": {"heartbeatAt": heartbeat}} if heartbeat else {})}
+        body = {"stage": stage, "branch": f"{key}/work", **({"prUrl": pr} if pr else {}), **({"watch": {"heartbeatAt": heartbeat}} if heartbeat else {})}
+        (self.detached.add if detached else self.detached.discard)(key)
         self.branches[key] = f"{key}/work"
         if stage is None:
             return wt  # just launched: no state.json yet
@@ -46,10 +50,12 @@ class FlowWaitRepo:
         if argv[-1] == "--git-common-dir":
             return CompletedRun(".git\n", "")
         blocks = [f"worktree {self.tmp}\nbranch refs/heads/main"]
-        blocks += [f"worktree {self.tmp / f'wt-{k}'}\nbranch refs/heads/{b}" for k, b in self.branches.items()]
+        blocks += [f"worktree {self.tmp / f'wt-{k}'}\n" + ("detached" if k in self.detached else f"branch refs/heads/{b}") for k, b in self.branches.items()]
         return CompletedRun("\n\n".join(blocks) + "\n", "")
 
     def gh(self, cmd, args, *, cwd=None):
+        if cmd == "git":  # FlowObserver.auto_merged: `git log --remotes=origin --grep=Ticket-Merge: <key>`
+            return "".join(f"Merge {k}/work into main\n\nTicket-Merge: {k}\n\0" for k in sorted(self.auto_merged))
         if self.gh_fail:
             raise RuntimeError("gh failed")
         return json.dumps({"state": self.prs.get(args[2], "OPEN")})
