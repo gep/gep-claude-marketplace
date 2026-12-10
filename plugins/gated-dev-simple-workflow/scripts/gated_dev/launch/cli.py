@@ -23,7 +23,7 @@ class LaunchCli:
     ALLOWED_ARGS = frozenset(("--resume", "--mode", "--auto-approve", "--auto-merge"))
     MODES = TicketProject.MODE_NAMES
 
-    USAGE = """Usage: launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] (KEY... | --all)
+    USAGE = """Usage: launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] [--resume] (KEY... | --all)
 
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
@@ -42,11 +42,12 @@ class LaunchCli:
                         (unless it lists gated operations); also for a resumed run
       --auto-merge      pass --auto-merge to /ticket: no PR; after the review the branch is
                         merged into its base branch and the run closes; also for a resume
+      --resume          only resume: a key without a run is refused instead of starting a new run
       --cwd DIR         a directory inside the repository (default: current)"""
 
     @staticmethod
     def parse_args(argv: Sequence[str]) -> dict:
-        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": None, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "help": False}
+        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": None, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "resumeOnly": False, "help": False}
         i = 0
         while i < len(argv):
             a = argv[i]
@@ -62,6 +63,8 @@ class LaunchCli:
                 opts["autoApprove"] = True
             elif a == "--auto-merge":
                 opts["autoMerge"] = True
+            elif a == "--resume":
+                opts["resumeOnly"] = True
             elif a in ("--help", "-h"):
                 opts["help"] = True
             elif a == "--cwd":
@@ -81,6 +84,8 @@ class LaunchCli:
             i += 1
         if not opts["help"] and opts["all"] == bool(opts["keys"]):
             raise LaunchError("give ticket keys or --all (not both)")
+        if opts["resumeOnly"] and (opts["all"] or opts["mode"]):
+            raise LaunchError("--resume takes ticket keys, without --all or --mode")
         return opts
 
 
@@ -191,6 +196,7 @@ class LaunchCli:
                     ticket_mode=opts["mode"],
                     auto_approve=opts["autoApprove"],
                     auto_merge=opts["autoMerge"],
+                    resume_only=opts["resumeOnly"],
                     env=env,
                     run=run,
                     log=err,

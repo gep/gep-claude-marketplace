@@ -80,7 +80,7 @@ A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `p
 ```
 
 - `status`: `launched`, `merged`, `aborted` or `skipped`. `stage`, `worktree` and `prUrl` are copied from the run on every observation (`flow.py status`, and every poll of `flow.py wait`).
-- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent PARENT KEY`).
+- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent PARENT KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD).
 - `picks` keeps the last 50 decisions.
 - Writes are atomic (temp file and rename) and hold a lock file (`<PARENT>.lock`, with the pid) for the write; a lock whose pid is gone is stale.
 
@@ -92,8 +92,8 @@ A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `p
 | --- | --- | --- |
 | `slot-free` | a slot-holding run reached `done`, `merged` or `aborted` | `key`, `status`, `stage`, `prUrl` |
 | `lost-watch` | a `done` run, PR open, watch heartbeat older than `flow.lostWatchMinutes` | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
-| `merged-orphan` | PR merged but the run is still `done` and its watch is gone | as `lost-watch` |
+| `merged-orphan` | PR merged, the run (its worktree) still exists in stage `done` or `addressing_review`, and its watch is gone; never a run that is gone or an auto-merge | as `lost-watch` |
 | `stale` | a slot-holding run unchanged for `flow.staleHours` (once per run) | `key`, `stage`, `idleHours` |
 | `error` | `gh` or git failed 5 polls in a row, or the state is unreadable (exit 1) | none; the line has `message` |
 
-At most 3 relaunches per ticket; the next one comes back once with `capped: true` and is then left alone.
+The driver relaunches with `launch.py --resume KEY`, which refuses a key without a run instead of starting it again. At most 3 relaunches per ticket; the next one comes back once with `capped: true` and is then left alone.

@@ -111,9 +111,8 @@ class FlowWaiter:
         ]
         for key, (status, _) in previous.items():
             ticket = state.tickets[key]
-            if status == "launched" and ticket["status"] == "merged" and ticket.get("stage") != "merged":
-                age = self._age_seconds(observed.get(key, {}).get("heartbeatAt"), now)
-                ticket["orphan"] = age is None or age > lost_seconds  # the merged PR has no watch left to tell the session
+            if status == "launched" and ticket["status"] == "merged":
+                ticket["orphan"] = self._orphan(ticket, observed.get(key, {}), now, lost_seconds)
 
         outcome, tickets = None, []
         if freed:
@@ -124,6 +123,17 @@ class FlowWaiter:
             tickets = self._stale(state, observed, now, stale_seconds)
             outcome = "stale" if tickets else None
         return {"outcome": outcome, "tickets": tickets, "failed": failed}
+
+    def _orphan(self, ticket: Mapping, seen: Mapping, now: datetime, lost_seconds: float) -> bool:
+        """A merged PR whose run is still waiting in a PR stage and has no live watch to run its cleanup.
+
+        A run that is gone already had its cleanup (a merge removes the worktree), and an auto-merge
+        has no PR and no watch: neither is an orphan, and relaunching one would start the ticket anew.
+        """
+        if not seen.get("run") or not ticket.get("prUrl") or ticket.get("stage") not in FlowObserver.PR_STAGES:
+            return False
+        age = self._age_seconds(seen.get("heartbeatAt"), now)
+        return age is None or age > lost_seconds
 
     def _relaunch_entry(self, state: FlowState, key: str, now: datetime) -> dict:
         """Counts a relaunch the driver is asked for; past the cap the ticket is reported once and left."""

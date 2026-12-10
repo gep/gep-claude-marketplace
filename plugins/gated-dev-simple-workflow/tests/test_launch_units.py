@@ -603,8 +603,9 @@ def test_list_ticket_keys_lists_ticket_dirs_whose_key_matches(tmp_path):
 
 def test_parse_args_keys_or_all_flags_errors():
     assert LaunchCli.parse_args(["-n", "--remote-control", "A-1", "B-2"]) == {
-        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "help": False,
+        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "resumeOnly": False, "help": False,
     }  # fmt: skip
+    assert LaunchCli.parse_args(["--resume", "A-1"])["resumeOnly"] is True
     assert LaunchCli.parse_args(["--auto-approve", "A-1"])["autoApprove"] is True
     assert LaunchCli.parse_args(["--auto-merge", "A-1"])["autoMerge"] is True
     assert LaunchCli.parse_args(["--all", "--cwd", "/r"])["cwd"] == "/r"
@@ -619,6 +620,8 @@ def test_parse_args_keys_or_all_flags_errors():
         (["--mode", "auto", "A-1"], "--mode needs"),
         (["--mode", "Heavy", "A-1"], "--mode needs"),
         (["--mode", "heavy;rm", "A-1"], "--mode needs"),
+        (["--resume", "--all"], "--resume takes ticket keys"),
+        (["--resume", "--mode", "light", "A-1"], "--resume takes ticket keys"),
     ]:
         with pytest.raises(LaunchError, match=message):
             LaunchCli.parse_args(argv)

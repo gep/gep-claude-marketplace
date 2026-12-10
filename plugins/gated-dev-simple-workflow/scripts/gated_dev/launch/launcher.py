@@ -80,6 +80,7 @@ class TicketLauncher:
         ticket_mode: str | None = None,
         auto_approve: bool = False,
         auto_merge: bool = False,
+        resume_only: bool = False,
         env: Mapping[str, str] | None = None,
         run: ProcessRunner.Run = ProcessRunner.default_run,
         log: Callable[[str], None] = lambda line: None,
@@ -100,6 +101,9 @@ class TicketLauncher:
         (the session then approves the plan without asking, under the ticket skill's rules).
         `auto_merge` adds `--auto-merge` likewise (no PR: the session merges into the base branch after
         the review).
+
+        `resume_only` refuses a key without a run (LaunchError) instead of starting a new one: the
+        flow driver relaunches only runs that exist, and a run whose worktree is gone has ended.
 
         Returns `{key, mode, ticketMode, model, host, cwd, command, title, base, worktree, note,
         launched}` where `mode` is `resume`, `orca-worktree` or `main-checkout`, `ticketMode` the
@@ -172,6 +176,8 @@ class TicketLauncher:
                     "selector": f"path:{existing['path']}",
                 }
             )
+        if resume_only:
+            raise LaunchError(f"{key} has no run to resume (no worktree on a {key}/* branch); nothing opened")
 
         # Without a ticket.md, the session's intake writes it (from the tracker or from the project
         # rules), and it decides title and base: start in the main checkout and let the session create
