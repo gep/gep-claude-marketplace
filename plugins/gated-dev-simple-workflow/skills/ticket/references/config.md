@@ -10,11 +10,20 @@ that file exists, and otherwise copies the plugin's template
 [`templates/config.json`](../../../templates/config.json), which lists every
 key with its default (`null` where the default is "not set"; `keyPattern` is
 `null` because its default depends on `tracker`). Every key is optional; a
-missing key or `null` means the default, so `{}` is a valid config too. Invalid JSON or an unknown key stops the run with a
-message (nothing is guessed).
+missing key or `null` means the default. Invalid JSON or an unknown key stops
+the run with a message (nothing is guessed).
+
+New options: when a plugin update adds a key, the next run of `/ticket`, the
+launcher or `/ticket-flow` adds it to an existing file with its default and
+prints which keys it added. The same goes for any other key the file lacks,
+inside `models` and `modes` too. Values that are set (`null` included) are
+never changed, and an invalid file is left as it is. The file is rewritten
+with two-space indentation when keys are added. Sub-keys of `tracker` and
+`flow` are not added: both are off or unset by default. `launch.py
+--ensure-config` does only this step.
 
 Old location: `.claude/gated-dev.json` was committed and read per checkout.
-After the move, commit its deletion. Dry runs and `--status` move nothing and
+After the move, commit its deletion. Dry runs and `--status` move and add nothing and
 still read the old file. When both files exist, the new one wins and the old
 one is reported as ignored.
 

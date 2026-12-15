@@ -4,6 +4,7 @@ Real git repositories with a bare origin; `orca` and `osascript` are recording f
 holds nothing else but git.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -49,7 +50,7 @@ def test_launch_reads_the_main_checkout_config_from_a_worktree(tmp_path):
     GitRepo.add_worktree(p.root, wt, "side")
     r = p.launch("--all", cwd=wt)
     assert (r.status, r.stdout.strip()) == (0, "no ticket without a run in custom"), r.stderr
-    assert r.stderr == ""
+    assert not (wt / ".claude").exists()
 
 
 def exclude_lines(root: Path) -> list[str]:
@@ -65,13 +66,49 @@ def test_launch_moves_the_legacy_config_into_the_ignored_folder(tmp_path):
     assert (r.status, r.stdout.strip()) == (0, "no ticket without a run in legacy"), r.stderr
     assert re.search(r"moved .*gated-dev\.json to .*gated-dev-simple-workflow/config\.json", r.stderr)
     assert not (p.root / ".claude" / "gated-dev.json").exists()
-    assert (p.root / ".claude" / "gated-dev-simple-workflow" / "config.json").read_text() == '{"ticketsDir": "legacy"}'
+    assert (p.root / ".claude" / "gated-dev-simple-workflow" / "config.json").read_text() == json.dumps({**json.loads(TicketProject.CONFIG_TEMPLATE.read_text()), "ticketsDir": "legacy"}, indent=2) + "\n"
+    assert "added missing keys" in r.stderr
     assert exclude_lines(p.root).count("/.claude/gated-dev-simple-workflow/") == 1
     assert "gated-dev-simple-workflow" not in GitRepo.git(p.root, "status", "--porcelain")
 
     again = p.launch("--all")
     assert (again.status, again.stderr) == (0, "")
     assert exclude_lines(p.root).count("/.claude/gated-dev-simple-workflow/") == 1
+
+
+def test_launch_adds_missing_keys_to_an_existing_config_but_not_on_a_dry_run(tmp_path):
+    template = json.loads(TicketProject.CONFIG_TEMPLATE.read_text())
+    before = {k: v for k, v in template.items() if k != "autoResolveConflicts"} | {"autoMerge": True}
+    p = LaunchProject(tmp_path, config=before)
+    config = p.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    dry = p.launch("--all", "--dry-run")
+    assert (dry.status, dry.stderr) == (0, "")
+    assert json.loads(config.read_text()) == before
+    r = p.launch("--all")
+    assert r.status == 0, r.stderr
+    assert r.stderr.strip().endswith("config.json: autoResolveConflicts")
+    assert json.loads(config.read_text()) == {**before, "autoResolveConflicts": False}
+    assert [f.name for f in config.parent.iterdir()] == ["config.json"]
+    assert p.launch("--all").stderr == ""
+
+
+def test_ensure_config_opens_nothing_and_reports_an_invalid_config(demo):
+    p = demo(config={"mode": "light"})
+    r = p.launch("--ensure-config")
+    assert (r.status, r.stdout) == (0, ""), r.stderr
+    assert "added missing keys" in r.stderr
+    assert p.orca_calls() == []
+    config = p.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    config.write_text('{"nope": 1}')
+    bad = p.launch("--ensure-config")
+    assert bad.status == 1
+    assert 'unknown key "nope"' in bad.stderr
+    assert config.read_text() == '{"nope": 1}'
+    config.write_text("{}")
+    assert p.launch("--ensure-config", "--dry-run").status == 0
+    assert config.read_text() == "{}"
+    for extra in ("K-1", "--all"):
+        assert p.launch("--ensure-config", extra).status == 2
 
 
 def test_launch_creates_an_empty_ignored_config_but_not_on_a_dry_run(tmp_path):
