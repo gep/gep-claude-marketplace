@@ -668,6 +668,14 @@ def test_read_config_auto_merge(tmp_path):
         TicketProject(project(tmp_path / "bad", config={"autoMerge": 1})).read_config()
 
 
+def test_read_config_auto_resolve_conflicts(tmp_path):
+    assert TicketProject(project(tmp_path / "none")).read_config()["autoResolveConflicts"] is False
+    assert TicketProject(project(tmp_path / "null", config={"autoResolveConflicts": None})).read_config()["autoResolveConflicts"] is False
+    assert TicketProject(project(tmp_path / "on", config={"autoResolveConflicts": True})).read_config()["autoResolveConflicts"] is True
+    with pytest.raises(LaunchError, match="autoResolveConflicts must be true or false"):
+        TicketProject(project(tmp_path / "bad", config={"autoResolveConflicts": "yes"})).read_config()
+
+
 def test_read_config_dev_tier(tmp_path):
     assert TicketProject(project(tmp_path / "none")).read_config()["devTier"] == "auto"
     for tier in ("auto", "godzilla", "workhorse", "pawn"):

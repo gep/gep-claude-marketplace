@@ -10,7 +10,7 @@ What ships:
 
 | Part | What it does |
 | --- | --- |
-| `/ticket` skill | The orchestrator. Runs in your main session, never writes product code, drives the stage agents and talks to you at stop points. |
+| `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
@@ -217,7 +217,16 @@ limit) and the plan's verification passes, the run:
 A light run is raised to medium so a review always runs first (R5). A merge
 conflict, a failing verification of the merge or a rejected push (a
 protected branch, a gate denial) asks **Open a PR instead** · **Take over
-manually** (or **Retry**) · **Abort**; nothing is resolved or forced for you.
+manually** (or **Retry**) · **Abort**; nothing is forced for you.
+
+With `"autoResolveConflicts": true` in the config (off by default, no flag) the
+run resolves a merge conflict itself, keeping the intent of both sides (two
+rows added at the same spot are both kept). It always re-runs the verification
+before the push and names the resolved paths in the merge commit and the final
+report. It still asks when the two sides contradict each other or the
+resolution needs a decision that is yours. For a run already stopped on a
+conflict, turn the key on and run `/ticket PROJ-1 --resume`.
+
 With `destructive-guard`, the push to the base branch may ask as usual.
 
 ### After the PR is open
@@ -429,7 +438,8 @@ invalid file or an unknown key stops the run with a message. Example:
 `autoApprovePlan` (`false` by default) approves the plan without asking; see
 [Plan auto-approval](#plan-auto-approval). `autoMerge` (`false` by default)
 merges into the base branch after review instead of opening a PR; see
-[Auto-merge](#auto-merge-no-pr).
+[Auto-merge](#auto-merge-no-pr). `autoResolveConflicts` (`false` by default)
+lets that merge resolve conflicts without asking.
 
 Modes (see [Modes](#modes)) use three more keys: `mode` (`auto` by default, or
 a fixed mode), `modes` (`{"light": {"session": "sonnet"}}`, session model per
@@ -954,8 +964,9 @@ Binding decisions:
   `by: autoMerge`). Open review findings are merged only after Accept as is.
 - **Never forced.** A plain push that only fast-forwards the base; a moved
   base is merged again (up to three times), and verification re-runs on the
-  merge when the base moved. Conflicts are never resolved by the pipeline:
-  the fallback is a PR.
+  merge when the base moved. A conflict asks, with a PR as the fallback,
+  unless `autoResolveConflicts` is on
+  ([0.21](#conflict-resolution-in-auto-merge-021-december-2026)).
 - **Closes like a merged PR.** Section 9d runs with the merge commit instead
   of the PR; the tracker goes to Done (comment `Pipeline: merged into <base>`).
   `/ticket-flow` counts a run that is gone after an auto-merge as merged by
@@ -1003,6 +1014,20 @@ causes, both in how the flow read an auto-merged run:
   its slot, and a later `--retry` would run it again. A detached worktree
   whose `state.json` names a `<KEY>/*` branch is now the run (in the flow, the
   launcher and `/ticket`).
+
+### Conflict resolution in auto-merge (0.21, December 2026)
+
+Auto-merge asked on every conflict, even when two tickets had only added a row
+at the same spot of a shared table. `autoResolveConflicts` (`false`) lets the
+orchestrator resolve it in the merge commit. Decisions:
+
+- **Config key only, read at the conflict.** No flag and no copy in
+  `state.json`, so turning it on and resuming is enough.
+- **Both intents or a question.** Never one side wholesale; contradicting
+  sides and escalated decisions still ask.
+- **Always verified, always recorded.** The plan's verification runs on the
+  merge commit before the push; the paths are in the commit message,
+  `merge.conflictsResolved` and the final report.
 
 ### Lean gate follow-up
 
