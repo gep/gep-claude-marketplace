@@ -264,6 +264,37 @@ def test_config_template_lists_every_key_with_the_defaults(tmp_path):
     assert template["riskPaths"] == re.findall(r"`([^`]+)`", listed)
 
 
+def test_ensure_config_fills_missing_keys_without_changing_set_values_or_meaning(tmp_path):
+    config = {
+        "models": {"plan": "sonnet"},
+        "modes": {"light": {}},
+        "riskPaths": ["é/**"],
+        "baseBranch": None,
+        "tracker": {"type": "jira"},
+        "flow": {"max": 2},
+    }
+    p = TicketProject(project(tmp_path, config=config))
+    before = p.read_config()
+    notice = p.ensure_config()
+    for key in ("autoMerge", "models.devPawn", "modes.heavy", "modes.light.session"):
+        assert re.search(rf"[ ]{re.escape(key)}(,|$)", notice)
+    written = json.loads(p.config_file()[0].read_text(encoding="utf-8"))
+    assert set(written) == TicketProject.CONFIG_KEYS
+    assert written["models"] == {**TicketProject.MODEL_DEFAULTS, "plan": "sonnet"}
+    assert {k: written[k] for k in ("riskPaths", "baseBranch", "tracker", "flow")} == {
+        k: config[k] for k in ("riskPaths", "baseBranch", "tracker", "flow")
+    }
+    assert p.read_config() == before
+    assert p.ensure_config() is None
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"nope": 1}', '{"models": {"dev": "opus"}}'])
+def test_ensure_config_leaves_an_invalid_file_alone(tmp_path, text):
+    p = TicketProject(project(tmp_path, config=text))
+    assert p.ensure_config() is None
+    assert p.config_file()[0].read_text() == text
+
+
 def test_read_config_mode_defaults_and_overrides(tmp_path):
     d = TicketProject(project(tmp_path / "d")).read_config()
     assert (d["mode"], d["modes"], d["modeRules"]) == ("auto", MODE_DEFAULTS, [])
@@ -603,7 +634,7 @@ def test_list_ticket_keys_lists_ticket_dirs_whose_key_matches(tmp_path):
 
 def test_parse_args_keys_or_all_flags_errors():
     assert LaunchCli.parse_args(["-n", "--remote-control", "A-1", "B-2"]) == {
-        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "resumeOnly": False, "help": False,
+        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "resumeOnly": False, "ensureConfig": False, "help": False,
     }  # fmt: skip
     assert LaunchCli.parse_args(["--resume", "A-1"])["resumeOnly"] is True
     assert LaunchCli.parse_args(["--auto-approve", "A-1"])["autoApprove"] is True

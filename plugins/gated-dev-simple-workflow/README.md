@@ -416,7 +416,9 @@ main checkout. The file is local and git-ignored: the first run of
 `/.claude/gated-dev-simple-workflow/` to `.git/info/exclude` and creates the
 file, moving an old `.claude/gated-dev.json` there or copying the template
 [`templates/config.json`](templates/config.json), which lists every key with
-its default (commit the deletion of the old file afterwards). A key set to
+its default (commit the deletion of the old file afterwards). After a plugin
+update that adds an option, the next such run adds the new key with its
+default to the existing file and says so; values you set are never changed. A key set to
 `null` means the default. Sessions in worktrees, the launcher and
 `/ticket-flow` all read the main checkout's copy. Every key is optional; an
 invalid file or an unknown key stops the run with a message. Example:
@@ -550,6 +552,7 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py PROJ-1 PROJ-2
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --all                     # every ticket.md without a run
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1 --auto-approve
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --auto-merge PROJ-1       # /ticket PROJ-1 --auto-merge
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --ensure-config           # only create or complete the config
 ```
 
 | Case | Where the session starts |
@@ -1028,6 +1031,23 @@ orchestrator resolve it in the merge commit. Decisions:
 - **Always verified, always recorded.** The plan's verification runs on the
   merge commit before the push; the paths are in the commit message,
   `merge.conflictsResolved` and the final report.
+
+### New options reach existing configs (1.0, December 2026)
+
+The template was copied once, so an option added by a later version never
+showed up in an existing config file. Decisions:
+
+- **Filled on use.** `ensure_config` adds every template key the file lacks,
+  inside `models` and `modes` too, with its default and prints the names.
+  Adding a key to `templates/config.json` (a test requires it) is all a new
+  option needs.
+- **Never changes a set value.** `null` and lists count as set. An invalid
+  file is not touched; the run reports it as before. Dry runs and `--status`
+  write nothing.
+- **One implementation.** `/ticket` runs `launch.py --ensure-config` instead
+  of creating the file by hand from the skill text.
+- **A written default is a set value.** As with the copied template, a later
+  change of a default in the plugin does not reach a file that has the key.
 
 ### Lean gate follow-up
 

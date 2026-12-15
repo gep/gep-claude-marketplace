@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
+from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.naming import LaunchNaming
 from gated_dev.launch_error import LaunchError
 from gated_dev.process import ProcessRunner
@@ -96,22 +97,42 @@ class TicketProject:
     CONFIG_TEMPLATE = Path(__file__).resolve().parents[3] / "templates" / "config.json"
 
     def ensure_config(self) -> str | None:
-        """Makes sure `CONFIG_PATH` exists in `root` and is git-ignored; returns a notice when it changed something.
+        """Makes sure `CONFIG_PATH` exists in `root`, is git-ignored and has every key; returns a notice when it changed something.
 
         No file: a `LEGACY_CONFIG_PATH` file is moved there, otherwise `CONFIG_TEMPLATE` (every key with its default) is copied. Either way
         `CONFIG_EXCLUDE` goes into the repository's `info/exclude` (shared by all worktrees, never committed).
+        An existing (or moved) file gets the keys it lacks, such as an option added by a plugin update, with their defaults.
         """
         current = Path(self.root) / TicketProject.CONFIG_PATH
         if current.exists():
-            return None
+            return self._add_missing_keys(current)
         legacy = Path(self.root) / TicketProject.LEGACY_CONFIG_PATH
         self._exclude(TicketProject.CONFIG_EXCLUDE)
         current.parent.mkdir(parents=True, exist_ok=True)
         if legacy.exists():
             legacy.replace(current)
-            return f"moved {legacy} to {current} (git-ignored); commit the deletion of {TicketProject.LEGACY_CONFIG_PATH}"
+            moved = f"moved {legacy} to {current} (git-ignored); commit the deletion of {TicketProject.LEGACY_CONFIG_PATH}"
+            added = self._add_missing_keys(current)
+            return f"{moved}\n{added}" if added else moved
         current.write_text(TicketProject.CONFIG_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
         return f"created {current} from the template (git-ignored, every key at its default)"
+
+    def _add_missing_keys(self, file: Path) -> str | None:
+        """Adds the keys of `CONFIG_TEMPLATE` that `file` lacks; an invalid file is left alone (`read_config` reports it)."""
+        try:
+            self.read_config()
+        except LaunchError:
+            return None
+        template = json.loads(TicketProject.CONFIG_TEMPLATE.read_text(encoding="utf-8"))
+        fill = ConfigFill(json.loads(file.read_text(encoding="utf-8")), template)
+        if not fill.added:
+            return None
+        target = file.resolve()
+        # Replaced in one step: other sessions may be reading the file.
+        temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+        temporary.write_text(fill.text(), encoding="utf-8")
+        temporary.replace(target)
+        return f"added missing keys with their defaults to {file}: {', '.join(fill.added)}"
 
     def _exclude(self, line: str) -> None:
         """Appends `line` to the repository's `info/exclude` unless it is there."""

@@ -495,7 +495,8 @@ def test_cli_moves_a_legacy_config_file_and_reports_it(repo, cli):
     cli.run("wait", "--parent", "PROJ-100")
     assert any(re.search(r"moved .*gated-dev\.json to .*config\.json", line) for line in cli.err)
     assert not (repo.tmp / ".claude" / "gated-dev.json").exists()
-    assert (repo.tmp / ".claude" / "gated-dev-simple-workflow" / "config.json").read_text() == '{"ticketsDir": "t"}'
+    moved = json.loads((repo.tmp / ".claude" / "gated-dev-simple-workflow" / "config.json").read_text())
+    assert (moved["ticketsDir"], moved["autoMerge"]) == ("t", False)
 
 
 def test_flow_settings_come_from_the_config_and_flags_win(repo, cli):

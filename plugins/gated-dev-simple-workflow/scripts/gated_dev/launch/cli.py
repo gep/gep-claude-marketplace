@@ -2,6 +2,7 @@
 
     launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] KEY...
     launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] --all
+    launch.py --ensure-config [--dry-run] [--cwd DIR]
 """
 
 import os
@@ -24,6 +25,7 @@ class LaunchCli:
     MODES = TicketProject.MODE_NAMES
 
     USAGE = """Usage: launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] [--resume] (KEY... | --all)
+           launch.py --ensure-config [--dry-run] [--cwd DIR]
 
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
@@ -43,11 +45,13 @@ class LaunchCli:
       --auto-merge      pass --auto-merge to /ticket: no PR; after the review the branch is
                         merged into its base branch and the run closes; also for a resume
       --resume          only resume: a key without a run is refused instead of starting a new run
+      --ensure-config   open nothing: create the config file, or add the keys it lacks with
+                        their defaults, and check it (with --dry-run only check it)
       --cwd DIR         a directory inside the repository (default: current)"""
 
     @staticmethod
     def parse_args(argv: Sequence[str]) -> dict:
-        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": None, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "resumeOnly": False, "help": False}
+        opts: dict = {"keys": [], "all": False, "dryRun": False, "remoteControl": None, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "resumeOnly": False, "ensureConfig": False, "help": False}
         i = 0
         while i < len(argv):
             a = argv[i]
@@ -65,6 +69,8 @@ class LaunchCli:
                 opts["autoMerge"] = True
             elif a == "--resume":
                 opts["resumeOnly"] = True
+            elif a == "--ensure-config":
+                opts["ensureConfig"] = True
             elif a in ("--help", "-h"):
                 opts["help"] = True
             elif a == "--cwd":
@@ -82,6 +88,10 @@ class LaunchCli:
             else:
                 opts["keys"].append(a)
             i += 1
+        if opts["ensureConfig"] and not opts["help"]:
+            if [a for a in argv if a not in ("--ensure-config", "--dry-run", "-n", "--cwd", opts["cwd"])]:
+                raise LaunchError("--ensure-config takes only --cwd and --dry-run")
+            return opts
         if not opts["help"] and opts["all"] == bool(opts["keys"]):
             raise LaunchError("give ticket keys or --all (not both)")
         if opts["resumeOnly"] and (opts["all"] or opts["mode"]):
@@ -172,6 +182,8 @@ class LaunchCli:
         for line in (notice, project.config_notice):
             if line:
                 err(line)
+        if opts["ensureConfig"]:
+            return 0
         keys = opts["keys"]
         if opts["all"]:
             keys = []
