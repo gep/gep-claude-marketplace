@@ -1032,7 +1032,7 @@ orchestrator resolve it in the merge commit. Decisions:
   merge commit before the push; the paths are in the commit message,
   `merge.conflictsResolved` and the final report.
 
-### New options reach existing configs (0.22, December 2026)
+### New options reach existing configs (1.0, December 2026)
 
 The template was copied once, so an option added by a later version never
 showed up in an existing config file. Decisions:
