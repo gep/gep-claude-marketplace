@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "Claude Code plugins and skills maintained by Gep",
-    "version": "0.35.0"
+    "version": "1.0.0"
   },
   "plugins": [
     {
