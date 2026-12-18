@@ -5,7 +5,8 @@ import json
 import pytest
 
 from destructive_guard.down import Down
-from destructive_guard.outcome import Failure, HookOut
+from destructive_guard.failure import Failure
+from destructive_guard.outcome import HookOut
 
 OFF = "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."
 

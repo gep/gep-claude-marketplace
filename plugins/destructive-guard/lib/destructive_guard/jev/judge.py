@@ -20,7 +20,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from ..down import Down
-from ..outcome import Failure, HookOut
+from ..failure import Failure
+from ..outcome import HookOut
 from .request import JevRequest
 
 

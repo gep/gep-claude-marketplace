@@ -65,12 +65,14 @@ class JevConfig:
 
     @classmethod
     def read(cls, env: Mapping[str, str], *, cwd: str | Path | None = None) -> dict:
-        """The Jev settings (adapter over backends.py: the Jev entry only, ignores GATE_JEV_ENABLED and Clef).
+        """The Jev settings (adapter over `Backends.read`'s per-backend reader: the Jev entry only, ignores GATE_JEV_ENABLED and Clef).
         Raises JevConfigError (with a `kind`, no backend label) when the key is missing or a value is invalid.
         Production code (hook, session start, check) uses `Backends.read`; only the Jev unit tests and live helper use this adapter."""
-        from .backends import JEV, BackendConfig, SharedSettings
+        from .backend_config import BackendConfig
+        from .backends import Backends
+        from .shared_settings import SharedSettings
 
         cwd = cwd if cwd is not None else os.getcwd()
-        cfg = BackendConfig.read(JEV, env, SharedSettings(env, cwd))
+        cfg = BackendConfig.read(Backends.JEV, env, SharedSettings(env, cwd))
         del cfg["backend"]
         return cfg

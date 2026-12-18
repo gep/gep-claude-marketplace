@@ -15,43 +15,16 @@ Lean model -> code:
 
 import json
 from dataclasses import dataclass
-from typing import Literal
+from typing import ClassVar, Literal
 
 from .down import Down
-
-# Display names of the backends in user-facing messages.
-BACKEND_NAMES = {"clef": "Clef", "jev": "Jev"}
-
-OFF_SWITCH = "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."
-
-
-@dataclass(frozen=True)
-class Failure:
-    """One enabled backend that gave no answer: its name, why, and the detail for the reason."""
-
-    backend: str  # "clef" | "jev"
-    kind: Down
-    detail: str  # e.g. "http 503", "timeout after 1500 ms", "network error", "TYPESAFE_API_KEY is not set"
-
-    def __post_init__(self) -> None:
-        if not self.kind.backend:
-            raise ValueError(f"{self.kind} is not a backend failure")
-
-    @property
-    def text(self) -> str:
-        """The failure for the error message, naming the backend."""
-        name = BACKEND_NAMES.get(self.backend, self.backend)
-        return {
-            Down.TIMEOUT: f"{name} did not answer in time ({self.detail.removeprefix('timeout after ')})",
-            Down.HTTP: f"{name} returned {self.detail}",
-            Down.NETWORK: f"{name} could not be reached",
-            Down.MALFORMED: f"{name}'s answer was malformed",
-            Down.MISCONFIGURED: f"{name} is misconfigured ({self.detail})",
-        }[self.kind]
+from .failure import Failure
 
 
 @dataclass(frozen=True)
 class HookOut:
+    OFF_SWITCH: ClassVar[str] = "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."
+
     decision: Literal["none", "ask", "deny"]  # no "allow" in the type; "deny" only for the halt
     reason: str | None = None  # set iff decision is "ask" or "deny"
     warning: Down | None = None  # set iff decision is "deny": why the call could not be checked
@@ -88,7 +61,7 @@ class HookOut:
         """The error shown to the user (`systemMessage` and `stopReason`), or None when there is none."""
         if self.error is None:
             return None
-        return f"destructive-guard: cannot check this call: {self.error}. Claude was stopped. {OFF_SWITCH}"
+        return f"destructive-guard: cannot check this call: {self.error}. Claude was stopped. {self.OFF_SWITCH}"
 
     def to_json(self) -> str | None:
         """ask -> permissionDecision; deny (halt) -> permissionDecision deny, `continue: false`, `stopReason`
