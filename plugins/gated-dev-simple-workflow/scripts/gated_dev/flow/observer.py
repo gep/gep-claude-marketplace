@@ -5,9 +5,9 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
-from gated_dev.errors import LaunchError
 from gated_dev.flow.state import FlowState
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
 from gated_dev.watch.pr_client import PrClient
 
 
@@ -59,7 +59,8 @@ class FlowObserver:
         """Updates every `launched` ticket of the state from its run.
 
         Returns `{observations: {key: {...}}, foreign: [key], slotsUsed, freeSlots, errors: [str]}`.
-        An observation has `status, stage, slot, prUrl, heartbeatAt, changedAt, changed (stage moved)`.
+        An observation has `status, stage, slot, prUrl, heartbeatAt, changedAt, changed (stage moved)` and
+        `run` (False when the worktree is gone, so its heartbeat and change times are None).
         `foreign` lists the `candidates` that have a run this flow did not launch (not in the state).
         A failed `find_run` or `gh` call is listed in `errors` and leaves that ticket as it was.
         """
@@ -89,14 +90,15 @@ class FlowObserver:
 
     def _observe_ticket(self, state: FlowState, key: str, ticket: dict, config: Mapping, errors: list[str]) -> dict:
         previous_stage = ticket.get("stage")
-        seen: dict = {"heartbeatAt": None, "changedAt": None}
+        seen: dict = {"heartbeatAt": None, "changedAt": None, "run": True}
         try:
             run = self.project.find_run(key=key, config=config)
         except LaunchError as error:
             errors.append(str(error))
             return self._result(ticket, seen, previous_stage)
         if run is None:
-            self._run_gone(ticket, errors)
+            seen["run"] = False
+            self._run_gone(key, ticket, errors)
             return self._result(ticket, seen, previous_stage)
 
         run_state, mtime = self._read_run_state(Path(run["path"]) / config["ticketsDir"] / key / "state.json")
@@ -118,8 +120,19 @@ class FlowObserver:
                 errors.append(f"{key}: {error}")
         return self._result(ticket, seen, previous_stage)
 
-    def _run_gone(self, ticket: dict, errors: list[str]) -> None:
-        """No run: aborted (a stage `aborted`, or the worktree is gone), unless the PR got merged."""
+    def auto_merged(self, key: str) -> bool:
+        """An auto-merge (no PR) of `key` reached `origin`: a commit with the trailer `Ticket-Merge: <key>`."""
+        out = self.run(
+            "git",
+            ["-C", str(self.project.root), "log", "--remotes=origin", "-n", "20", "--fixed-strings",
+             f"--grep=Ticket-Merge: {key}", "--format=%B%x00"],
+            cwd=str(self.project.root),
+        )  # fmt: skip
+        wanted = f"Ticket-Merge: {key}"
+        return any(line.strip() == wanted for body in str(out).split("\0") for line in body.splitlines())
+
+    def _run_gone(self, key: str, ticket: dict, errors: list[str]) -> None:
+        """No run: aborted (a stage `aborted`, or the worktree is gone), unless the PR got merged or the run auto-merged."""
         if ticket.get("worktree") is None and ticket.get("stage") is None:
             return  # just launched, the worktree does not exist yet
         if ticket.get("prUrl"):
@@ -129,6 +142,14 @@ class FlowObserver:
                     return
             except (RuntimeError, ValueError) as error:
                 errors.append(f"{ticket['prUrl']}: {error}")
+                return
+        elif ticket.get("stage") != "aborted":
+            try:
+                if self.auto_merged(key):
+                    ticket["status"] = "merged"  # cleanup after an auto-merge removed the worktree
+                    return
+            except RuntimeError as error:
+                errors.append(f"{key}: {error}")
                 return
         ticket["status"] = "aborted"
 
@@ -140,5 +161,6 @@ class FlowObserver:
             "prUrl": ticket.get("prUrl"),
             "heartbeatAt": seen["heartbeatAt"],
             "changedAt": seen["changedAt"],
+            "run": seen["run"],
             "changed": ticket.get("stage") != previous_stage,
         }

@@ -1,8 +1,4 @@
-"""Exceptions raised by destructive-guard."""
-
-
-class ConfigError(Exception):
-    pass
+"""The JevConfigError exception of destructive-guard."""
 
 
 class JevConfigError(Exception):
@@ -18,7 +14,3 @@ class JevConfigError(Exception):
     def for_backend(self, backend: str) -> JevConfigError:
         """The same issue, labelled with the backend it belongs to."""
         return JevConfigError(self.message, self.kind, backend)
-
-
-class UsageError(Exception):
-    pass

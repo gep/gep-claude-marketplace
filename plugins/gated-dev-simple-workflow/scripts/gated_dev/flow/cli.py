@@ -1,7 +1,8 @@
 """Command line of the /ticket-flow helper.
 
     flow.py status --parent P [--max N] [--candidate KEY]...
-    flow.py launch --parent P KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode MODE] [--remote-control] [--dry-run]
+    flow.py candidates --parent P
+    flow.py launch --parent P KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode MODE] [--[no-]remote-control] [--dry-run]
     flow.py skip   --parent P KEY [--reason TEXT]
     flow.py retry  --parent P KEY
     flow.py wait   --parent P [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
@@ -19,12 +20,14 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, ClassVar
 
-from gated_dev.errors import FlowError, LaunchError
+from gated_dev.flow.files import FileCandidates
 from gated_dev.flow.observer import FlowObserver
 from gated_dev.flow.state import FlowState
 from gated_dev.flow.waiter import FlowWaiter
+from gated_dev.flow_error import FlowError
 from gated_dev.launch.launcher import TicketLauncher
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
 from gated_dev.process import ProcessRunner
 from gated_dev.watch.pr_client import PrClient
 
@@ -32,9 +35,9 @@ from gated_dev.watch.pr_client import PrClient
 class FlowCli:
     """Parses the arguments and runs one flow command."""
 
-    COMMANDS = ("status", "launch", "skip", "retry", "wait")
+    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "wait")
     DEFAULTS: ClassVar[dict[str, float]] = {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10}
-    """Used when `.claude/gated-dev.json` has no `flow` section (or no such key)."""
+    """Used when the config file has no `flow` section (or no such key)."""
     LIMITS: ClassVar[dict[str, tuple[float, float]]] = {"max": (1, 10), "pollSeconds": (15, 3600)}
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
         "--parent": "parent",
@@ -50,6 +53,7 @@ class FlowCli:
     }
     ALLOWED: ClassVar[dict[str, frozenset[str]]] = {
         "status": frozenset(("parent", "max", "candidates", "cwd")),
+        "candidates": frozenset(("parent", "cwd")),
         "launch": frozenset(("parent", "max", "summary", "reason", "mode", "remoteControl", "dryRun", "cwd")),
         "skip": frozenset(("parent", "reason", "cwd")),
         "retry": frozenset(("parent", "cwd")),
@@ -60,22 +64,24 @@ class FlowCli:
     USAGE = """Usage: flow.py <command> --parent PARENT [options]
 
     status  [--max N] [--candidate KEY]...   observe the launched runs, save, print the flow
+    candidates                               without a tracker: the flow's ticket files in pick order, each ready or why not
     launch  KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode heavy|medium|light]
-                  [--remote-control] [--dry-run]
+                  [--[no-]remote-control] [--dry-run]
                                              open the session of KEY (with that pipeline mode) and record it as launched
     skip    KEY [--reason TEXT]              never pick KEY
     retry   KEY                              forget a skipped or aborted KEY
     wait    [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
                                              poll until slot-free, lost-watch, merged-orphan, stale or error
 
-      --parent PARENT   the Jira parent of the flow
+      --parent PARENT   the Jira parent of the flow; without a tracker the `parent:` of the ticket files,
+                        or `all` for every ticket of ticketsDir
       --max N           runs holding a slot at once (1-10); stored in the flow state
       --cwd DIR         a directory inside the repository (default: current)"""
 
     @classmethod
     def parse_args(cls, argv: Sequence[str]) -> dict:
         """Raises LaunchError with a usage message."""
-        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "remoteControl": False}
+        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "remoteControl": None}
         seen: set[str] = set()
         i = 0
         while i < len(argv):
@@ -85,8 +91,8 @@ class FlowCli:
             elif a in ("--dry-run", "-n"):
                 opts["dryRun"] = True
                 seen.add("dryRun")
-            elif a == "--remote-control":
-                opts["remoteControl"] = True
+            elif a in ("--remote-control", "--no-remote-control"):
+                opts["remoteControl"] = a == "--remote-control"
                 seen.add("remoteControl")
             elif a in cls.VALUE_OPTIONS:
                 name = cls.VALUE_OPTIONS[a]
@@ -170,11 +176,19 @@ class FlowCli:
         self.out(json.dumps(payload))
 
     def _settings(self, config: Mapping, opts: Mapping) -> dict:
-        """Flow settings: `.claude/gated-dev.json` `flow` section over DEFAULTS, then the flags."""
+        """Flow settings: the config file's `flow` section over DEFAULTS, then the flags."""
         section = config.get("flow") if isinstance(config.get("flow"), Mapping) else {}
         merged = {name: section.get(name, default) for name, default in self.DEFAULTS.items()}
         merged.update({name: opts[name] for name in self.DEFAULTS if name in opts})
         return merged
+
+    @staticmethod
+    def _remote_control(opts: Mapping, config: Mapping) -> bool:
+        """`--[no-]remote-control`, else `flow.remoteControl` (which defaults to the top-level `remoteControl`)."""
+        if opts["remoteControl"] is not None:
+            return opts["remoteControl"]
+        flow = config.get("flow") or {}
+        return flow.get("remoteControl", config.get("remoteControl", True))
 
     def _open_session(self, *, root: str, key: str, config: Mapping, parent: str, summary: str, mode: str | None = None, remote_control: bool, dry_run: bool) -> dict:
         """The launcher call: the summary names the ticket's worktree, the parent resolves `baseFromParent`."""
@@ -197,8 +211,13 @@ class FlowCli:
         cwd = opts.get("cwd") or os.getcwd()
         root = TicketProject.find_root(cwd=cwd, run=self.run)
         project = TicketProject(root, self.run)
+        notice = None if opts.get("dryRun") else project.ensure_config()
         config = project.read_config()
-        TicketProject.check_key(opts["parent"], config)
+        for line in (notice, project.config_notice):
+            if line:
+                self.err(line)
+        if not (opts["parent"] == FileCandidates.ALL and not config["tracker"]):
+            TicketProject.check_key(opts["parent"], config)
         settings = self._settings(config, opts)
         state = FlowState(
             directory=FlowState.flow_dir(root=root, run=self.run),
@@ -214,6 +233,8 @@ class FlowCli:
             TicketProject.check_key(key, config)
         if command == "status":
             return self._status(state, observer, config, opts)
+        if command == "candidates":
+            return self._candidates(state, project, observer, config)
         if command == "launch":
             return self._launch(state, project, config, opts, root)
         return self._change(state, command, opts)
@@ -272,6 +293,23 @@ class FlowCli:
         )
         return 0
 
+    def _candidates(self, state: FlowState, project: TicketProject, observer: FlowObserver, config: Mapping) -> int:
+        """File-based flow only: reads the ticket files and the flow state, writes nothing."""
+        if config["tracker"]:
+            raise FlowError("candidates lists ticket files; with a tracker the driver runs flow.jql instead")
+        state.load()
+        tickets = FileCandidates(project, auto_merged=observer.auto_merged).list(parent=state.parent, config=config, state=state)
+        self._emit(
+            {
+                "command": "candidates",
+                "parent": state.parent,
+                "ticketsDir": config["ticketsDir"],
+                "tickets": tickets,
+                "ready": [t["key"] for t in tickets if t["ready"]],
+            }
+        )
+        return 0
+
     def _launch(self, state: FlowState, project: TicketProject, config: Mapping, opts: Mapping, root: str) -> int:
         key = opts["keys"][0]
         summary, reason, mode = opts.get("summary", ""), opts.get("reason", ""), opts.get("mode")
@@ -283,7 +321,7 @@ class FlowCli:
                 raise FlowError(f"{key} is already in the flow of {state.parent} ({state.tickets[key]['status']}); --retry only frees skipped or aborted tickets")
             if project.find_run(key=key, config=config) is not None:
                 raise FlowError(f"{key} already has a run; open it with /ticket {key} --resume")
-            return self._open_session(root=root, key=key, config=config, parent=state.parent, summary=summary, mode=mode, remote_control=opts["remoteControl"], dry_run=opts["dryRun"])
+            return self._open_session(root=root, key=key, config=config, parent=state.parent, summary=summary, mode=mode, remote_control=self._remote_control(opts, config), dry_run=opts["dryRun"])
 
         if opts["dryRun"]:
             state.load()  # reads only: a dry run takes no lock and writes nothing

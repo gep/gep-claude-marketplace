@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from destructive_guard.config import GateConfig
-from destructive_guard.errors import ConfigError
+from destructive_guard.config_error import ConfigError
 from dg_testkit.entrypoints import Entrypoints
 from dg_testkit.envs import IsolatedEnv
 

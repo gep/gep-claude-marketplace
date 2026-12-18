@@ -1,8 +1,33 @@
-# Configuration: `.claude/gated-dev.json`
+# Configuration: `.claude/gated-dev-simple-workflow/config.json`
 
-Optional, per project, in the checkout the session starts in. Every key is
-optional; a missing file means all defaults. Invalid JSON or an unknown key
-stops the run with a message (nothing is guessed).
+Optional, per clone, in the main checkout of the repository (the first entry
+of `git worktree list`). Sessions in a worktree, the launcher and `/ticket-flow`
+all read this one file. It is local and never committed. The first run of
+`/ticket`, the launcher or `/ticket-flow` in a clone adds
+`/.claude/gated-dev-simple-workflow/` to the repository's `.git/info/exclude`
+and creates the file: it moves the old `.claude/gated-dev.json` there when
+that file exists, and otherwise copies the plugin's template
+[`templates/config.json`](../../../templates/config.json), which lists every
+key with its default (`null` where the default is "not set"; `keyPattern` is
+`null` because its default depends on `tracker`). Every key is optional; a
+missing key or `null` means the default. Invalid JSON or an unknown key stops
+the run with a message (nothing is guessed). `dryRunGate`, removed in 1.1.0
+(`destructive-guard` 3.0 has no dry run), is accepted and ignored, so a file
+written by an earlier version keeps working.
+
+New options: when a plugin update adds a key, the next run of `/ticket`, the
+launcher or `/ticket-flow` adds it to an existing file with its default and
+prints which keys it added. The same goes for any other key the file lacks,
+inside `models` and `modes` too. Values that are set (`null` included) are
+never changed, and an invalid file is left as it is. The file is rewritten
+with two-space indentation when keys are added. Sub-keys of `tracker` and
+`flow` are not added: both are off or unset by default. `launch.py
+--ensure-config` does only this step.
+
+Old location: `.claude/gated-dev.json` was committed and read per checkout.
+After the move, commit its deletion. Dry runs and `--status` move and add nothing and
+still read the old file. When both files exist, the new one wins and the old
+one is reported as ignored.
 
 ```json
 {
@@ -19,6 +44,10 @@ stops the run with a message (nothing is guessed).
   "devTier": "auto",
   "models": { "plan": "opus", "reviewRisk": "opus", "devWorkhorse": "sonnet" },
   "orchestratorRules": ".claude/gated-dev-rules.md",
+  "autoApprovePlan": false,
+  "autoMerge": false,
+  "autoResolveConflicts": false,
+  "remoteControl": true,
   "mode": "auto",
   "modes": { "heavy": { "session": "opus" }, "light": { "session": "sonnet" } },
   "modeRules": ["anything under packages/billing is at least medium"],
@@ -34,7 +63,7 @@ stops the run with a message (nothing is guessed).
 | --- | --- | --- |
 | `ticketsDir` | `docs/tickets` | Repo-relative directory of the ticket directories. A ticket's files live in `<ticketsDir>/<KEY>/`. |
 | `keyPattern` | `^[A-Za-z][A-Za-z0-9._-]*$`; with a `tracker`, `^[A-Z][A-Z0-9]*-\d+$` | Regex a ticket key must match. Keys never contain `/` or `..`. |
-| `baseBranch` | remote default branch, else `main` | Branch new ticket branches start from and PRs target. A ticket's front matter `base:` overrides it. |
+| `baseBranch` | remote default branch, else `main` | Branch new ticket branches start from and PRs target (or auto-merge merges into). A ticket's front matter `base:` overrides it. |
 | `setupCommand` | none | Run once in a new worktree (for example a dependency install). Failure: H6. |
 | `formatCommand` | none | Formatter; the files to format are appended. Passed to the dev agent as `FORMAT_CMD=`. |
 | `riskPaths` | see SKILL.md section 8 | Globs; when the diff touches one, the reviewer runs on `models.reviewRisk`. Replaces the default list. |
@@ -43,10 +72,14 @@ stops the run with a message (nothing is guessed).
 | `models` | `spec: sonnet`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `models.dev` was replaced by the three tier keys and stops with an error. |
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
 | `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Only Jira is supported; see [Tracker: Jira](#tracker-jira). |
+| `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
+| `autoMerge` | `false` | `true`: no PR. After the review the run merges the ticket branch into the base branch it was created from (one `--no-ff` merge commit with the trailer `Ticket-Merge: <KEY>`, pushed to `origin/<base>` with a plain push; the local base branch is fast-forwarded when that is safe), then closes as after a PR merge: tracker to Done, notification, worktree removed, branch kept. A light run is raised to medium so the review runs (R5). A conflict (unless `autoResolveConflicts` is on), a failing verification of the merge result or a rejected push asks Open a PR instead · Take over manually (or Retry) · Abort; nothing is forced. Shown at H2. `/ticket <KEY> --auto-merge` (and `launch.py --auto-merge`) turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 9e. |
+| `autoResolveConflicts` | `false` | Only matters when the run auto-merges. `true`: a merge conflict is resolved in the merge commit without asking, keeping the intent of both sides; the plan's verification always runs on the result before the push, and the resolved paths are named in the merge commit, `state.json` and the final report. It still asks when the two sides contradict each other or the resolution needs an escalated decision. Read at the time of the conflict, so turning it on and running `/ticket <KEY> --resume` is enough. Shown at H2. Must be a boolean; no command-line flag. See SKILL.md section 9e. |
+| `remoteControl` | `true` | `true`: the launcher (`launch.py`, and `/ticket-flow` unless `flow.remoteControl` says otherwise) starts each session with `claude --remote-control`, so it can be followed and answered from claude.ai or the Claude app. `launch.py --no-remote-control` (or `--remote-control`) overrides it for one call. Must be a boolean. A session you start yourself with `/ticket` is not affected. |
 | `mode` | `auto` | `auto` (the session decides per ticket) or `heavy`, `medium`, `light` for every ticket. See [Modes](#modes). |
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
-| `flow` | none | Settings of `/ticket-flow`, which runs the subtasks of a Jira parent. Needs a `tracker`; see [Flow](#flow). |
+| `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent; see [Flow](#flow). |
 
 ## Tracker: Jira
 
@@ -111,8 +144,9 @@ An unknown mode, an unknown sub-key or a wrong type stops the run with a message
 
 ## Flow
 
-Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Setting
-`flow` without a `tracker` is a config error.
+Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Without
+a `tracker` the flow takes the ticket files of `ticketsDir`; `jql` then has no
+use, and setting it is a config error.
 
 ```json
 "flow": {
@@ -124,19 +158,19 @@ Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Setting
   "pollSeconds": 60,
   "staleHours": 3,
   "lostWatchMinutes": 10,
-  "remoteControl": false
+  "remoteControl": true
 }
 ```
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max` | `1` | Runs holding a slot at once. 1 to 10. |
-| `jql` | `parent = {parent} ORDER BY Rank ASC` | Candidate query; must contain `{parent}`. The order is the base priority. |
+| `jql` | `parent = {parent} ORDER BY Rank ASC` | Jira flow only. Candidate query; must contain `{parent}`. The order is the base priority. |
 | `pickRules` | `[]` | Extra plain-language rules for the judgement step of the pick. |
 | `pollSeconds` | `60` | Poll interval of `flow.py wait`. 15 to 3600. |
 | `staleHours` | `3` | A slot-holding run whose `state.json` has not changed for this long is reported once. |
 | `lostWatchMinutes` | `10` | A `done` run with an open PR and a watch heartbeat older than this has lost its watch; the driver reopens its session. |
-| `remoteControl` | `false` | Launch sessions with `--remote-control`. |
+| `remoteControl` | top-level `remoteControl` (`true`) | Launch the flow's sessions with `--remote-control`; `false` turns it off for the flow only. |
 
 An unknown sub-key or a wrong type stops the run with a message. The flags
 `--max N` and `--once` of `/ticket-flow` override per run; `--max` is stored in
@@ -161,7 +195,8 @@ Users want to export a report ... (free text: goal, context, links, notes)
 With a `tracker`, kickoff generates the file from the Jira issue. Its front
 matter has `tracker: jira`, `url`, `type`, `status`, `parent` and `fetchedAt`,
 plus `base` when `baseFromParent` found a branch. The orchestrator uses only
-`base:` and `tracker:`; the rest is for readers. A hand-written file with no
+`base:` and `tracker:`; the rest is for readers. A file-based `/ticket-flow`
+also reads `parent:`, `rank:`, `blockedBy:` and `status:` ([flow.md](flow.md#pick-files)). A hand-written file with no
 `tracker:` key is kept only if the developer chooses that at kickoff.
 
 The spec agent reads only this file and the repository. Commit it on the

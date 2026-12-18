@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from ..config import GateConfig
-from ..errors import ConfigError, JevConfigError
+from ..config_error import ConfigError
+from ..jev_config_error import JevConfigError
 from .config import JevConfig
 
 

@@ -5,20 +5,20 @@
   },
   "metadata": {
     "description": "Claude Code plugins and skills maintained by Gep",
-    "version": "0.29.1"
+    "version": "1.1.0"
   },
   "plugins": [
     {
       "name": "destructive-guard",
       "source": "./plugins/destructive-guard",
       "description": "PreToolUse approval gate with two classifiers, configured through env variables and off by default. With Clef and/or Jev enabled, every Bash and MCP call is sent (redacted) with your prompt to Clef (typically served locally) and, when Clef gives no answer, to Jev; risky calls ask, others are left to Claude Code; when no enabled classifier answers, the call is denied, Claude is stopped and the error is shown. With none enabled, Claude Code behaves as without the plugin. Never allows. Optional .env file guard (GATE_ENV_GUARD=1). Includes a Lean model of the gate. Needs Python >= 3.14.",
-      "version": "3.0.1"
+      "version": "3.0.2"
     },
     {
       "name": "gated-dev-simple-workflow",
       "source": "./plugins/gated-dev-simple-workflow",
-      "description": "Ticket-to-PR pipeline for ticket files or Jira issues: /ticket runs spec, plan, dev and review subagents in a worktree per ticket (git, Orca or iTerm2), in heavy, medium or light mode (light skips spec and review for small changes), with the plan split into small dev tasks, each built by its own dev subagent in turn, in three tiers (godzilla, workhorse, pawn) chosen per task and promoted when a tier is too low, with a plan-approval checkpoint and PR creation, then watches the PR: addresses review feedback (--address-review) and cleans up after the merge. Projects can add their own steps at fixed events (for example to sync an issue tracker). Includes a launcher that opens one session per ticket and notifies you when a launched session needs you. Treats approval-gate prompts as checkpoints; no gate required. With a Jira tracker it moves the issue To Do → In Progress → In Review → Done and posts progress comments, using the session's Jira tools. /ticket-flow runs the subtasks of one Jira parent through /ticket, picking the next ready one as slots free. Needs Python >= 3.14.",
-      "version": "0.16.0"
+      "description": "Ticket-to-PR pipeline for ticket files or Jira issues: /ticket runs spec, plan, dev and review subagents in a worktree per ticket (git, Orca or iTerm2), in heavy, medium or light mode (light skips spec and review for small changes), with the plan split into small dev tasks, each built by its own dev subagent in turn, in three tiers (godzilla, workhorse, pawn) chosen per task and promoted when a tier is too low, with a plan-approval checkpoint (opt-in auto-approval) and PR creation (or opt-in auto-merge into the base branch after review, no PR, with opt-in conflict resolution), then watches the PR: addresses review feedback (--address-review) and cleans up after the merge. Projects can add their own steps at fixed events (for example to sync an issue tracker). Includes a launcher that opens one session per ticket (with Remote Control by default) and notifies you when a launched session needs you. Treats approval-gate prompts as checkpoints; no gate required. With a Jira tracker it moves the issue To Do → In Progress → In Review → Done and posts progress comments, using the session's Jira tools. /ticket-flow runs the ticket files (by default) or the subtasks of one Jira parent through /ticket, picking the next ready one as slots free. Keeps its config local and git-ignored in .claude/gated-dev-simple-workflow/ and adds new options to it with their defaults. Needs Python >= 3.14.",
+      "version": "1.1.0"
     }
   ]
 }

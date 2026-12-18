@@ -7,9 +7,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
-from gated_dev.errors import LaunchError
+from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.naming import LaunchNaming
+from gated_dev.launch_error import LaunchError
 from gated_dev.process import ProcessRunner
+from gated_dev.ticket_file import TicketFile
 
 
 class TicketProject:
@@ -19,9 +21,12 @@ class TicketProject:
     CONFIG_KEYS = frozenset(
         (
             "ticketsDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
-            "orchestratorRules", "tracker", "flow", "mode", "modes", "modeRules", "devTier",
+            "orchestratorRules", "tracker", "flow", "autoApprovePlan", "autoMerge", "autoResolveConflicts", "mode", "modes",
+            "modeRules", "devTier", "remoteControl",
         )
     )
+    # Keys of earlier versions: accepted in an old config and ignored (destructive-guard 3.0 has no dry run).
+    REMOVED_KEYS = frozenset(("dryRunGate",))
     DEV_TIERS = frozenset(("auto", "godzilla", "workhorse", "pawn"))
     MODEL_DEFAULTS: ClassVar[dict[str, str]] = {
         "spec": "sonnet",
@@ -43,7 +48,7 @@ class TicketProject:
         "pollSeconds": 60,
         "staleHours": 3,
         "lostWatchMinutes": 10,
-        "remoteControl": False,
+        "remoteControl": None,
     }
     MODE_NAMES = ("heavy", "medium", "light")
     MODE_DEFAULTS: ClassVar[dict[str, dict[str, str]]] = {
@@ -53,11 +58,11 @@ class TicketProject:
     }
     DEFAULT_STATUSES: ClassVar[dict[str, str]] = {"inProgress": "In Progress", "inReview": "In Review", "done": "Done"}
     _SITE = re.compile(r"[A-Za-z0-9.-]+")
-    _FRONT_MATTER = re.compile(r"---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 
     def __init__(self, root: str | Path, run: ProcessRunner.Run = ProcessRunner.default_run) -> None:
         self.root = root
         self.run = run
+        self.config_notice: str | None = None
 
     @staticmethod
     def find_root(*, cwd: str, run: ProcessRunner.Run = ProcessRunner.default_run) -> str:
@@ -72,9 +77,81 @@ class TicketProject:
     def _outside_repo(path: str) -> bool:
         return os.path.isabs(path) or ".." in re.split(r"[\\/]", path)
 
+    CONFIG_PATH = ".claude/gated-dev-simple-workflow/config.json"
+    LEGACY_CONFIG_PATH = ".claude/gated-dev.json"
+
+    def config_file(self) -> tuple[Path, str | None]:
+        """The config file of `root` (the main checkout) and a notice about the legacy location, if any.
+
+        `CONFIG_PATH` wins; without it a `LEGACY_CONFIG_PATH` file is still read, with a notice to move it.
+        """
+        current = Path(self.root) / TicketProject.CONFIG_PATH
+        legacy = Path(self.root) / TicketProject.LEGACY_CONFIG_PATH
+        if current.exists():
+            if legacy.exists():
+                return current, f"{legacy} is ignored: {current} takes precedence; delete the old file"
+            return current, None
+        if legacy.exists():
+            return legacy, f"{legacy} is deprecated: it is moved to {current} (git-ignored) on the next run that is not a dry run"
+        return current, None
+
+    CONFIG_EXCLUDE = "/.claude/gated-dev-simple-workflow/"
+    CONFIG_TEMPLATE = Path(__file__).resolve().parents[3] / "templates" / "config.json"
+
+    def ensure_config(self) -> str | None:
+        """Makes sure `CONFIG_PATH` exists in `root`, is git-ignored and has every key; returns a notice when it changed something.
+
+        No file: a `LEGACY_CONFIG_PATH` file is moved there, otherwise `CONFIG_TEMPLATE` (every key with its default) is copied. Either way
+        `CONFIG_EXCLUDE` goes into the repository's `info/exclude` (shared by all worktrees, never committed).
+        An existing (or moved) file gets the keys it lacks, such as an option added by a plugin update, with their defaults.
+        """
+        current = Path(self.root) / TicketProject.CONFIG_PATH
+        if current.exists():
+            return self._add_missing_keys(current)
+        legacy = Path(self.root) / TicketProject.LEGACY_CONFIG_PATH
+        self._exclude(TicketProject.CONFIG_EXCLUDE)
+        current.parent.mkdir(parents=True, exist_ok=True)
+        if legacy.exists():
+            legacy.replace(current)
+            moved = f"moved {legacy} to {current} (git-ignored); commit the deletion of {TicketProject.LEGACY_CONFIG_PATH}"
+            added = self._add_missing_keys(current)
+            return f"{moved}\n{added}" if added else moved
+        current.write_text(TicketProject.CONFIG_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
+        return f"created {current} from the template (git-ignored, every key at its default)"
+
+    def _add_missing_keys(self, file: Path) -> str | None:
+        """Adds the keys of `CONFIG_TEMPLATE` that `file` lacks; an invalid file is left alone (`read_config` reports it)."""
+        try:
+            self.read_config()
+        except LaunchError:
+            return None
+        template = json.loads(TicketProject.CONFIG_TEMPLATE.read_text(encoding="utf-8"))
+        fill = ConfigFill(json.loads(file.read_text(encoding="utf-8")), template)
+        if not fill.added:
+            return None
+        target = file.resolve()
+        # Replaced in one step: other sessions may be reading the file.
+        temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+        temporary.write_text(fill.text(), encoding="utf-8")
+        temporary.replace(target)
+        return f"added missing keys with their defaults to {file}: {', '.join(fill.added)}"
+
+    def _exclude(self, line: str) -> None:
+        """Appends `line` to the repository's `info/exclude` unless it is there."""
+        common = str(self.run("git", ["-C", str(self.root), "rev-parse", "--path-format=absolute", "--git-common-dir"]).stdout).strip()
+        exclude = Path(common) / "info" / "exclude"
+        text = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
+        if line in text.splitlines():
+            return
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        exclude.write_text(f"{text}{'' if not text or text.endswith(chr(10)) else chr(10)}{line}\n", encoding="utf-8")
+
     def read_config(self) -> dict:
-        """`.claude/gated-dev.json` of `root`, with defaults. Raises on invalid content."""
-        file = Path(self.root) / ".claude" / "gated-dev.json"
+        """The config file of `root` (`config_file`), with defaults. Raises on invalid content.
+
+        A notice about the legacy location is kept in `config_notice`.
+        """
+        file, self.config_notice = self.config_file()
         raw: dict = {}
         if file.exists():
             try:
@@ -84,14 +161,17 @@ class TicketProject:
             if not isinstance(parsed, dict):
                 raise LaunchError(f"{file}: must contain a JSON object")
             for k in parsed:
-                if k not in TicketProject.CONFIG_KEYS:
+                if k not in TicketProject.CONFIG_KEYS and k not in TicketProject.REMOVED_KEYS:
                     raise LaunchError(f'{file}: unknown key "{k}"')
             raw = parsed
         tickets_dir = LaunchNaming._first(raw.get("ticketsDir"), "docs/tickets")
         if not isinstance(tickets_dir, str) or not tickets_dir or TicketProject._outside_repo(tickets_dir):
             raise LaunchError(f"{file}: ticketsDir must be a relative path inside the repo")
         tracker = TicketProject._read_tracker(raw.get("tracker"), file)
-        flow = TicketProject._read_flow(raw.get("flow"), file, tracker)
+        remote_control = LaunchNaming._first(raw.get("remoteControl"), True)
+        if not isinstance(remote_control, bool):
+            raise LaunchError(f"{file}: remoteControl must be true or false")
+        flow = TicketProject._read_flow(raw.get("flow"), file, tracker, remote_control)
         default_pattern = TicketProject.TRACKER_KEY_PATTERN if tracker else TicketProject.DEFAULT_KEY_PATTERN
         try:
             key_pattern = re.compile(LaunchNaming._first(raw.get("keyPattern"), default_pattern))
@@ -103,6 +183,15 @@ class TicketProject:
         rules = raw.get("orchestratorRules")
         if rules is not None and (not isinstance(rules, str) or not rules or TicketProject._outside_repo(rules)):
             raise LaunchError(f"{file}: orchestratorRules must be a relative path inside the repo")
+        auto_approve_plan = LaunchNaming._first(raw.get("autoApprovePlan"), False)
+        if not isinstance(auto_approve_plan, bool):
+            raise LaunchError(f"{file}: autoApprovePlan must be true or false")
+        auto_merge = LaunchNaming._first(raw.get("autoMerge"), False)
+        if not isinstance(auto_merge, bool):
+            raise LaunchError(f"{file}: autoMerge must be true or false")
+        auto_resolve_conflicts = LaunchNaming._first(raw.get("autoResolveConflicts"), False)
+        if not isinstance(auto_resolve_conflicts, bool):
+            raise LaunchError(f"{file}: autoResolveConflicts must be true or false")
         mode = raw.get("mode", "auto")
         if mode not in ("auto", *TicketProject.MODE_NAMES):
             raise LaunchError(f"{file}: mode must be one of auto, heavy, medium, light")
@@ -121,6 +210,10 @@ class TicketProject:
             "orchestratorRules": rules,
             "tracker": tracker,
             "flow": flow,
+            "autoApprovePlan": auto_approve_plan,
+            "autoMerge": auto_merge,
+            "autoResolveConflicts": auto_resolve_conflicts,
+            "remoteControl": remote_control,
             "mode": mode,
             "modes": modes,
             "modeRules": mode_rules,
@@ -219,17 +312,20 @@ class TicketProject:
         }
 
     @staticmethod
-    def _read_flow(raw: Any, file: Path, tracker: dict | None) -> dict | None:
-        """The checked `flow` config with defaults filled in, or None when it is not set."""
+    def _read_flow(raw: Any, file: Path, tracker: dict | None, remote_control: bool = True) -> dict | None:
+        """The checked `flow` config with defaults filled in, or None when it is not set.
+
+        `flow.remoteControl` left out or null takes the top-level `remoteControl`.
+        """
         if raw is None:
             return None
-        if tracker is None:
-            raise LaunchError(f"{file}: flow requires tracker (flow searches the tracker for a parent's subtasks)")
         if not isinstance(raw, dict):
             raise LaunchError(f"{file}: flow must be an object")
         for k in raw:
             if k not in TicketProject.FLOW_KEYS:
                 raise LaunchError(f'{file}: flow has unknown key "{k}"')
+        if tracker is None and raw.get("jql") is not None:
+            raise LaunchError(f"{file}: flow.jql needs tracker (without one the flow takes the ticket files of ticketsDir)")
         flow = {**TicketProject.FLOW_DEFAULTS, "pickRules": [], **raw}
         if not isinstance(flow["max"], int) or isinstance(flow["max"], bool) or not 1 <= flow["max"] <= 10:
             raise LaunchError(f"{file}: flow.max must be an integer from 1 to 10")
@@ -245,6 +341,8 @@ class TicketProject:
         for hours in ("staleHours", "lostWatchMinutes"):
             if not TicketProject._is_number(flow[hours]) or flow[hours] <= 0:
                 raise LaunchError(f"{file}: flow.{hours} must be a positive number")
+        if flow["remoteControl"] is None:
+            flow["remoteControl"] = remote_control
         if not isinstance(flow["remoteControl"], bool):
             raise LaunchError(f"{file}: flow.remoteControl must be true or false")
         return flow
@@ -268,22 +366,14 @@ class TicketProject:
         file = Path(self.root) / config["ticketsDir"] / key / "ticket.md"
         if not file.exists():
             raise LaunchError(f"{key}: no ticket file at {os.path.relpath(file, self.root)}")
-        text = file.read_text(encoding="utf-8")
-        body = text
-        base = None
-        front = TicketProject._FRONT_MATTER.match(text)
-        if front:
-            body = text[front.end() :]
-            found = re.search(r"^base:(.*)$", front[1], re.MULTILINE)
-            if found:
-                value = re.sub(r"""^(["'])(.*)\1$""", r"\2", found[1].strip())
-                if not LaunchNaming._SAFE_REF.fullmatch(value):
-                    raise LaunchError(f'{key}: invalid base "{value}"')
-                base = value
-        title = re.search(r"^# +(.+?)\s*$", body, re.MULTILINE)
+        ticket = TicketFile(file.read_text(encoding="utf-8"))
+        base = ticket.meta.get("base")
+        if base is not None and not (isinstance(base, str) and LaunchNaming._SAFE_REF.fullmatch(base)):
+            raise LaunchError(f'{key}: invalid base "{base}"')
+        title = ticket.title
         if not title:
             raise LaunchError(f'{key}: ticket.md has no "# " title')
-        return {"file": str(file), "title": title[1], "base": base}
+        return {"file": str(file), "title": title, "base": base}
 
 
     def list_ticket_keys(self, *, config: Mapping) -> list[str]:
@@ -298,31 +388,45 @@ class TicketProject:
         )
 
 
+    def ticket_branches(self, *, key: str) -> list[str]:
+        """Local and `origin` branches named `<KEY>/*` (a run's branch is kept after the run ends)."""
+        out = self.run(
+            "git",
+            ["-C", str(self.root), "for-each-ref", "--format=%(refname:short)", f"refs/heads/{key}/", f"refs/remotes/origin/{key}/"],
+        ).stdout
+        return [line.strip() for line in str(out).splitlines() if line.strip()]
+
     def find_run(self, *, key: str, config: Mapping) -> dict | None:
         """The ticket's run: the worktree on a `<KEY>/*` branch, with the `stage` and `mode` of its `state.json`.
 
-        The stage is None without one; the mode is None unless it is heavy, medium or light (a run
-        from before modes has none). Aborted runs are ignored. Returns None when there is no run;
-        raises when several are left.
+        A worktree on a detached HEAD is the run too when its `state.json` names a `<KEY>/*` branch:
+        an auto-merge builds the merge commit on a detached HEAD (ticket skill, section 9e), and the
+        run must not look gone meanwhile. The stage is None without a `state.json`; the mode is None
+        unless it is heavy, medium or light (a run from before modes has none). Aborted runs are
+        ignored. Returns None when there is no run; raises when several are left.
         """
         out = self.run("git", ["-C", str(self.root), "worktree", "list", "--porcelain"]).stdout
         runs = []
         for block in re.split(r"\n\n+", str(out)):
             wt = re.search(r"^worktree (.+)$", block, re.MULTILINE)
             branch = re.search(r"^branch refs/heads/(.+)$", block, re.MULTILINE)
-            if not wt or not branch or not branch[1].startswith(f"{key}/"):
+            detached = re.search(r"^detached$", block, re.MULTILINE)
+            if not wt or not (detached or (branch and branch[1].startswith(f"{key}/"))):
                 continue
-            stage = mode = None
+            state: object = None
             try:
                 state = json.loads((Path(wt[1]) / config["ticketsDir"] / key / "state.json").read_text(encoding="utf-8"))
-                stage = LaunchNaming._get(state, "stage")
-                mode = LaunchNaming._get(state, "mode")
             except (OSError, ValueError):
                 pass
+            name = branch[1] if branch else LaunchNaming._get(state, "branch")
+            if not isinstance(name, str) or not name.startswith(f"{key}/"):
+                continue  # a detached worktree of another ticket, or with no state.json naming the branch
+            stage = LaunchNaming._get(state, "stage")
+            mode = LaunchNaming._get(state, "mode")
             if mode not in TicketProject.MODE_NAMES:
                 mode = None
             if stage != "aborted":
-                runs.append({"path": wt[1], "branch": branch[1], "stage": stage, "mode": mode})
+                runs.append({"path": wt[1], "branch": name, "stage": stage, "mode": mode})
         if len(runs) > 1:
             raise LaunchError(f"{key}: several runs ({', '.join(r['branch'] for r in runs)}); open the one you want with /ticket {key} --resume")
         return runs[0] if runs else None

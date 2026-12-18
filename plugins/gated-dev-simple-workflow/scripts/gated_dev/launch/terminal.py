@@ -5,8 +5,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from gated_dev.errors import LaunchError
 from gated_dev.launch.naming import LaunchNaming
+from gated_dev.launch_error import LaunchError
 
 
 class TerminalCommands:

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
-from ..errors import JevConfigError
+from ..jev_config_error import JevConfigError
 
 
 class JevConfig:

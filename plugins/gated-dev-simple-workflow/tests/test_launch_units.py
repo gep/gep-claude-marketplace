@@ -6,21 +6,21 @@ from pathlib import Path
 
 import pytest
 
-from gated_dev.errors import LaunchError
 from gated_dev.launch.cli import LaunchCli
 from gated_dev.launch.naming import LaunchNaming
 from gated_dev.launch.orca import OrcaWorktrees
 from gated_dev.launch.terminal import TerminalCommands
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def project(tmp_path, *, config=None, tickets=None):
-    """The JS fixture `repo({config, tickets})` without git: .claude/gated-dev.json and ticket files."""
+    """The JS fixture `repo({config, tickets})` without git: .claude/gated-dev-simple-workflow/config.json and ticket files."""
     if config is not None:
-        (tmp_path / ".claude").mkdir(parents=True, exist_ok=True)
-        (tmp_path / ".claude" / "gated-dev.json").write_text(config if isinstance(config, str) else json.dumps(config))
+        (tmp_path / ".claude" / "gated-dev-simple-workflow").mkdir(parents=True, exist_ok=True)
+        (tmp_path / ".claude" / "gated-dev-simple-workflow" / "config.json").write_text(config if isinstance(config, str) else json.dumps(config))
     for key, text in (tickets or {}).items():
         (tmp_path / "docs" / "tickets" / key).mkdir(parents=True, exist_ok=True)
         (tmp_path / "docs" / "tickets" / key / "ticket.md").write_text(text)
@@ -230,6 +230,71 @@ def test_read_config_defaults_overrides_and_invalid_content(tmp_path):
 MODE_DEFAULTS = {"heavy": {"session": "opus"}, "medium": {"session": "sonnet"}, "light": {"session": "sonnet"}}
 
 
+def test_read_config_location_new_path_legacy_fallback_and_precedence(tmp_path):
+    def legacy(root, config):
+        (root / ".claude").mkdir(parents=True, exist_ok=True)
+        (root / ".claude" / "gated-dev.json").write_text(json.dumps(config))
+        return root
+
+    fresh = TicketProject(project(tmp_path / "new", config={"ticketsDir": "t"}))
+    assert (fresh.read_config()["ticketsDir"], fresh.config_notice) == ("t", None)
+    assert fresh.config_file()[0] == tmp_path / "new" / ".claude" / "gated-dev-simple-workflow" / "config.json"
+
+    old = TicketProject(legacy(tmp_path / "old", {"ticketsDir": "o"}))
+    assert old.read_config()["ticketsDir"] == "o"
+    assert re.search(r"gated-dev\.json is deprecated: it is moved to .*gated-dev-simple-workflow/config\.json", old.config_notice)
+
+    both = TicketProject(legacy(project(tmp_path / "both", config={"ticketsDir": "n"}), {"ticketsDir": "o"}))
+    assert both.read_config()["ticketsDir"] == "n"
+    assert re.search(r"gated-dev\.json is ignored", both.config_notice)
+
+    none = TicketProject(project(tmp_path / "none"))
+    assert (none.read_config()["ticketsDir"], none.config_notice) == ("docs/tickets", None)
+
+
+def test_config_template_lists_every_key_with_the_defaults(tmp_path):
+    template = json.loads(TicketProject.CONFIG_TEMPLATE.read_text())
+    assert set(template) == TicketProject.CONFIG_KEYS
+    assert TicketProject(project(tmp_path / "t", config=template)).read_config() == TicketProject(project(tmp_path / "e", config={})).read_config()
+    assert template["models"] == TicketProject.MODEL_DEFAULTS
+    assert template["modes"] == TicketProject.MODE_DEFAULTS
+    skill = (Path(__file__).parents[1] / "skills" / "ticket" / "SKILL.md").read_text()
+    [line] = [x for x in skill.splitlines() if "Default `riskPaths`:" in x]
+    listed = line.split("Default `riskPaths`:")[1].split(". Any output")[0]
+    assert template["riskPaths"] == re.findall(r"`([^`]+)`", listed)
+
+
+def test_ensure_config_fills_missing_keys_without_changing_set_values_or_meaning(tmp_path):
+    config = {
+        "models": {"plan": "sonnet"},
+        "modes": {"light": {}},
+        "riskPaths": ["é/**"],
+        "baseBranch": None,
+        "tracker": {"type": "jira"},
+        "flow": {"max": 2},
+    }
+    p = TicketProject(project(tmp_path, config=config))
+    before = p.read_config()
+    notice = p.ensure_config()
+    for key in ("autoMerge", "models.devPawn", "modes.heavy", "modes.light.session"):
+        assert re.search(rf"[ ]{re.escape(key)}(,|$)", notice)
+    written = json.loads(p.config_file()[0].read_text(encoding="utf-8"))
+    assert set(written) == TicketProject.CONFIG_KEYS
+    assert written["models"] == {**TicketProject.MODEL_DEFAULTS, "plan": "sonnet"}
+    assert {k: written[k] for k in ("riskPaths", "baseBranch", "tracker", "flow")} == {
+        k: config[k] for k in ("riskPaths", "baseBranch", "tracker", "flow")
+    }
+    assert p.read_config() == before
+    assert p.ensure_config() is None
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"nope": 1}', '{"models": {"dev": "opus"}}'])
+def test_ensure_config_leaves_an_invalid_file_alone(tmp_path, text):
+    p = TicketProject(project(tmp_path, config=text))
+    assert p.ensure_config() is None
+    assert p.config_file()[0].read_text() == text
+
+
 def test_read_config_mode_defaults_and_overrides(tmp_path):
     d = TicketProject(project(tmp_path / "d")).read_config()
     assert (d["mode"], d["modes"], d["modeRules"]) == ("auto", MODE_DEFAULTS, [])
@@ -415,8 +480,26 @@ FLOW_DEFAULTS = {
     "pollSeconds": 60,
     "staleHours": 3,
     "lostWatchMinutes": 10,
-    "remoteControl": False,
+    "remoteControl": True,
 }
+
+
+def test_read_config_remote_control_defaults_to_true_and_flow_inherits_it(tmp_path):
+    assert TicketProject(project(tmp_path / "default", config={})).read_config()["remoteControl"] is True
+    off = TicketProject(project(tmp_path / "off", config={"remoteControl": False, "tracker": {"type": "jira"}, "flow": {}})).read_config()
+    assert off["remoteControl"] is False
+    assert off["flow"]["remoteControl"] is False
+    mixed = TicketProject(
+        project(tmp_path / "mixed", config={"remoteControl": False, "tracker": {"type": "jira"}, "flow": {"remoteControl": True}})
+    ).read_config()
+    assert mixed["flow"]["remoteControl"] is True
+    with pytest.raises(LaunchError, match="remoteControl must be true or false"):
+        TicketProject(project(tmp_path / "bad", config={"remoteControl": "yes"})).read_config()
+
+
+def test_launch_cli_parses_no_remote_control():
+    assert LaunchCli.parse_args(["K-1"])["remoteControl"] is None
+    assert LaunchCli.parse_args(["--no-remote-control", "K-1"])["remoteControl"] is False
 
 
 def test_read_config_flow_defaults_and_overrides(tmp_path):
@@ -468,9 +551,11 @@ def test_read_config_flow_invalid(tmp_path, flow, message):
         TicketProject(project(tmp_path, config={"tracker": {"type": "jira"}, "flow": flow})).read_config()
 
 
-def test_read_config_flow_without_tracker_is_a_config_error(tmp_path):
-    with pytest.raises(LaunchError, match="flow requires tracker"):
-        TicketProject(project(tmp_path, config={"flow": {"max": 2}})).read_config()
+def test_read_config_flow_without_tracker_is_a_file_flow(tmp_path):
+    config = TicketProject(project(tmp_path / "files", config={"flow": {"max": 2}})).read_config()
+    assert config["flow"]["max"] == 2
+    with pytest.raises(LaunchError, match="flow.jql needs tracker"):
+        TicketProject(project(tmp_path / "jql", config={"flow": {"jql": "parent = {parent}"}})).read_config()
 
 
 def test_launch_ticket_summary_titles_a_tracker_ticket_without_ticket_md(tmp_path):
@@ -549,8 +634,11 @@ def test_list_ticket_keys_lists_ticket_dirs_whose_key_matches(tmp_path):
 
 def test_parse_args_keys_or_all_flags_errors():
     assert LaunchCli.parse_args(["-n", "--remote-control", "A-1", "B-2"]) == {
-        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "help": False,
+        "keys": ["A-1", "B-2"], "all": False, "dryRun": True, "remoteControl": True, "cwd": None, "mode": None, "autoApprove": False, "autoMerge": False, "resumeOnly": False, "ensureConfig": False, "help": False,
     }  # fmt: skip
+    assert LaunchCli.parse_args(["--resume", "A-1"])["resumeOnly"] is True
+    assert LaunchCli.parse_args(["--auto-approve", "A-1"])["autoApprove"] is True
+    assert LaunchCli.parse_args(["--auto-merge", "A-1"])["autoMerge"] is True
     assert LaunchCli.parse_args(["--all", "--cwd", "/r"])["cwd"] == "/r"
     assert LaunchCli.parse_args(["--mode", "light", "A-1"])["mode"] == "light"
     assert LaunchCli.parse_args(["--help"])["help"]
@@ -563,6 +651,8 @@ def test_parse_args_keys_or_all_flags_errors():
         (["--mode", "auto", "A-1"], "--mode needs"),
         (["--mode", "Heavy", "A-1"], "--mode needs"),
         (["--mode", "heavy;rm", "A-1"], "--mode needs"),
+        (["--resume", "--all"], "--resume takes ticket keys"),
+        (["--resume", "--mode", "light", "A-1"], "--resume takes ticket keys"),
     ]:
         with pytest.raises(LaunchError, match=message):
             LaunchCli.parse_args(argv)
@@ -586,9 +676,34 @@ def test_helpers_match_the_js_implementation(row):
     assert HELPER_FUNCS[row["fn"]](row["input"]) == row["expected"]
 
 
-def test_read_config_rejects_removed_dry_run_gate(tmp_path):
-    with pytest.raises(LaunchError, match='unknown key "dryRunGate"'):
-        TicketProject(project(tmp_path / "old", config={"dryRunGate": False})).read_config()
+def test_read_config_ignores_removed_dry_run_gate(tmp_path):
+    for value in (False, True, "yes"):
+        config = TicketProject(project(tmp_path / str(value), config={"dryRunGate": value})).read_config()
+        assert "dryRunGate" not in config
+
+
+def test_read_config_auto_approve_plan(tmp_path):
+    assert TicketProject(project(tmp_path / "none")).read_config()["autoApprovePlan"] is False
+    assert TicketProject(project(tmp_path / "null", config={"autoApprovePlan": None})).read_config()["autoApprovePlan"] is False
+    assert TicketProject(project(tmp_path / "on", config={"autoApprovePlan": True})).read_config()["autoApprovePlan"] is True
+    with pytest.raises(LaunchError, match="autoApprovePlan must be true or false"):
+        TicketProject(project(tmp_path / "bad", config={"autoApprovePlan": "yes"})).read_config()
+
+
+def test_read_config_auto_merge(tmp_path):
+    assert TicketProject(project(tmp_path / "none")).read_config()["autoMerge"] is False
+    assert TicketProject(project(tmp_path / "null", config={"autoMerge": None})).read_config()["autoMerge"] is False
+    assert TicketProject(project(tmp_path / "on", config={"autoMerge": True})).read_config()["autoMerge"] is True
+    with pytest.raises(LaunchError, match="autoMerge must be true or false"):
+        TicketProject(project(tmp_path / "bad", config={"autoMerge": 1})).read_config()
+
+
+def test_read_config_auto_resolve_conflicts(tmp_path):
+    assert TicketProject(project(tmp_path / "none")).read_config()["autoResolveConflicts"] is False
+    assert TicketProject(project(tmp_path / "null", config={"autoResolveConflicts": None})).read_config()["autoResolveConflicts"] is False
+    assert TicketProject(project(tmp_path / "on", config={"autoResolveConflicts": True})).read_config()["autoResolveConflicts"] is True
+    with pytest.raises(LaunchError, match="autoResolveConflicts must be true or false"):
+        TicketProject(project(tmp_path / "bad", config={"autoResolveConflicts": "yes"})).read_config()
 
 
 def test_read_config_dev_tier(tmp_path):
@@ -678,3 +793,12 @@ def test_tracker_ticket_base_from_parent(tmp_path):
 def test_tracker_ticket_without_summary_or_outside_orca_starts_in_the_main_checkout(tmp_path):
     assert _tracker_launch(tmp_path / "a", summary=None)[0]["mode"] == "main-checkout"
     assert _tracker_launch(tmp_path / "b", env={"TERM_PROGRAM": "iTerm.app"})[0]["mode"] == "main-checkout"
+
+
+def test_auto_approve_is_an_allowed_ticket_arg_and_reaches_the_command():
+    LaunchCli.check_ticket_args(["--mode", "light", "--auto-approve"])
+    LaunchCli.check_ticket_args(["--resume", "--auto-approve"])
+    LaunchCli.check_ticket_args(["--resume", "--auto-approve", "--auto-merge"])
+    assert TerminalCommands.build_shell_command(cwd="/x", key="K-1", args=["--auto-approve"]) == (
+        """cd '/x' && TICKET_FLOW_KEY=K-1 claude --name "K-1" "/ticket K-1 --auto-approve\""""
+    )

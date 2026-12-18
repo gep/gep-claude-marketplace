@@ -2,9 +2,9 @@
 
 import pytest
 
-from destructive_guard.errors import JevConfigError
 from destructive_guard.jev.backends import Backends
 from destructive_guard.jev.client import JevClient
+from destructive_guard.jev_config_error import JevConfigError
 
 KEY = {"TYPESAFE_API_KEY": "k-fictional"}
 ON = {"GATE_CLEF_ENABLED": "1", "GATE_JEV_ENABLED": "1"}

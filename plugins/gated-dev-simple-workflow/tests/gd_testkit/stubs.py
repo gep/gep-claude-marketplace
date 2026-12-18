@@ -17,7 +17,10 @@ class EntryStubs:
         (GD / "scripts" / "flow.py", "flow"),
         (GD / "hooks" / "notify.py", "notify"),
     ]
-    TOO_OLD = re.compile(r"^needs Python >= 3\.14 \(found 3\.\d+ at .+\); set GATE_INFRA_PYTHON\n$")
+    TOO_OLD = re.compile(
+        r"^Requires Python 3\.14\+, found 3\.\d+ at .+\. "
+        r"Fix: uv venv --python 3\.14 \S+ && export GATE_INFRA_PYTHON=\S+\n$"
+    )
 
     @classmethod
     def stubs_of(cls, plugin_dir: Path) -> list[tuple[Path, str]]:

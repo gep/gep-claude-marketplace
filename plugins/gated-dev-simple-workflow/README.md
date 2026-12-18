@@ -10,9 +10,9 @@ What ships:
 
 | Part | What it does |
 | --- | --- |
-| `/ticket` skill | The orchestrator. Runs in your main session, never writes product code, drives the stage agents and talks to you at stop points. |
+| `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). |
-| `/ticket-flow` skill | Works through the subtasks of one Jira parent by launching a `/ticket` session for each. |
+| `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
@@ -35,7 +35,7 @@ flowchart TD
     S -->|"blocking questions"| Q1(["You answer"])
     Q1 --> S
     S --> P["ticket-planner agent<br/>writes plan.md"]
-    P --> A{{"Plan approval<br/>always a stop point"}}
+    P --> A{{"Plan approval<br/>a stop point unless auto-approved"}}
     A -->|"changes requested"| P
     A -->|"approved"| C["Commit ticket, spec, plan, decisions"]
     C --> D["ticket-dev-&lt;tier&gt; agent<br/>Plan-Step commits + dev-report.md"]
@@ -50,7 +50,7 @@ flowchart TD
 ```
 
 Stop points (where the run waits for you): blocking spec questions, **plan
-approval**, decisions an agent escalates (for example anything in
+approval** (unless you turn on [auto-approval](#plan-auto-approval)), decisions an agent escalates (for example anything in
 `riskPaths` or the escalation list), verification failures and other
 blockers, the review-loop limit, and agent failures. A prompt or denial from
 an approval gate such as `destructive-guard` is treated the same way: as a
@@ -116,7 +116,7 @@ sequenceDiagram
 
 ### With a Jira tracker
 
-When `tracker` is set in `.claude/gated-dev.json`, the orchestrator (never the
+When `tracker` is set in `.claude/gated-dev-simple-workflow/config.json`, the orchestrator (never the
 stage agents) uses the session's own Jira tools: it fetches the issue into
 `ticket.md` at kickoff and moves it forward at fixed events.
 
@@ -130,11 +130,13 @@ flowchart LR
 Each stage transition also posts a short `Pipeline:` comment. Statuses only
 move forward, and a failed Jira call after kickoff is a warning, not a stop.
 
-### Running a parent: `/ticket-flow`
+### Running many tickets: `/ticket-flow`
 
-`/ticket-flow <PARENT>` is a driver session for the subtasks of one Jira
-parent. It reads Jira and launches sessions; all Jira writes stay in the
-launched `/ticket` sessions.
+`/ticket-flow [PARENT]` is a driver session for a set of tickets. By default
+they are the ticket files of `ticketsDir`; with a Jira tracker they are the
+subtasks of one Jira parent. It reads tickets and launches sessions; all
+writes stay in the launched `/ticket` sessions. The diagram shows the Jira
+flow; a file flow lists its candidates with `flow.py candidates` instead.
 
 ```mermaid
 flowchart TD
@@ -162,12 +164,70 @@ so every worktree sees the same picture.
 /ticket PROJ-1 --resume
 /ticket PROJ-1 --address-review      # address new PR feedback now
 /ticket PROJ-1 --mode light          # fix the mode instead of letting the session decide
+/ticket PROJ-1 --auto-approve        # approve the plan without asking (see below)
+/ticket PROJ-1 --auto-merge          # no PR: merge into the base branch after review (see below)
 ```
 
 The run stops for you only at fixed points: blocking spec questions,
-**plan approval (always)**, important decisions an agent escalates,
+**plan approval** (unless auto-approved), important decisions an agent escalates,
 verification failures, review-loop limits and agent failures. After the plan
-is approved it commits, pushes the ticket branch and opens a PR with `gh`.
+is approved it commits, pushes the ticket branch and opens a PR with `gh`
+(or, with [auto-merge](#auto-merge-no-pr), merges into the base branch).
+
+### Plan auto-approval
+
+Off by default. Turn it on for every run with `"autoApprovePlan": true` in
+`.claude/gated-dev-simple-workflow/config.json`, or for one run with
+`/ticket PROJ-1 --auto-approve` (also with `--resume`; the launcher passes it
+on with `launch.py --auto-approve`). The run then goes
+from the plan straight to dev without asking you, and prints the plan
+summary it would have shown. It still asks at plan approval when:
+
+- the plan's `## Gated operations` table lists a call;
+- the planner gave no valid `## Mode` line;
+- you already asked for changes to the plan in this run.
+
+Only plan approval is skipped: escalated decisions, gate prompts,
+verification failures, the review-loop limit and agent failures still stop
+the run. The approval is recorded in `decisions.md` (committed with the plan)
+and the PR summary says `Plan: auto-approved`. `/ticket-flow` sessions read
+the same config, so a parent can run without plan stops.
+
+### Auto-merge (no PR)
+
+Off by default: a run opens a PR and watches it. Turn auto-merge on for every
+run with `"autoMerge": true` in `.claude/gated-dev-simple-workflow/config.json`,
+or for one run with `/ticket PROJ-1 --auto-merge` (also with `--resume` while
+no PR exists; the launcher passes it on with `launch.py --auto-merge`). Plan
+approval shows `Delivery: merge into <base> after review, no PR`.
+
+After the review passes (or you accept open findings at the review-loop
+limit) and the plan's verification passes, the run:
+
+1. merges the ticket branch into `origin/<base>` (the branch the worktree was
+   created from) with one `--no-ff` merge commit carrying the trailer
+   `Ticket-Merge: <KEY>`, on a detached HEAD in the worktree;
+2. re-runs the verification on the merge commit when the base moved since
+   the branch was created;
+3. pushes the merge commit to `<base>` with a plain push (never forced) and
+   fast-forwards the local `<base>` when that is safe;
+4. closes as after a PR merge: Jira to Done, a notification, the worktree
+   removed, the branch kept.
+
+A light run is raised to medium so a review always runs first (R5). A merge
+conflict, a failing verification of the merge or a rejected push (a
+protected branch, a gate denial) asks **Open a PR instead** · **Take over
+manually** (or **Retry**) · **Abort**; nothing is forced for you.
+
+With `"autoResolveConflicts": true` in the config (off by default, no flag) the
+run resolves a merge conflict itself, keeping the intent of both sides (two
+rows added at the same spot are both kept). It always re-runs the verification
+before the push and names the resolved paths in the merge commit and the final
+report. It still asks when the two sides contradict each other or the
+resolution needs a decision that is yours. For a run already stopped on a
+conflict, turn the key on and run `/ticket PROJ-1 --resume`.
+
+With `destructive-guard`, the push to the base branch may ask as usual.
 
 ### After the PR is open
 
@@ -195,10 +255,39 @@ worktree adopts it.
 
 ## Running a whole parent
 
-`/ticket-flow` works through the subtasks of one Jira parent (an epic, or a
-story with subtasks) without you choosing each next ticket. It needs a Jira
-[tracker](#jira) in `.claude/gated-dev.json` and stops with a message without
-one.
+`/ticket-flow` works through a set of tickets without you choosing each next
+ticket.
+
+**File flow (default, no tracker).** The tickets are the
+`<ticketsDir>/<KEY>/ticket.md` files of the main checkout. The optional front
+matter orders and links them:
+
+```markdown
+---
+parent: export        # the flow that takes it (/ticket-flow export)
+rank: 2               # lowest first; unranked tickets come last, then by key
+blockedBy: [EXP-1]    # picked only once these are done
+status: done          # never picked (also counts as done for blockedBy)
+---
+
+# Export reports as CSV
+```
+
+```text
+/ticket-flow                                # every ticket of ticketsDir (the flow "all")
+/ticket-flow export                         # the tickets with parent: export
+/ticket-flow --max 1 --dry-run              # show the pick, launch nothing
+```
+
+A ticket is not picked when it says `status: done`, is already in the flow
+state, has a run or a `<KEY>/*` branch from an earlier run, or has a
+`blockedBy` ticket that is not done (merged by this flow, `status: done`, or a
+`Ticket-Merge:` commit on `origin`). `flow.py candidates --parent all` prints
+the list in pick order with the reason for each ticket that is not ready.
+
+**Jira flow.** With a Jira [tracker](#jira) in
+`.claude/gated-dev-simple-workflow/config.json`, `PARENT` is a Jira issue (an
+epic, or a story with subtasks) and the flow takes its subtasks:
 
 ```text
 /ticket-flow PROJ-100                       # pick, launch, wait, repeat until nothing is left
@@ -210,7 +299,7 @@ one.
 /ticket-flow PROJ-100 --retry PROJ-104      # make a skipped or aborted ticket pickable again
 ```
 
-- **Pick.** Candidates come from `flow.jql` (default
+- **Pick (Jira).** Candidates come from `flow.jql` (default
   `parent = {parent} ORDER BY Rank ASC`, the base priority). A ticket is
   dropped when it is not in a To Do status, is already in the flow state, has
   a run you started by hand (listed, never picked) or has an `is blocked by`
@@ -233,7 +322,7 @@ one.
   `/ticket-flow PROJ-100` again continues from the saved state; it does not
   start over.
 - **One driver per parent.** Run one driver session for each parent.
-- **Settings.** The `flow` key in `.claude/gated-dev.json` (`max`, `jql`,
+- **Settings.** The `flow` key in `.claude/gated-dev-simple-workflow/config.json` (`max`, `jql`,
   `pickRules`, `pollSeconds`, `staleHours`, `lostWatchMinutes`, `remoteControl`):
   see `skills/ticket/references/config.md`.
 - **State.** `$(git rev-parse --git-common-dir)/gated-dev/flow/<PARENT>.json`,
@@ -248,7 +337,8 @@ Known limits:
 - A "nothing ready" pick is reported in chat with its reason, but the flow
   state does not record it. Only launch reasons are recorded.
 - A lost PR watch (its session was closed while the PR was open) is reopened
-  with `launch.py`, which resumes the run and restarts the watch. After 3
+  with `launch.py --resume`, which resumes the run and restarts the watch, and
+  refuses a ticket whose run is gone instead of starting it again. After 3
   relaunches the ticket is left to you.
 - Not decided yet: whether an open PR should hold a slot (today it frees
   one), whether the driver moves the parent issue, and the relaunch cap of 3
@@ -315,12 +405,22 @@ ticket worktree. Every stage works on files next to it:
 re-enters from its start: `spec` → `plan` → `awaiting_plan_approval` → `dev`
 → `review` → `complete` → `done` ⇄ `addressing_review` → `merged` (or
 `aborted`). It also holds the branch, worktree, base, review round,
-decisions, warnings, the PR URL, the time of the last PR feedback handled
+decisions, warnings, the PR URL (or, after an auto-merge, `merge`: the merge commit), the time of the last PR feedback handled
 (`lastAddressedCommentAt`) and the watcher's heartbeat (`watch`).
 
 ## Configuration
 
-Optional, per project, in `.claude/gated-dev.json`. Every key is optional; an
+Optional, per clone, in `.claude/gated-dev-simple-workflow/config.json` of the
+main checkout. The file is local and git-ignored: the first run of
+`/ticket`, the launcher or `/ticket-flow` adds
+`/.claude/gated-dev-simple-workflow/` to `.git/info/exclude` and creates the
+file, moving an old `.claude/gated-dev.json` there or copying the template
+[`templates/config.json`](templates/config.json), which lists every key with
+its default (commit the deletion of the old file afterwards). After a plugin
+update that adds an option, the next such run adds the new key with its
+default to the existing file and says so; values you set are never changed. A key set to
+`null` means the default. Sessions in worktrees, the launcher and
+`/ticket-flow` all read the main checkout's copy. Every key is optional; an
 invalid file or an unknown key stops the run with a message. Example:
 
 ```json
@@ -336,6 +436,12 @@ invalid file or an unknown key stops the run with a message. Example:
   "models": { "plan": "opus", "reviewRisk": "opus", "devWorkhorse": "sonnet" }
 }
 ```
+
+`autoApprovePlan` (`false` by default) approves the plan without asking; see
+[Plan auto-approval](#plan-auto-approval). `autoMerge` (`false` by default)
+merges into the base branch after review instead of opening a PR; see
+[Auto-merge](#auto-merge-no-pr). `autoResolveConflicts` (`false` by default)
+lets that merge resolve conflicts without asking.
 
 Modes (see [Modes](#modes)) use three more keys: `mode` (`auto` by default, or
 a fixed mode), `modes` (`{"light": {"session": "sonnet"}}`, session model per
@@ -390,7 +496,7 @@ with rights to read issues, list and apply transitions, comment and assign
 (and to read the current user). No API tokens and no client of its own.
 Without these tools, kickoff stops before creating anything.
 
-Minimal config in `.claude/gated-dev.json`:
+Minimal config in `.claude/gated-dev-simple-workflow/config.json`:
 
 ```json
 { "tracker": { "type": "jira", "site": "acme.example.net" } }
@@ -441,9 +547,12 @@ Claude Code session per ticket, each running `/ticket <KEY>`, in a new Orca
 or iTerm2 tab:
 
 ```bash
-python3 -I <plugin>/scripts/launch.py --dry-run PROJ-1 PROJ-2   # show what would open
-python3 -I <plugin>/scripts/launch.py PROJ-1 PROJ-2
-python3 -I <plugin>/scripts/launch.py --all                     # every ticket.md without a run
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --dry-run PROJ-1 PROJ-2   # show what would open
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py PROJ-1 PROJ-2
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --all                     # every ticket.md without a run
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1 --auto-approve
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --auto-merge PROJ-1       # /ticket PROJ-1 --auto-merge
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --ensure-config           # only create or complete the config
 ```
 
 | Case | Where the session starts |
@@ -455,8 +564,14 @@ python3 -I <plugin>/scripts/launch.py --all                     # every ticket.m
 | Ticket with a run | Its worktree, with `/ticket <KEY> --resume` (for a finished run, `stage: done`, that restarts the PR watch) |
 
 Sessions are named `<KEY> · <title>` (`<KEY> resume · <title>`) and get
-`TICKET_FLOW_KEY`; `--remote-control` also starts them with Remote Control.
-Outside Orca and iTerm2 only `--dry-run` works.
+`TICKET_FLOW_KEY`, and start with Remote Control (`claude --remote-control`)
+by default: config `remoteControl` (`true`); `--no-remote-control` turns it
+off for one call.
+`--auto-approve` passes `--auto-approve` to every `/ticket` it starts,
+resumes included ([Plan auto-approval](#plan-auto-approval)); `--auto-merge`
+likewise passes `--auto-merge` ([Auto-merge](#auto-merge-no-pr)). `--resume`
+only resumes: a key without a run is refused instead of starting a new run
+(`/ticket-flow` relaunches this way). Outside Orca and iTerm2 only `--dry-run` works.
 
 ### Notifications
 
@@ -517,18 +632,19 @@ Decisions made with the user while porting it:
   any gate prompt or denial as a checkpoint (`NEEDS_DECISION`), never as
   something to work around. It does not call into the other plugin and
   hard-codes no path into it (the optional gate dry-run was removed in
-  0.16).
+  1.1.0).
 - **Files by default, Jira optional.** The ticket is
   `<ticketsDir>/<KEY>/ticket.md`, and the key is free-form. The first port
   ruled out any tracker (2026-11-19). That was reversed on 2026-11-21: with
-  `tracker` in `.claude/gated-dev.json`, the orchestrator fetches the issue
+  `tracker` in `.claude/gated-dev-simple-workflow/config.json`, the orchestrator fetches the issue
   into `ticket.md` and moves it through its statuses using the session's own
   Jira tools. The stage agents stay tracker-free either way. Other tracker
   steps go into `orchestratorRules` (one section per pipeline event).
 - **Orca and iTerm2 are supported**, as well as plain `git worktree`. The
   skill detects the host and adopts a linked worktree it was opened in. The
   launcher opens one session per ticket.
-- **Plan approval is always a stop point.** After it, the run commits,
+- **Plan approval is always a stop point** (until 0.17, which added opt-in
+  auto-approval, see below). After it, the run commits,
   pushes, opens a PR with `gh` and watches it. New feedback starts a
   follow-up round; a merge sends a notification and removes the worktree
   (the branch is kept).
@@ -547,9 +663,10 @@ through to merge and cleanup. Findings worth knowing:
 - The plugin cache is a copy. After changing the plugin, run
   `claude plugin update gated-dev-simple-workflow@gep-claude-marketplace` in
   the project before the next run.
-- The launcher reads `.claude/gated-dev.json` from the main checkout, while
-  a session in a worktree reads the base branch's copy. They can differ, and
-  the session reports it.
+- The launcher read `.claude/gated-dev.json` from the main checkout, while
+  a session in a worktree read the base branch's copy, so they could differ.
+  Since 0.16 the config is a local file that everything reads from the main
+  checkout.
 - A `Bash(git push:*)` deny in Claude Code settings doesn't match
   `git -C <worktree> push`.
 - The watcher exits `0` for feedback, merged or closed, `1` on error and
@@ -566,13 +683,24 @@ uses the same interpreter lookup as the gate (`GATE_INFRA_PYTHON`, then
 notifications are best-effort: with no suitable Python the hook stays
 silent. `jq` is no longer needed.
 
+### One Python launcher (0.20.1, December 2026)
+
+Skills start every script through `scripts/run.sh` (`GATE_INFRA_PYTHON`,
+else `python3.14`, else `python3`, always `-I`) instead of choosing an
+interpreter themselves; they used to try only `python3` and missed an
+installed `python3.14`. Without Python 3.14+ the script prints one line,
+`Requires Python 3.14+, ... Fix: uv venv ...`, and exits 3. `hooks/run-python.sh` wraps
+`run.sh` silently. A test rejects any other way of starting Python in the
+skills and the README.
+
 ### Class refactor (November 2026)
 
 One class per file, with no change in behaviour:
 - `gated_dev/launch/`: naming, terminal commands, ticket project, Orca
   worktrees, launcher, CLI;
 - `gated_dev/watch/`: PR client, feedback detector, watcher, CLI;
-- `notify.py`, `process.py` and `errors.py`.
+- `notify.py`, `process.py`, and one file per exception (`launch_error.py`,
+  `flow_error.py`; until 0.20 they shared `errors.py`).
 
 ### Jira tracker (0.10, November 2026)
 
@@ -647,6 +775,8 @@ and release). Binding decisions:
 - **D7. Jira writes stay in `/ticket`.** `/ticket-flow` reads Jira and
   launches sessions, nothing else.
 - **D8. Requires `tracker`.** A file-based flow is not part of it.
+  Superseded in 0.20: the file flow is the default (see
+  [File flow](#file-flow-020-december-2026)).
 
 Known limits and open questions are in [Running a whole parent](#running-a-whole-parent).
 The manual acceptance run (a demo repo and a sandbox Jira project, never a
@@ -762,22 +892,174 @@ the same worktree. Binding decisions:
   task that has a step without a `Plan-Step` commit. A plan without
   `## Tasks` runs one agent as before.
 
+### Local config (0.16, November 2026)
+
+The config was `.claude/gated-dev.json`, committed with the project, and
+each checkout read its own copy: a worktree session saw the base branch's
+version, the launcher the main checkout's. It now lives in
+`.claude/gated-dev-simple-workflow/config.json` of the main checkout and is
+local. Binding decisions:
+
+- **Created on first use, not on install or update.** Claude Code plugins
+  have no install or update hook, and a `SessionStart` hook would add the
+  folder to every repo opened. The first `/ticket` session, launcher or
+  `/ticket-flow` command in a clone creates the file.
+- **Ignored through `.git/info/exclude`.** The same step appends
+  `/.claude/gated-dev-simple-workflow/` next to the existing pipeline
+  entries, so the project's `.gitignore` is never changed.
+- **One copy per clone.** The skill, the launcher and the flow CLI all read
+  the main checkout's file (first entry of `git worktree list`), never a
+  worktree's.
+- **Migration by moving.** When the new file is missing and the old
+  `.claude/gated-dev.json` exists, it is moved (not copied), so the settings
+  carry over and only one file is left; the developer commits the deletion.
+  Without either file, the template `templates/config.json` is copied: every
+  key with its default, `null` where the default is "not set". A test keeps
+  it equal to the defaults in code and in SKILL.md section 8 (`riskPaths`). Dry runs and `--status` move nothing
+  and read the old file.
+
+### Plan auto-approval (0.17, December 2026)
+
+Plan approval was a stop in every run. An opt-in skips it. Binding decisions:
+
+- **Off by default.** Config `autoApprovePlan` (`false`) or the per-run
+  option `--auto-approve`. There is no per-run way to turn it off; a config
+  `false` never turns off a run's recorded `true`. The run records
+  `autoApprovePlan`, `autoApprovePlanSource` and `planAutoApproved` in
+  `state.json`.
+- **Only H2.** Every other stop (H1, H3 to H7) is unchanged; auto-approval
+  answers nothing else.
+- **Falls back to asking** when the plan lists gated operations (those are
+  what the developer is meant to see before dev), when the planner's
+  `## Mode` line is invalid, and after a change request in the same run.
+- **Visible afterwards.** The H2 summary is printed anyway, the approval is a
+  decision in `decisions.md` (committed with the plan), and the PR summary
+  says `Plan: auto-approved`.
+- **Not a mode.** Independent of heavy, medium and light, and of
+  `/ticket-flow`, whose launched sessions read the same config.
+- **Launcher.** `launch.py --auto-approve` adds the option to the `/ticket`
+  prompt of every session it opens, a resume included. `flow.py launch` has
+  no such flag: a flow uses the config key.
+
+### Auto-merge (0.18, December 2026)
+
+A run could only end in a PR. An opt-in merges into the base branch instead.
+Binding decisions:
+
+- **Off by default.** Config `autoMerge` (`false`) or the per-run option
+  `--auto-merge`, recorded as `autoMerge` and `autoMergeSource` in
+  `state.json`; like auto-approval there is no per-run way to turn it off, and
+  it cannot be turned on once a PR exists.
+- **Into the base the worktree came from.** The target is `baseBranch` of the
+  run on `origin` (the same ref the branch was created from), never another
+  branch. One `--no-ff` merge commit, so the base's first-parent history shows
+  one commit per ticket and the trailer `Ticket-Merge: <KEY>` finds it; the
+  merge is made on a detached HEAD so the base is never checked out in the
+  worktree, and the worktree goes back to its branch afterwards.
+- **Never without a review.** A light run is raised to medium (R5,
+  `by: autoMerge`). Open review findings are merged only after Accept as is.
+- **Never forced.** A plain push that only fast-forwards the base; a moved
+  base is merged again (up to three times), and verification re-runs on the
+  merge when the base moved. A conflict asks, with a PR as the fallback,
+  unless `autoResolveConflicts` is on
+  ([0.21](#conflict-resolution-in-auto-merge-021-december-2026)).
+- **Closes like a merged PR.** Section 9d runs with the merge commit instead
+  of the PR; the tracker goes to Done (comment `Pipeline: merged into <base>`).
+  `/ticket-flow` counts a run that is gone after an auto-merge as merged by
+  finding its `Ticket-Merge:` commit on `origin`.
+- **Launcher.** `launch.py --auto-merge` passes the option on; `flow.py
+  launch` has no flag, a flow uses the config key.
+
+### File flow (0.20, December 2026)
+
+`/ticket-flow` without a `tracker` used to stop ("needs a Jira tracker"), so a
+repo with ticket files had no flow. Since 0.20 the file flow is the default
+and Jira is the variant. Decisions:
+
+- **F1. The tickets are the existing ticket files.** No new folder or format:
+  `<ticketsDir>/<KEY>/ticket.md`, as `/ticket` and the launcher already use.
+- **F2. The parent is a name, `all` by default.** `parent:` in the front
+  matter groups tickets; `/ticket-flow` alone runs every ticket. `all` is
+  accepted whatever `keyPattern` says.
+- **F3. Order and dependencies in front matter.** `rank`, `blockedBy`,
+  `status: done`: the Jira flow's Rank, `is blocked by` and To Do filter.
+- **F4. The hard filter is code.** `flow.py candidates` (read-only) applies
+  it, so the driver's judgement step only reads the ready tickets. A leftover
+  `<KEY>/*` branch blocks a ticket, so a ticket done before the flow existed
+  is not run twice.
+- **F5. `flow.jql` needs a tracker.** Setting it in a file flow is a config
+  error; the other `flow` keys apply to both.
+
+### Flow fixes (0.20.2, December 2026)
+
+A file flow with `autoMerge` opened some tickets two or three times. Two
+causes, both in how the flow read an auto-merged run:
+
+- **A merged run counted as an orphan.** The waiter marked any ticket that
+  became merged without a live PR watch as `merged-orphan`, and the driver
+  relaunched it. An auto-merge has no PR and no watch, and its cleanup removes
+  the worktree, so every auto-merged ticket seen merged before its stage
+  turned `merged` was relaunched. The launcher found no run and started the
+  ticket again in a new worktree (`<KEY>/<slug>-2`). Now only a run that still
+  exists, has a merged PR and waits in `done` or `addressing_review` is an
+  orphan, and the driver relaunches with `launch.py --resume`, which refuses
+  a key without a run.
+- **A merging run looked gone.** An auto-merge builds its merge commit on a
+  detached HEAD (section 9e). The run lookup only knew `<KEY>/*` branches, so
+  for those minutes the run was gone: the flow marked it `aborted` and freed
+  its slot, and a later `--retry` would run it again. A detached worktree
+  whose `state.json` names a `<KEY>/*` branch is now the run (in the flow, the
+  launcher and `/ticket`).
+
+### Conflict resolution in auto-merge (0.21, December 2026)
+
+Auto-merge asked on every conflict, even when two tickets had only added a row
+at the same spot of a shared table. `autoResolveConflicts` (`false`) lets the
+orchestrator resolve it in the merge commit. Decisions:
+
+- **Config key only, read at the conflict.** No flag and no copy in
+  `state.json`, so turning it on and resuming is enough.
+- **Both intents or a question.** Never one side wholesale; contradicting
+  sides and escalated decisions still ask.
+- **Always verified, always recorded.** The plan's verification runs on the
+  merge commit before the push; the paths are in the commit message,
+  `merge.conflictsResolved` and the final report.
+
+### New options reach existing configs (1.0, December 2026)
+
+The template was copied once, so an option added by a later version never
+showed up in an existing config file. Decisions:
+
+- **Filled on use.** `ensure_config` adds every template key the file lacks,
+  inside `models` and `modes` too, with its default and prints the names.
+  Adding a key to `templates/config.json` (a test requires it) is all a new
+  option needs.
+- **Never changes a set value.** `null` and lists count as set. An invalid
+  file is not touched; the run reports it as before. Dry runs and `--status`
+  write nothing.
+- **One implementation.** `/ticket` runs `launch.py --ensure-config` instead
+  of creating the file by hand from the skill text.
+- **A written default is a set value.** As with the copied template, a later
+  change of a default in the plugin does not reach a file that has the key.
+
 ### Lean gate follow-up
 
 `destructive-guard` 1.0 decides with the Jev classifier only and has no rule
 ids. The `## Gated operations` table therefore had a `Gate` column instead of
 `Rule ID`, filled from `check` only when `dryRunGate` was true.
 
-### Gate dry-run removed (0.16, December 2026)
+### Gate dry-run removed (1.1.0, December 2026)
 
-`destructive-guard` 2.0 dropped its `check` skill, so the planner no longer
-dry-runs its calls: the `dryRunGate` key is gone (an old config that still
-has it fails as an unknown key), and `## Gated operations` keeps only the
-`Command` and `Reason` columns, the planner's own list of calls likely to ask.
+`destructive-guard` 3.0 dropped its `check` skill, so the planner no longer
+dry-runs its calls, and `## Gated operations` keeps only the `Command` and
+`Reason` columns, the planner's own list of calls likely to ask. The
+`dryRunGate` key is gone from the template; since earlier versions wrote it
+into every local config file, an old file that still has it is accepted and
+the key ignored.
 
 ## Requirements
 
-`git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook (`python3`, or `GATE_INFRA_PYTHON` when `python3` is older; install with `brew install python@3.14`, `uv python install 3.14` or from python.org); optional `notify-send` (Linux) for notifications (silent without Python).
+`git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook (`scripts/run.sh` takes `GATE_INFRA_PYTHON`, else `python3.14`, else `python3`; simplest: `uv venv --python 3.14 ~/.venvs/gated-dev` and `export GATE_INFRA_PYTHON=~/.venvs/gated-dev/bin/python` in your shell profile; or `brew install python@3.14` or python.org); optional `notify-send` (Linux) for notifications (silent without Python).
 
 ## Install
 

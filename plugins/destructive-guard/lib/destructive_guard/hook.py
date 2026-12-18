@@ -33,10 +33,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any, BinaryIO
 
 from .down import Down
-from .errors import JevConfigError
 from .jev.client import JevClient
 from .jev.judge import JevJudge
 from .jev.request import JevRequest
+from .jev_config_error import JevConfigError
 from .log import GateLog
 from .outcome import Failure, HookOut
 
