@@ -62,6 +62,12 @@ jobs:
       - name: Check the Lean proofs (lake build --wfail)
         working-directory: plugins/destructive-guard/formal
         run: lake build --wfail
+      # The tests read oracle.json; it must be what the proved model says.
+      - name: Check oracle.json is current (lake exe oracle)
+        working-directory: plugins/destructive-guard/formal
+        run: |
+          lake exe oracle > oracle.json
+          git diff --exit-code oracle.json
 
   # Tests against the real Jev (marker live_jev). Never pull_request_target:
   # it would hand the secret to fork code. No artifacts: the repo is public.

@@ -6,105 +6,23 @@ holds nothing else but git.
 
 import json
 import re
-import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from gd_testkit.entrypoints import Entrypoints
-from gd_testkit.envs import IsolatedEnv
-from gd_testkit.fakebin import FakeBin
-from gd_testkit.gitrepo import GitRepo
+from gated_dev.launch.ticket_project import TicketProject
+from gd_testkit.git_repo import GitRepo
+from gd_testkit.launch_project import LaunchProject
 
 ORCA = {"TERM_PROGRAM": "Orca"}
 ITERM = {"TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w0t1p0:ABC-123"}
-HOST_VARS = ("TERM_PROGRAM", "ITERM_SESSION_ID")
-TERMINAL_OK = '{"result":{"handle":"h1"}}'
-
-
-@dataclass
-class Result:
-    status: int
-    stdout: str
-    stderr: str
-
-
-class Project:
-    """The JS fixtures `repo(...)` and `demo(...)`: a git checkout with config, tickets and fake bins."""
-
-    def __init__(self, tmp: Path, *, config=None, tickets=None, origin=True, branch="main"):
-        self.tmp = tmp
-        self.home = tmp / "home"
-        self.root = GitRepo.init_repo(tmp / "repo", origin=tmp / "origin.git" if origin else None, branch=branch)
-        if config is not None:
-            (self.root / ".claude").mkdir(exist_ok=True)
-            (self.root / ".claude" / "gated-dev.json").write_text(config if isinstance(config, str) else json.dumps(config))
-        for key, text in (tickets or {}).items():
-            (self.root / "docs" / "tickets" / key).mkdir(parents=True, exist_ok=True)
-            (self.root / "docs" / "tickets" / key / "ticket.md").write_text(text)
-        self.fb = FakeBin(tmp / "fake")
-        self.fb.link("git")
-        self.wt_path = tmp / "orca-wt"  # where the fake `orca worktree create` says the worktree is
-
-    # fakes -------------------------------------------------------------------
-
-    def orca(self, *, registered=True, create_out=None, terminal_out=TERMINAL_OK, routes=()):
-        create_out = create_out if create_out is not None else {"result": {"worktree": {"id": "w9", "path": str(self.wt_path)}}}
-        self.wt_path.mkdir(exist_ok=True)
-        defaults = [
-            {"match": ["repo", "show"], "stdout": "{}"} if registered else {"match": ["repo", "show"], "status": 1, "stderr": "unknown repo"},
-            {"match": ["worktree", "create"], "stdout": create_out if isinstance(create_out, str) else json.dumps(create_out)},
-            {"match": ["terminal", "create"], "stdout": terminal_out},
-            {"match": ["terminal", "rename"]},
-        ]
-        by_match = {tuple(r["match"]): r for r in defaults}
-        for r in routes:
-            by_match[tuple(r["match"])] = r
-        self.fb.add("orca", routes=list(by_match.values()))
-
-    def osascript(self):
-        self.fb.add("osascript")
-
-    # git ---------------------------------------------------------------------
-
-    def run_dir(self, name: str, branch: str, stage: str | None = None, ticket: str | None = None, key="K-1", mode: str | None = None) -> Path:
-        """A worktree of the repo on `branch` (a run), with its state.json stage and ticket.md."""
-        wt = GitRepo.add_worktree(self.root, self.tmp / "wts" / name, branch)
-        (wt / "docs" / "tickets" / key).mkdir(parents=True, exist_ok=True)
-        if stage:
-            state = {"stage": stage, **({"mode": mode} if mode else {})}
-            (wt / "docs" / "tickets" / key / "state.json").write_text(json.dumps(state))
-        if ticket is not None:
-            (wt / "docs" / "tickets" / key / "ticket.md").write_text(ticket)
-        return wt
-
-    def worktrees(self) -> int:
-        return GitRepo.git(self.root, "worktree", "list", "--porcelain").count("worktree ")
-
-    @property
-    def fetched(self) -> bool:
-        return (self.root / ".git" / "FETCH_HEAD").exists()
-
-    # runs --------------------------------------------------------------------
-
-    def launch(self, *args: str, host: dict | None = None, cwd=True) -> Result:
-        env = {k: v for k, v in IsolatedEnv.clean(Entrypoints.env()).items() if k not in HOST_VARS and not k.startswith("ORCA_")}
-        env.update(GitRepo.git_env(self.home))
-        env.update({"PATH": str(self.fb.path), **(host or {})})
-        cmd = [*FakeBin.absolute(Entrypoints.launch()), *(["--cwd", str(self.root)] if cwd else []), *args]
-        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=60, check=False)
-        return Result(proc.returncode, proc.stdout, proc.stderr)
-
-    def orca_calls(self) -> list[list[str]]:
-        return [c["argv"] for c in self.fb.calls("orca")]
 
 
 def arg_after(argv: list[str], flag: str) -> str:
     return argv[argv.index(flag) + 1]
 
 
-def create_call(project: Project) -> list[str]:
+def create_call(project: LaunchProject) -> list[str]:
     [argv] = [a for a in project.orca_calls() if a[:2] == ["terminal", "create"]]
     return argv
 
@@ -115,7 +33,7 @@ def demo(tmp_path):
 
     def make(**kw):
         kw.setdefault("tickets", {"K-1": "# Do it\n"})
-        p = Project(tmp_path, **kw)
+        p = LaunchProject(tmp_path, **kw)
         p.orca()
         p.osascript()
         return p
@@ -126,8 +44,89 @@ def demo(tmp_path):
 # --- findRun ------------------------------------------------------------------
 
 
+def test_launch_reads_the_main_checkout_config_from_a_worktree(tmp_path):
+    p = LaunchProject(tmp_path, config={"ticketsDir": "custom"})
+    wt = tmp_path / "wt"
+    GitRepo.add_worktree(p.root, wt, "side")
+    r = p.launch("--all", cwd=wt)
+    assert (r.status, r.stdout.strip()) == (0, "no ticket without a run in custom"), r.stderr
+    assert not (wt / ".claude").exists()
+
+
+def exclude_lines(root: Path) -> list[str]:
+    exclude = root / ".git" / "info" / "exclude"
+    return exclude.read_text().splitlines() if exclude.exists() else []
+
+
+def test_launch_moves_the_legacy_config_into_the_ignored_folder(tmp_path):
+    p = LaunchProject(tmp_path)
+    (p.root / ".claude").mkdir()
+    (p.root / ".claude" / "gated-dev.json").write_text('{"ticketsDir": "legacy"}')
+    r = p.launch("--all")
+    assert (r.status, r.stdout.strip()) == (0, "no ticket without a run in legacy"), r.stderr
+    assert re.search(r"moved .*gated-dev\.json to .*gated-dev-simple-workflow/config\.json", r.stderr)
+    assert not (p.root / ".claude" / "gated-dev.json").exists()
+    assert (p.root / ".claude" / "gated-dev-simple-workflow" / "config.json").read_text() == json.dumps({**json.loads(TicketProject.CONFIG_TEMPLATE.read_text()), "ticketsDir": "legacy"}, indent=2) + "\n"
+    assert "added missing keys" in r.stderr
+    assert exclude_lines(p.root).count("/.claude/gated-dev-simple-workflow/") == 1
+    assert "gated-dev-simple-workflow" not in GitRepo.git(p.root, "status", "--porcelain")
+
+    again = p.launch("--all")
+    assert (again.status, again.stderr) == (0, "")
+    assert exclude_lines(p.root).count("/.claude/gated-dev-simple-workflow/") == 1
+
+
+def test_launch_adds_missing_keys_to_an_existing_config_but_not_on_a_dry_run(tmp_path):
+    template = json.loads(TicketProject.CONFIG_TEMPLATE.read_text())
+    before = {k: v for k, v in template.items() if k != "autoResolveConflicts"} | {"autoMerge": True}
+    p = LaunchProject(tmp_path, config=before)
+    config = p.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    dry = p.launch("--all", "--dry-run")
+    assert (dry.status, dry.stderr) == (0, "")
+    assert json.loads(config.read_text()) == before
+    r = p.launch("--all")
+    assert r.status == 0, r.stderr
+    assert r.stderr.strip().endswith("config.json: autoResolveConflicts")
+    assert json.loads(config.read_text()) == {**before, "autoResolveConflicts": False}
+    assert [f.name for f in config.parent.iterdir()] == ["config.json"]
+    assert p.launch("--all").stderr == ""
+
+
+def test_ensure_config_opens_nothing_and_reports_an_invalid_config(demo):
+    p = demo(config={"mode": "light"})
+    r = p.launch("--ensure-config")
+    assert (r.status, r.stdout) == (0, ""), r.stderr
+    assert "added missing keys" in r.stderr
+    assert p.orca_calls() == []
+    config = p.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    config.write_text('{"nope": 1}')
+    bad = p.launch("--ensure-config")
+    assert bad.status == 1
+    assert 'unknown key "nope"' in bad.stderr
+    assert config.read_text() == '{"nope": 1}'
+    config.write_text("{}")
+    assert p.launch("--ensure-config", "--dry-run").status == 0
+    assert config.read_text() == "{}"
+    for extra in ("K-1", "--all"):
+        assert p.launch("--ensure-config", extra).status == 2
+
+
+def test_launch_creates_an_empty_ignored_config_but_not_on_a_dry_run(tmp_path):
+    p = LaunchProject(tmp_path)
+    config = p.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    dry = p.launch("--all", "--dry-run")
+    assert dry.status == 0, dry.stderr
+    assert not config.exists()
+    r = p.launch("--all")
+    assert r.status == 0, r.stderr
+    assert "created" in r.stderr
+    assert config.read_text() == TicketProject.CONFIG_TEMPLATE.read_text()
+    assert "/.claude/gated-dev-simple-workflow/" in exclude_lines(p.root)
+    assert "gated-dev-simple-workflow" not in GitRepo.git(p.root, "status", "--porcelain")
+
+
 def test_find_run_finds_the_key_worktree_ignores_aborted_runs_rejects_several(tmp_path):
-    p = Project(tmp_path, tickets={"K-1": "# Do it\n", "K-2": "# Other\n"})
+    p = LaunchProject(tmp_path, tickets={"K-1": "# Do it\n", "K-2": "# Other\n"})
     a = p.run_dir("k-1-a", "K-1/a", stage="dev", ticket="# Do it\n")
     p.run_dir("k-1-b", "K-1/b", stage="aborted")
     p.run_dir("k-10-x", "K-10/x", stage="dev", key="K-10")
@@ -145,10 +144,37 @@ def test_find_run_finds_the_key_worktree_ignores_aborted_runs_rejects_several(tm
     assert two.stdout == ""
 
 
+def test_find_run_takes_a_detached_worktree_whose_state_names_the_key_branch(tmp_path):
+    """An auto-merge builds its merge commit on a detached HEAD (ticket skill 9e): still the run."""
+    p = LaunchProject(tmp_path, tickets={"K-1": "# Do it\n", "K-2": "# Other\n"})
+    a = p.run_dir("k-1-a", "K-1/a", stage="complete", ticket="# Do it\n")
+    (a / "docs" / "tickets" / "K-1" / "state.json").write_text('{"stage": "complete", "branch": "K-1/a"}')
+    GitRepo.git(a, "switch", "-q", "--detach")
+    r = p.launch("--dry-run", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith("K-1: resume\n")
+    assert f"  cwd:     {a}\n" in r.stdout
+    other = p.launch("--dry-run", "K-2", host=ITERM)  # the detached run of K-1 is not K-2's
+    assert other.stdout.startswith("K-2: main-checkout\n"), other.stderr
+
+
+def test_resume_only_refuses_a_key_without_a_run(demo):
+    p = demo()
+    r = p.launch("--resume", "K-1", host=ORCA)
+    assert r.status == 1
+    assert "K-1: K-1 has no run to resume" in r.stderr
+    assert not [a for a in p.orca_calls() if a[:2] in (["worktree", "create"], ["terminal", "create"])]
+    wt = p.run_dir("k-1-a", "K-1/a", stage="done", ticket="# Do it\n")
+    again = p.launch("--resume", "--dry-run", "K-1", host=ITERM)
+    assert again.status == 0, again.stderr
+    assert again.stdout.startswith("K-1: resume\n")
+    assert f"  cwd:     {wt}\n" in again.stdout
+
+
 # --- resolveBase --------------------------------------------------------------
 
 
-def base_of(p: Project) -> tuple[str, str]:
+def base_of(p: LaunchProject) -> tuple[str, str]:
     r = p.launch("--dry-run", "K-1", host=ORCA)
     assert r.status == 0, r.stderr
     base = re.search(r"^  base:    (.+)$", r.stdout, re.MULTILINE).group(1)
@@ -157,21 +183,21 @@ def base_of(p: Project) -> tuple[str, str]:
 
 
 def test_resolve_base_front_matter_config_origin_head_main(tmp_path):
-    fm = Project(tmp_path / "a", config={"baseBranch": "dev"}, tickets={"K-1": "---\nbase: rel\n---\n# T\n"})
+    fm = LaunchProject(tmp_path / "a", config={"baseBranch": "dev"}, tickets={"K-1": "---\nbase: rel\n---\n# T\n"})
     fm.orca()
     base, command = base_of(fm)
     assert base == "rel"
     assert "--base-branch origin/rel" in command
 
-    cfg = Project(tmp_path / "b", config={"baseBranch": "dev"}, tickets={"K-1": "# T\n"})
+    cfg = LaunchProject(tmp_path / "b", config={"baseBranch": "dev"}, tickets={"K-1": "# T\n"})
     cfg.orca()
     assert base_of(cfg)[0] == "dev"
 
-    head = Project(tmp_path / "c", tickets={"K-1": "# T\n"}, branch="trunk")
+    head = LaunchProject(tmp_path / "c", tickets={"K-1": "# T\n"}, branch="trunk")
     head.orca()
     assert base_of(head)[0] == "trunk"
 
-    none = Project(tmp_path / "d", tickets={"K-1": "# T\n"}, origin=False)
+    none = LaunchProject(tmp_path / "d", tickets={"K-1": "# T\n"}, origin=False)
     none.orca()
     assert base_of(none)[0] == "main"
 
@@ -254,7 +280,7 @@ def test_launch_tab_in_orca_no_handle_means_no_rename_a_failed_rename_is_only_lo
     assert [c[:2] for c in quiet.orca_calls() if c[0] == "terminal"] == [["terminal", "create"]]
 
     sub = tmp_path / "failing"
-    failing = Project(sub, tickets={"K-1": "# Do it\n"})
+    failing = LaunchProject(sub, tickets={"K-1": "# Do it\n"})
     failing.orca(registered=False, terminal_out='{"handle":"h1"}', routes=[{"match": ["terminal", "rename"], "status": 1, "stderr": "nope"}])
     r = failing.launch("K-1", host=ORCA)
     assert r.status == 0
@@ -278,7 +304,7 @@ def test_launch_ticket_in_orca_fetch_orca_worktree_tab_in_that_worktree(demo):
     create = create_call(p)
     assert create[3] == "id:w9"
     assert re.fullmatch(
-        rf"""cd '{re.escape(str(p.wt_path))}' && TICKET_FLOW_KEY=K-1 claude --name "K-1 · Do it" "/ticket K-1\"""",
+        rf"""cd '{re.escape(str(p.wt_path))}' && TICKET_FLOW_KEY=K-1 claude --name "K-1 · Do it" --remote-control "K-1 · Do it" "/ticket K-1\"""",
         arg_after(create, "--command"),
     )
     assert (p.wt_path / "docs/tickets/K-1/ticket.md").exists()
@@ -305,6 +331,25 @@ def test_launch_ticket_in_orca_with_an_unregistered_repo_opens_in_the_main_check
     assert not [c for c in calls if c[0] == "worktree"]
     assert not p.fetched
     assert next(c for c in calls if c[0] == "terminal")[3] == "id:ws"
+
+
+def test_remote_control_is_on_by_default_and_no_remote_control_turns_it_off(demo):
+    on = demo()
+    r = on.launch("--dry-run", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert '--remote-control "K-1 · Do it"' in r.stdout
+    r = on.launch("--dry-run", "--no-remote-control", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert "--remote-control" not in r.stdout
+
+
+def test_remote_control_off_in_the_config_can_be_forced_on(demo):
+    off = demo(config={"remoteControl": False})
+    r = off.launch("--dry-run", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert "--remote-control" not in r.stdout
+    r = off.launch("--dry-run", "--remote-control", "K-1", host=ITERM)
+    assert '--remote-control "K-1 · Do it"' in r.stdout
 
 
 def test_launch_ticket_in_iterm_opens_the_main_checkout_and_runs_only_osascript(demo):
@@ -408,7 +453,7 @@ TRACKER_CONFIG = {"tracker": {"type": "jira"}}
 
 
 def test_dry_run_tracker_key_without_ticket_file(tmp_path):
-    p = Project(tmp_path, config=TRACKER_CONFIG)
+    p = LaunchProject(tmp_path, config=TRACKER_CONFIG)
     p.orca()
     p.osascript()
     r = p.launch("--dry-run", "PROJ-7", host=ORCA)
@@ -419,7 +464,7 @@ def test_dry_run_tracker_key_without_ticket_file(tmp_path):
 
 
 def test_dry_run_tracker_rejects_non_jira_key(tmp_path):
-    p = Project(tmp_path, config=TRACKER_CONFIG)
+    p = LaunchProject(tmp_path, config=TRACKER_CONFIG)
     p.orca()
     r = p.launch("--dry-run", "add-csv", host=ORCA)
     assert r.status == 1
@@ -429,22 +474,22 @@ def test_dry_run_tracker_rejects_non_jira_key(tmp_path):
 
 
 def test_invalid_tracker_config_exits_1(tmp_path):
-    p = Project(tmp_path, config={"tracker": {"type": "linear"}})
+    p = LaunchProject(tmp_path, config={"tracker": {"type": "linear"}})
     r = p.launch("--dry-run", "PROJ-7", host=ORCA)
     assert r.status == 1
     assert "tracker.type" in r.stderr
 
 
-def test_flow_without_tracker_exits_1(tmp_path):
-    p = Project(tmp_path, config={"flow": {"max": 2}})
+def test_flow_jql_without_tracker_exits_1(tmp_path):
+    p = LaunchProject(tmp_path, config={"flow": {"jql": "parent = {parent}"}})
     r = p.launch("--dry-run", "PROJ-7", host=ORCA)
     assert r.status == 1
-    assert "flow requires tracker" in r.stderr
+    assert "flow.jql needs tracker" in r.stderr
     assert r.stdout == ""
 
 
 def test_invalid_flow_config_exits_1(tmp_path):
-    p = Project(tmp_path, config={"tracker": {"type": "jira"}, "flow": {"pollSeconds": 5}})
+    p = LaunchProject(tmp_path, config={"tracker": {"type": "jira"}, "flow": {"pollSeconds": 5}})
     r = p.launch("--dry-run", "PROJ-7", host=ORCA)
     assert r.status == 1
     assert "flow.pollSeconds" in r.stderr
@@ -452,7 +497,7 @@ def test_invalid_flow_config_exits_1(tmp_path):
 
 def test_valid_flow_config_does_not_change_a_tracker_dry_run(tmp_path):
     flow = {"max": 2, "jql": "parent = {parent}", "pollSeconds": 30, "remoteControl": True}
-    p = Project(tmp_path, config={"tracker": {"type": "jira"}, "flow": flow})
+    p = LaunchProject(tmp_path, config={"tracker": {"type": "jira"}, "flow": flow})
     p.orca()
     r = p.launch("--dry-run", "PROJ-7", host=ORCA)
     assert r.status == 0, r.stderr
@@ -460,7 +505,7 @@ def test_valid_flow_config_does_not_change_a_tracker_dry_run(tmp_path):
 
 
 def test_all_with_tracker_lists_only_ticket_files(tmp_path):
-    p = Project(tmp_path, config=TRACKER_CONFIG, tickets={"PROJ-1": "# One\n"})
+    p = LaunchProject(tmp_path, config=TRACKER_CONFIG, tickets={"PROJ-1": "# One\n"})
     p.orca()
     r = p.launch("--all", "--dry-run", host=ITERM)
     assert r.status == 0, r.stderr
@@ -473,7 +518,7 @@ def test_all_with_tracker_lists_only_ticket_files(tmp_path):
 
 
 def test_main_all_dry_run_plans_every_ticket_without_a_run_and_reports_failures_per_key(tmp_path):
-    p = Project(tmp_path, tickets={"A-1": "# One\n", "B-2": "# Two\n", "C-3": "no title"})
+    p = LaunchProject(tmp_path, tickets={"A-1": "# One\n", "B-2": "# Two\n", "C-3": "no title"})
     p.run_dir("b-2-two", "B-2/two", stage="dev", key="B-2")
     r = p.launch("--all", "--dry-run", host=ITERM)
     assert r.status == 1
@@ -484,7 +529,7 @@ def test_main_all_dry_run_plans_every_ticket_without_a_run_and_reports_failures_
 
 
 def test_main_reports_a_config_error_and_a_usage_error(tmp_path):
-    p = Project(tmp_path, config={"bad": 1})
+    p = LaunchProject(tmp_path, config={"bad": 1})
     r = p.launch("K-1")
     assert r.status == 1
     assert re.search(r'unknown key "bad"', r.stderr)
@@ -496,13 +541,16 @@ def test_main_reports_a_config_error_and_a_usage_error(tmp_path):
 def test_documented_invocations_run(tmp_path):
     """Every `launch` command line in the skill and the README names the shipped script and runs as a dry run."""
     gd = Path(__file__).resolve().parents[1]
-    pattern = re.compile(r'^\s*python3 -I "?(?:\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>)/(scripts/launch\.py)"? ([^#\n]*?)\s*(?:#.*)?$', re.MULTILINE)
+    root = r'"?(?:\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>)/'
+    pattern = re.compile(
+        rf'^\s*bash {root}scripts/run\.sh"? {root}(scripts/launch\.py)"? ([^#\n]*?)\s*(?:#.*)?$', re.MULTILINE
+    )
     found = []
     for doc in (gd / "skills" / "launch" / "SKILL.md", gd / "README.md"):
         found += [(doc.name, m.group(1), m.group(2).split()) for m in pattern.finditer(doc.read_text())]
     assert len(found) >= 5, found
     keys = {a for _, _, args in found for a in args if not a.startswith("-")}
-    p = Project(tmp_path, tickets={k: f"# Ticket {k}\n" for k in keys})
+    p = LaunchProject(tmp_path, tickets={k: f"# Ticket {k}\n" for k in keys})
     p.orca()
     p.osascript()
     for name, script, args in found:
@@ -519,7 +567,7 @@ def test_mode_starts_the_session_on_the_modes_model_and_passes_mode_to_ticket(de
     r = p.launch("--mode", "heavy", "K-1", host=ITERM)
     assert r.status == 0, r.stderr
     assert "  mode:    heavy\n  model:   opus\n" in r.stdout
-    assert re.search(r'^  command: .* claude --model opus --name "K-1 · Do it" "/ticket K-1 --mode heavy"$', r.stdout, re.MULTILINE)
+    assert re.search(r'^  command: .* claude --model opus --name "K-1 · Do it" --remote-control "K-1 · Do it" "/ticket K-1 --mode heavy"$', r.stdout, re.MULTILINE)
     [call] = p.fb.calls("osascript")
     assert any("claude --model opus --name" in a for a in call["argv"])
 
@@ -528,7 +576,7 @@ def test_mode_in_orca_reaches_the_tab_command_in_the_new_worktree(demo):
     p = demo()
     r = p.launch("--mode", "medium", "K-1", host=ORCA)
     assert r.status == 0, r.stderr
-    assert re.search(r'claude --model sonnet --name "K-1 · Do it" "/ticket K-1 --mode medium"$', arg_after(create_call(p), "--command"))
+    assert re.search(r'claude --model sonnet --name "K-1 · Do it" --remote-control "K-1 · Do it" "/ticket K-1 --mode medium"$', arg_after(create_call(p), "--command"))
 
 
 def test_dry_run_shows_mode_and_model_per_key_without_mode_the_session_decides(demo):
@@ -561,13 +609,51 @@ def test_bad_mode_values_are_refused_before_anything_runs(demo, argv):
     assert p.fb.calls("osascript") == []
 
 
+def test_auto_approve_reaches_ticket_for_new_runs_and_resumes(demo):
+    p = demo(tickets={"K-1": "# Do it\n", "K-2": "# Other\n"})
+    r = p.launch("--dry-run", "--mode", "light", "--auto-approve", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert re.search(r'^  command: .*"/ticket K-1 --mode light --auto-approve"$', r.stdout, re.MULTILINE)
+    assert "  plan:    auto-approved (--auto-approve)\n" in r.stdout
+    plain = p.launch("--dry-run", "K-1", host=ITERM)
+    assert "--auto-approve" not in plain.stdout and "plan:" not in plain.stdout
+    orca = p.launch("--dry-run", "--auto-approve", "K-1", host=ORCA)
+    assert re.search(r"^  note:    then /ticket K-1 --auto-approve in the new worktree$", orca.stdout, re.MULTILINE)
+    live = p.launch("--auto-approve", "K-2", host=ORCA)
+    assert live.status == 0, live.stderr
+    assert re.search(r'"/ticket K-2 --auto-approve"$', arg_after(create_call(p), "--command"))
+    p.run_dir("k-1-do-it", "K-1/do-it", stage="awaiting_plan_approval", ticket="# Do it\n", mode="light")
+    resumed = p.launch("--dry-run", "--auto-approve", "K-1", host=ITERM)
+    assert resumed.status == 0, resumed.stderr
+    assert re.search(r'^  command: .*"/ticket K-1 --resume --auto-approve"$', resumed.stdout, re.MULTILINE)
+
+
+def test_auto_merge_reaches_ticket_for_new_runs_and_resumes(demo):
+    p = demo(tickets={"K-1": "# Do it\n", "K-2": "# Other\n"})
+    r = p.launch("--dry-run", "--auto-approve", "--auto-merge", "K-1", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert re.search(r'^  command: .*"/ticket K-1 --auto-approve --auto-merge"$', r.stdout, re.MULTILINE)
+    assert "  merge:   into the base branch after review, no PR (--auto-merge)\n" in r.stdout
+    plain = p.launch("--dry-run", "K-1", host=ITERM)
+    assert "--auto-merge" not in plain.stdout and "merge:" not in plain.stdout
+    orca = p.launch("--dry-run", "--auto-merge", "K-1", host=ORCA)
+    assert re.search(r"^  note:    then /ticket K-1 --auto-merge in the new worktree$", orca.stdout, re.MULTILINE)
+    live = p.launch("--auto-merge", "K-2", host=ORCA)
+    assert live.status == 0, live.stderr
+    assert re.search(r'"/ticket K-2 --auto-merge"$', arg_after(create_call(p), "--command"))
+    p.run_dir("k-1-do-it", "K-1/do-it", stage="dev", ticket="# Do it\n", mode="medium")
+    resumed = p.launch("--dry-run", "--auto-merge", "K-1", host=ITERM)
+    assert resumed.status == 0, resumed.stderr
+    assert re.search(r'^  command: .*"/ticket K-1 --resume --auto-merge"$', resumed.stdout, re.MULTILINE)
+
+
 def test_resume_starts_on_the_recorded_modes_model(demo):
     p = demo(tickets={}, config={"modes": {"medium": {"session": "sonnet"}}})
     p.run_dir("k-1-do-it", "K-1/do-it", stage="dev", ticket="# Do it\n", mode="medium")
     r = p.launch("K-1", host=ORCA)
     assert r.status == 0, r.stderr
     assert "  mode:    medium\n  model:   sonnet\n" in r.stdout
-    assert re.search(r'claude --model sonnet --name "K-1 resume · Do it" "/ticket K-1 --resume"$', arg_after(create_call(p), "--command"))
+    assert re.search(r'claude --model sonnet --name "K-1 resume · Do it" --remote-control "K-1 resume · Do it" "/ticket K-1 --resume"$', arg_after(create_call(p), "--command"))
 
 
 def test_resume_of_a_run_without_a_mode_starts_without_model(demo):

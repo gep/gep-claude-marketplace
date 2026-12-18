@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
-# SessionStart: runs the one-time configuration warning (lib/session_main.py). Prints a systemMessage
-# or nothing; it never decides anything. This is where a missing Python is reported once.
+# SessionStart: adds the default settings that are missing to the settings file the plugin is installed in
+# (lib/settings_main.py), so new variables of a plugin update show up there. Prints a systemMessage or
+# nothing and never decides anything. Runs whether or not a classifier is enabled. With the plugin off
+# (DESTRUCTIVE_GATE_ENABLED=0) or GATE_WRITE_DEFAULTS=0 it exits at once, without starting Python. Without a suitable Python it stays silent (the gate itself reports
+# that when a classifier is enabled).
 dir="$(dirname "$0")"
-case "$(printf '%s' "${GATE_ENABLED:-}" | tr '[:upper:]' '[:lower:]')" in
-  0|false|no|off) exit 0 ;;
-esac
-warn() {
-  printf '{"systemMessage":"destructive-guard: %s"}' "$1"
-  exit 0
-}
-no_python="no Python >= 3.14 found (set GATE_INFRA_PYTHON): every Bash and MCP call will ask this session; GATE_ENABLED=0 turns the gate off"
+for flag in "${DESTRUCTIVE_GATE_ENABLED:-}" "${GATE_WRITE_DEFAULTS:-}"; do
+  case "$(printf '%s' "$flag" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+    0|false|no|off) exit 0 ;;
+  esac
+done
 py="${GATE_INFRA_PYTHON:-}"
 [ -n "$py" ] || py="$(command -v python3.14 || command -v python3)"
-[ -n "$py" ] || warn "$no_python"
-out="$("$py" -I "$dir/../lib/session_main.py" 2>/dev/null)"
+[ -n "$py" ] || exit 0
+out="$("$py" -I "$dir/../lib/settings_main.py" 2>/dev/null)"
 rc=$?
-{ [ "$rc" -eq 127 ] || [ "$rc" -eq 126 ] || [ "$rc" -eq 3 ]; } && warn "$no_python"
 [ "$rc" -eq 0 ] && [ -n "$out" ] && printf '%s' "$out"
 exit 0

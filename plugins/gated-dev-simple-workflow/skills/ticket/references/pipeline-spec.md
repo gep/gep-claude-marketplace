@@ -6,13 +6,17 @@ A developer types `/ticket <KEY>` (or "start working on ticket <KEY>"). The
 ticket then runs through **kickoff → spec → plan → dev → review → complete**,
 each stage in its own subagent, in its own git worktree. After the PR is open
 the session watches it: new review feedback is addressed in a follow-up round
-(§5a), and a merge removes the worktree. The pipeline works on
+(§5a), and a merge removes the worktree. With auto-merge (`autoMerge` or
+`--auto-merge`, off by default) no PR is opened: after the review the ticket
+branch is merged into the base branch it was created from, the merge commit
+is pushed, and the run closes the same way (SKILL.md §9e). The pipeline works on
 its own and stops for the developer only at the points in §3.
 
 How many stages a ticket runs depends on its mode, decided once at kickoff
 ([modes.md](modes.md)): `heavy` runs spec → plan → dev → review, `medium`
 plan → dev → review, `light` plan → dev. Plan approval (H2) is a stop in
-every mode.
+every mode, unless plan auto-approval is turned on (`autoApprovePlan` or
+`--auto-approve`, off by default).
 
 ## 2. Principles
 
@@ -20,7 +24,7 @@ every mode.
 | --- | --- |
 | Files between stages | The ticket is `ticket.md`; context passes between stages only through files in the ticket directory and the recorded decisions. An issue tracker (Jira, `tracker` config) is read once at kickoff into `ticket.md` and updated by the orchestrator at fixed events; stage agents never use it. |
 | Project steps are additions | A project can add its own steps at fixed events (`orchestratorRules`). Tracker steps run before the project's rules at the same event. They run in the orchestrator, never in a stage agent, and cannot skip an interaction point or widen what the plan authorises. |
-| Plan approval always required | No product code is written and no gated action is attempted before the developer approves the plan (H2). |
+| Plan approval always required | No product code is written and no gated action is attempted before the plan is approved (H2): by the developer, or by auto-approval when the developer turned it on (`autoApprovePlan`, `--auto-approve`; off by default). Auto-approval falls back to asking when the plan lists gated operations, and is recorded in `decisions.md` and the PR. |
 | Important decisions always escalated | At any stage, including after the plan is approved (§4). |
 | Gates are separate | Approval gates are enforced by a `PreToolUse` hook (for example the `destructive-guard` plugin), not by prompt text. The pipeline treats a gate prompt or denial as a checkpoint and never works around it. It runs the same with or without a gate. |
 | One ticket per session | Parallel tickets run in separate sessions, each in its own worktree. |
@@ -33,7 +37,7 @@ from the orchestrator, recommended option first, except H4.
 | # | When | Shown | Options |
 | --- | --- | --- | --- |
 | H1 | Spec stage finds a blocking question (heavy only; in medium and light the planner's `NEEDS_DECISION` with `stage: plan`, asked as H3, takes this role) | Question, context, recommendation | An option or free text |
-| H2 | **Plan ready (mandatory, every mode)** | Plan summary, path to `plan.md`, the gated operations table, open decisions, the mode and its reason (and a raise the planner made) | Approve · Request changes (free text, then re-plan; the text may raise the mode, [modes.md §5](modes.md#5-raising-the-mode-d3)) · Abort |
+| H2 | **Plan ready (every mode; skipped only by auto-approval, see SKILL.md §6)** | Plan summary, path to `plan.md`, the gated operations table, open decisions, the mode and its reason (and a raise the planner made), the delivery (PR or auto-merge, and whether conflicts are resolved without asking) | Approve · Request changes (free text, then re-plan; the text may raise the mode, [modes.md §5](modes.md#5-raising-the-mode-d3)) · Abort |
 | H3 | Any stage raises `NEEDS_DECISION` (§4) | Question, options, trade-offs, recommendation | An option or free text |
 | H4 | A gated tool call | The permission prompt with the exact call and the gate's reason | Allow · Deny |
 | H5 | Review loop limit (no review stage in light mode unless raised) (2 fix rounds) with critical or important findings open | Remaining findings | Accept as is · One more round · Take over manually |
@@ -41,8 +45,14 @@ from the orchestrator, recommended option first, except H4.
 | H7 | Subagent failure (crash, empty result, missing file) after 1 automatic retry, or a scope-check failure | Error summary | Retry · Abort |
 
 Approving the plan also authorises the run's normal actions afterwards: local
-commits, pushing the ticket branch and opening the PR. Force pushes and pushes
-to other branches are never done. Rejecting the plan sends the feedback to the
+commits, pushing the ticket branch and opening the PR, or with auto-merge
+the one merge commit pushed to the base branch (and a fast-forward of the
+local base branch). Force pushes and other pushes to other branches are never
+done; a merge conflict, a failed verification of the merge or a rejected push
+asks Open a PR instead · Take over manually (or Retry) · Abort. With
+`autoResolveConflicts` (off by default) the orchestrator resolves a conflict
+itself and asks only when both intents cannot be kept or the resolution needs
+a decision of §4 (SKILL.md §9e). Rejecting the plan sends the feedback to the
 planner and H2 is asked again, without a round limit.
 
 With a `tracker`, `/ticket <KEY>` itself authorises reading the issue,
@@ -106,17 +116,18 @@ The mode can be raised during the run, never lowered
 | plan | planner (read-only) | `spec.md` (heavy) or `ticket.md` (medium, light), `decisions.md`, repo | `plan.md` (steps with files and checks, gated operations table, verification, risks, `## Mode`; in medium and light also `## Acceptance criteria`) | **H2 approval**; then `ticket.md`, `spec.md` (when it exists), `plan.md`, `decisions.md` are committed |
 | dev | `ticket-dev-godzilla` / `-workhorse` / `-pawn` (all tools), one agent per task of the plan's `## Tasks`, in order, tier per task (§5b) | `plan.md`, `spec.md` (when it exists), `decisions.md` | one commit per step (`Plan-Step: N`), `dev-report.md` (a `## Task T<n>` section per task) | steps done, verification passes (2 fix attempts, then promotion or H6) |
 | review (heavy, medium) | reviewer (read-only) | diff vs base, `spec.md` (when it exists), `plan.md`, `dev-report.md` | `review.md`: critical / important / minor findings, `VERDICT: PASS|CHANGES_REQUIRED` | PASS, or H5 after 2 fix rounds |
-| complete | orchestrator | `plan.md`, `review.md`, `state.json` | push, PR | PR open, stage `done` |
+| complete | orchestrator | `plan.md`, `review.md`, `state.json` | push, PR; with auto-merge a `--no-ff` merge commit (`Ticket-Merge: <KEY>`) pushed to the base branch, no PR (conflicts: asked, or resolved in that commit with `autoResolveConflicts`) | PR open, stage `done`; auto-merge: stage `merged` |
 | done | orchestrator + `watch_pr.py` (background) | the PR | `watch` heartbeat in `state.json` | feedback → `addressing_review`, merged → `merged`, closed → stop |
 | addressing_review | orchestrator, dev (`MODE=fix-pr`), reviewer (`REVIEW_SINCE`) | PR reviews and comments | `pr-feedback-<n>.md`, `PR-Fix: <id>` commits, push, replies | back to `done` |
-| merged | orchestrator | the PR | notification | worktree removed (branch kept) |
+| merged | orchestrator | the PR, or the merge commit (auto-merge) | notification | worktree removed (branch kept) |
 
 Read-only stages may change only the ticket directory; the orchestrator checks
 `git status --porcelain` after them (scope check → H7). Review fix rounds run
 the dev agent with `MODE=fix-review` (critical and important only, commits
 with `Review-Fix: <n>`; tier per §5b). Minor findings go into the PR. The reviewer runs on a
 stronger model when the diff touches `riskPaths`; in light mode that diff
-raises the run to medium, so the review runs. Acceptance criteria are read
+raises the run to medium, so the review runs; so does auto-merge (R5), so
+nothing reaches the base branch without a review. Acceptance criteria are read
 from `spec.md` when it exists, otherwise from `plan.md`.
 
 With a `tracker` (details in `jira.md`), the orchestrator runs these steps at
@@ -133,7 +144,7 @@ warning and never stops the run.
 | `review-done` | review exit (not in light unless raised) | yes | none |
 | `pr-opened` | PR opened or reused | yes, with the PR link | to In Review |
 | `pr-feedback-addressed` | end of a round (§5a) | yes | none |
-| `merged` | merge cleanup | yes, once | to Done |
+| `merged` | merge cleanup (PR merged, or auto-merge) | yes, once | to Done |
 | `aborted` | abort | yes | none |
 
 ### 5a. PR follow-up
@@ -204,7 +215,7 @@ with `stage: "dev-tier"`; the PR lists it nowhere under "Skipped checks".
 
 | Host | Detected by | Worktree created with | Removed with |
 | --- | --- | --- | --- |
-| Orca | `TERM_PROGRAM=Orca`, or `ORCA_TERMINAL_HANDLE` without `TERM_PROGRAM=iTerm.app`, and the repo is registered in Orca (`orca repo show --repo path:<root>`) | `orca worktree create --repo path:<root> ... --json` | `orca worktree rm` |
+| Orca | `TERM_PROGRAM=Orca`, or `ORCA_TERMINAL_HANDLE` without `TERM_PROGRAM=iTerm.app`, and the repo is registered in Orca (`orca repo show --repo path:<root>`) | `orca worktree create --repo path:<root> ... --json` | `orca worktree rm`, from a terminal in the main checkout's workspace when Orca refuses to stop the calling terminal (`caller_terminal_in_target_workspace`) |
 | iTerm2 | `TERM_PROGRAM=iTerm.app` or `ITERM_SESSION_ID` | `git worktree add --no-track -b` | `git worktree remove` |
 | other | anything else (including Orca with an unregistered repo) | `git worktree add --no-track -b` | `git worktree remove` |
 
@@ -231,7 +242,7 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "stage": "spec | plan | awaiting_plan_approval | dev | review | complete | done | addressing_review | merged | aborted",
   "mode": "heavy | medium | light",
   "modeReason": "light: one area (apps/web copy), clear result, one file",
-  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | developer | riskPaths", "stage": "awaiting_plan_approval", "reason": "...", "at": "ISO-8601" }],
+  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | developer | riskPaths | autoMerge", "stage": "awaiting_plan_approval", "reason": "...", "at": "ISO-8601" }],
   "abortedFrom": "dev",
   "reviewRound": 0,
   "devTier": "godzilla | workhorse | pawn",
@@ -240,6 +251,9 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "decisions": [{ "stage": "plan", "question": "...", "answer": "...", "at": "ISO-8601" }],
   "warnings": [{ "stage": "dev | dev-tier", "command": "...", "reason": "...", "at": "ISO-8601" }],
   "prUrl": null,
+  "autoMerge": false,
+  "autoMergeSource": "--auto-merge | config | null",
+  "merge": { "commit": "sha", "branchHead": "sha", "base": "main", "at": "ISO-8601", "conflictsResolved": ["docs/index.md"] },
   "lastAddressedCommentAt": "ISO-8601 (newest PR feedback handled)",
   "watch": { "pid": 123, "startedAt": "ISO-8601", "heartbeatAt": "ISO-8601" },
   "tracker": { "type": "jira", "site": "...", "url": "...", "status": "In Review", "statusAt": "ISO-8601", "pending": [] },
@@ -250,7 +264,8 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
 `tracker` exists only when a tracker is configured; every writer of
 `state.json` keeps it, as it keeps `watch`. `mode`, `modeReason` and
 `modeHistory` are described in [modes.md §9](modes.md#9-records); a state
-without `mode` counts as `heavy`.
+without `mode` counts as `heavy`. `merge.conflictsResolved` exists only when
+the auto-merge resolved conflicts.
 
 `--resume` re-enters the recorded stage from its start, with the recorded
 mode (a `--mode` that differs is refused). Stages are safe to run

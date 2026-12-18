@@ -2,8 +2,8 @@
 
 import os
 
-from destructive_guard.paths import ProjectDir
-from dg_testkit.projects import TempProject
+from destructive_guard.project_dir import ProjectDir
+from dg_testkit.temp_project import TempProject
 
 
 def make_project(tmp_path):

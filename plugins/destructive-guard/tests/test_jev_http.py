@@ -1,4 +1,5 @@
-"""Jev requests through hooks/gate.sh against the local Jev mock: request shape, retries, timeouts, the audit log (GATE_LOG)."""
+"""Backend requests through hooks/gate.sh against local mocks: request shape, auth header, retries, timeouts,
+the audit log (GATE_LOG). Jev alone (Clef off) unless a test says otherwise."""
 
 import json
 import time
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 import pytest
 
 from dg_testkit import DG, REPO
-from dg_testkit.hook import HookRunner
+from dg_testkit.hook_runner import HookRunner
 from dg_testkit.jev_mock import JevMock
 
 HERE = DG / "tests"
@@ -51,6 +52,7 @@ def run_jev(jev, tmp_path):
             "GATE_JEV_PROMPT": "cloud-change",
             "GATE_LOG": str(log_path),
             "GATE_JEV_TIMEOUT_MS": "5000",
+            "GATE_CLEF_ENABLED": "0",
         }
         before = jev.hits
         started = time.monotonic()
@@ -72,6 +74,14 @@ def run_jev(jev, tmp_path):
 
 def reason(stdout):
     return HookRunner.decision(stdout)["permissionDecisionReason"]
+
+
+def halt_reason(stdout):
+    """The reason of a halt (deny + continue: false)."""
+    out = json.loads(stdout)
+    assert out["continue"] is False
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    return out["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def test_request_shape(jev, run_jev):
@@ -169,29 +179,32 @@ def test_hang_times_out(jev, run_jev):
 
 def test_network_failure(run_jev):
     r = run_jev(bash("ls"), {"GATE_JEV_URL": DOWN})
-    assert reason(r.stdout) == "jev-unavailable: network error"
+    assert halt_reason(r.stdout) == "jev-unavailable: network error"
 
 
 def test_malformed_bodies(jev, run_jev):
     jev.answer(kind="malformed")
-    assert reason(run_jev(bash("ls")).stdout) == "jev-unavailable: malformed answer"
+    assert halt_reason(run_jev(bash("ls")).stdout) == "jev-unavailable: malformed answer"
     jev.answer(kind="raw", body={"answers": {}})
-    assert reason(run_jev(bash("ls")).stdout) == "jev-unavailable: malformed answer"
+    assert halt_reason(run_jev(bash("ls")).stdout) == "jev-unavailable: malformed answer"
 
 
-def test_failures_ask_for_bash_and_mcp(jev, run_jev):
+def test_failures_halt_for_bash_and_mcp(jev, run_jev):
     jev.answer(SAFE, status=500)
     for stdin in [bash("git status"), mcp(DBHOST_SQL, {"query": "SELECT 1"})]:
-        assert reason(run_jev(stdin).stdout) == "jev-unavailable: http 500", stdin
+        assert halt_reason(run_jev(stdin).stdout) == "jev-unavailable: http 500", stdin
 
 
-def test_env_reference_never_sent(jev, run_jev):
+def test_env_reference_is_sent_redacted(jev, run_jev):
     jev.answer(RISKY)
-    for stdin in [bash("cat .env"), mcp(DBHOST_SQL, {"query": "select 1", "file": "apps/web/.env.local"})]:
-        r = run_jev(stdin)
-        assert r.hits == 0, stdin
-        assert "permissionDecision" not in r.stdout
-        assert json.loads(r.stdout)["systemMessage"].startswith("destructive-guard: call mentions a .env file")
+    r = run_jev(bash("SECRET=hunter2 cat .env"))
+    assert r.hits == 1
+    assert reason(r.stdout) == "jev: destructive p=1.00 risk=1.00"
+    assert r.bodies[0]["state"]["command"] == "SECRET=[REDACTED] cat .env"
+    r = run_jev(mcp(DBHOST_SQL, {"query": "select 1", "file": "apps/web/.env.local"}))
+    assert r.hits == 1
+    assert r.bodies[0]["state"]["input"] == '{"query":"select 1","file":"apps/web/.env.local"}'
+    assert r.log[0]["input"] == r.bodies[0]["state"]["input"]
 
 
 def test_risk_above_threshold_asks_for_bash_and_mcp(jev, run_jev):
@@ -240,13 +253,14 @@ def test_secrets_are_redacted_before_sending(jev, run_jev):
 
 
 def test_audit_log_redacted_records(jev, tmp_path):
-    """A Bash none, a skipped .env call, an MCP none with a secret, and an unavailable Jev, in one log."""
+    """A Bash none, a .env call (sent redacted), an MCP none with a secret, and an unavailable Jev, in one log."""
     log = tmp_path / "audit.jsonl"
     env = {
         "TYPESAFE_API_KEY": "key-123",
         "GATE_JEV_URL": jev.url,
         "GATE_JEV_PROMPT": "cloud-change",
         "GATE_LOG": str(log),
+        "GATE_CLEF_ENABLED": "0",
     }
 
     def go(stdin):
@@ -254,7 +268,7 @@ def test_audit_log_redacted_records(jev, tmp_path):
 
     jev.answer(JevMock.probs(0.01, 0.98, 0.005, 0.005), usage={"input_tokens": 1000})
     go(bash("TOPSECRET_X=supersecret123 node a.mjs"))
-    go(bash("cat .env"))
+    go(bash("API_TOKEN=supersecret123 cat .env"))
     go(mcp(DBHOST_SQL, {"password": "supersecret123", "q": 1}))
     jev.answer(status=401)
     go(bash("terraform apply"))
@@ -271,23 +285,35 @@ def test_audit_log_redacted_records(jev, tmp_path):
     assert isinstance(lines[0]["latencyMs"], (int, float))
     assert lines[0]["probabilities"]["read_only"] == 0.98
     assert lines[0]["ts"]
-    assert lines[1]["command"] is None
-    assert lines[1]["warning"] == "envReference"
+    assert lines[1]["command"] == "API_TOKEN=[REDACTED] cat .env"
+    assert (lines[1]["decision"], lines[1]["warning"]) == ("none", None)
     assert lines[2]["tool"] == DBHOST_SQL
     assert lines[2]["input"] == '{"password":"[REDACTED]","q":1}'
     assert lines[2]["decision"] == "none"
-    assert lines[3]["decision"] == "ask"
+    assert lines[3]["decision"] == "deny"
     assert lines[3]["reason"] == "jev-unavailable: http 401"
     assert lines[3]["warning"] == "http"
 
 
-def test_misconfigured_calls_are_logged_as_such(tmp_path):
+def test_halted_calls_are_logged_as_such(tmp_path):
     log = tmp_path / "gate.log"
-    r = HookRunner.run(bash("ls"), {"GATE_LOG": str(log)})
-    assert r.stdout == ""
+    r = HookRunner.run(bash("ls"), {"GATE_LOG": str(log), "GATE_CLEF_ENABLED": "0"})
+    assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
     [line] = [json.loads(x) for x in log.read_text().splitlines()]
-    assert line["misconfigured"] == "noKey"
-    assert line["warning"] is None
+    assert line["tool"] == "Bash"
+    assert line["decision"] == "deny"
+    assert line["warning"] == "misconfigured"
+    assert line["reason"] == "jev-unavailable: TYPESAFE_API_KEY is not set"
+    assert line["backend"] is None
+    assert line["fallback"] == [{"backend": "jev", "error": "misconfigured: TYPESAFE_API_KEY is not set", "latencyMs": None}]
+    assert line["command"] == "ls"
+
+
+def test_calls_with_both_backends_off_are_not_logged(tmp_path):
+    log = tmp_path / "gate.log"
+    r = HookRunner.run(bash("ls"), {"GATE_LOG": str(log), "GATE_CLEF_ENABLED": "", "GATE_JEV_ENABLED": ""})
+    assert r.stdout == ""
+    assert not log.exists()
 
 
 def test_log_is_off_by_default_and_a_bad_path_does_not_fail_the_hook(jev, run_jev, tmp_path):
@@ -308,12 +334,125 @@ def test_log_creates_missing_directories(jev, run_jev, tmp_path):
     assert line["decision"] == "ask"
 
 
-@pytest.mark.parametrize("flag", ["GATE_ENV_GUARD", "GATE_ENABLED"])
-def test_bad_gate_flag_is_still_logged(tmp_path, flag):
+def test_unreadable_backend_flag_halts_and_is_logged(tmp_path):
     log = tmp_path / "gate.log"
-    r = HookRunner.run(bash("ls"), {"TYPESAFE_API_KEY": "k", "GATE_LOG": str(log), flag: "maybe"})
-    assert r.stdout == ""
+    env = {"TYPESAFE_API_KEY": "k", "GATE_LOG": str(log), "GATE_CLEF_ENABLED": "0", "GATE_JEV_ENABLED": "maybe"}
+    r = HookRunner.run(bash("ls"), env)
+    assert halt_reason(r.stdout) == 'jev-unavailable: GATE_JEV_ENABLED must be 0 or 1, got "maybe"'
     [line] = [json.loads(x) for x in log.read_text().splitlines()]
     assert line["tool"] == "Bash"
-    assert line["decision"] == "none"
-    assert line["misconfigured"] == "badValue"
+    assert line["decision"] == "deny"
+    assert line["warning"] == "misconfigured"
+
+
+@pytest.mark.parametrize("flag", ["GATE_ENV_GUARD", "GATE_ENABLED"])
+def test_other_flags_do_not_affect_the_gate(jev, run_jev, flag):
+    # GATE_ENV_GUARD only drives env-guard.sh; GATE_ENABLED was removed in 3.0.
+    jev.answer(RISKY)
+    r = run_jev(bash("ls"), {flag: "maybe"})
+    assert reason(r.stdout) == "jev: destructive p=1.00 risk=1.00"
+    assert r.hits == 1
+    r = run_jev(bash("ls"), {flag: "0"})
+    assert reason(r.stdout) == "jev: destructive p=1.00 risk=1.00"
+
+
+# ---------------------------------------------------------------------------
+# Clef and the chain
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def run_chain(jev, clef, tmp_path):
+    """Both backends at their mocks, with GATE_LOG; returns (stdout, log lines)."""
+    log_path = tmp_path / "chain.log"
+
+    def go(stdin, env=None):
+        log_path.unlink(missing_ok=True)
+        base = {
+            "GATE_CLEF_URL": clef.url,
+            "TYPESAFE_API_KEY": "key-123",
+            "GATE_JEV_URL": jev.url,
+            "GATE_JEV_PROMPT": "cloud-change",
+            "GATE_LOG": str(log_path),
+        }
+        r = HookRunner.run(stdin, base, env or {})
+        return r.stdout, [json.loads(x) for x in log_path.read_text().splitlines()]
+
+    return go
+
+
+def test_clef_without_key_sends_no_authorization_header(clef, run_chain):
+    clef.answer(READ_ONLY)
+    run_chain(bash("git status"))
+    assert clef.hits == 1
+    assert "authorization" not in clef.headers[0]
+
+
+def test_clef_key_is_sent_as_bearer(clef, run_chain):
+    clef.answer(READ_ONLY)
+    run_chain(bash("git status"), {"GATE_CLEF_API_KEY": "clef-key"})
+    assert clef.headers[0]["authorization"] == "Bearer clef-key"
+
+
+def test_clef_request_uses_clef_model_and_settings(clef, run_chain):
+    clef.answer(READ_ONLY)
+    run_chain(bash("git status"), {"GATE_CLEF_MODEL": "clef-small"})
+    assert clef.bodies[0]["model"] == "clef-small"
+    assert list(clef.bodies[0]["questions"]) == ["cloud_change"]  # the shared prompt
+
+
+def test_clef_has_its_own_timeout(clef, jev, run_chain):
+    clef.answer(kind="hang")
+    jev.answer(RISKY)
+    started = time.monotonic()
+    stdout, [line] = run_chain(bash("ls"), {"GATE_CLEF_TIMEOUT_MS": "100"})
+    assert time.monotonic() - started < 5
+    assert reason(stdout) == "jev: destructive p=1.00 risk=1.00"
+    assert line["fallback"][0]["backend"] == "clef"
+    assert line["fallback"][0]["error"] == "timeout"
+
+
+def test_log_names_who_answered(clef, jev, run_chain):
+    clef.answer(READ_ONLY, usage={"input_tokens": 7})
+    _, [line] = run_chain(bash("git status"))
+    assert line["backend"] == "clef"
+    assert line["fallback"] == []
+    assert line["probabilities"] == READ_ONLY
+    assert line["usage"] == {"input_tokens": 7}
+    assert jev.hits == 0
+
+
+def test_log_lists_the_fallback(clef, jev, run_chain):
+    clef.answer(status=503)
+    jev.answer(READ_ONLY)
+    _, [line] = run_chain(bash("git status"))
+    assert line["backend"] == "jev"
+    [fallback] = line["fallback"]
+    assert fallback["backend"] == "clef"
+    assert fallback["error"] == "http 503"
+    assert isinstance(fallback["latencyMs"], int)
+    assert line["probabilities"] == READ_ONLY
+    assert isinstance(line["latencyMs"], int)
+
+
+def test_log_when_every_backend_is_down(clef, jev, run_chain):
+    clef.answer(status=503)
+    jev.answer(kind="malformed")
+    stdout, [line] = run_chain(bash("git status"))
+    assert halt_reason(stdout) == "clef-unavailable: http 503; jev-unavailable: malformed answer"
+    assert line["decision"] == "deny"
+    assert line["backend"] is None
+    assert [(f["backend"], f["error"]) for f in line["fallback"]] == [("clef", "http 503"), ("jev", "malformed")]
+    assert line["warning"] == "malformed"
+    assert line["probabilities"] is None
+
+
+def test_log_of_a_misconfigured_clef_then_jev(clef, jev, run_chain):
+    jev.answer(READ_ONLY)
+    stdout, [line] = run_chain(bash("git status"), {"GATE_CLEF_URL": "http://remote.example.test/"})
+    assert stdout == ""
+    assert clef.hits == 0
+    assert line["backend"] == "jev"
+    assert line["fallback"] == [
+        {"backend": "clef", "error": "misconfigured: GATE_CLEF_URL must use https", "latencyMs": None}
+    ]

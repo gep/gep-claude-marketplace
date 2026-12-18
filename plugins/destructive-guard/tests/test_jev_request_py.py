@@ -1,6 +1,6 @@
 """Jev request and the hook's decision, in-process (Python twin of test_jev_http.py).
 
-Drives `JevClient.ask_jev` and `GateHook.decide` against the local JevMock server (real HTTP) or a fake
+Drives `JevClient.ask` and `GateHook.decide` against the local JevMock server (real HTTP) or a fake
 opener. The call is built by hand as the hook would build it.
 """
 
@@ -10,11 +10,11 @@ import urllib.error
 
 import pytest
 
-from destructive_guard.hook import GateHook
-from destructive_guard.jev.client import JevClient
-from destructive_guard.jev.config import JevConfig
-from destructive_guard.jev.prompt import JevPrompt
-from destructive_guard.jev.request import JevRequest
+from destructive_guard.classifier.client.classifier_prompt import ClassifierPrompt
+from destructive_guard.classifier.client.classifier_request import ClassifierRequest
+from destructive_guard.classifier.client.jev_client import JevClient
+from destructive_guard.classifier.settings.jev_config import JevConfig
+from destructive_guard.gate_hook import GateHook
 from dg_testkit.jev_mock import JevMock
 
 DOWN = "http://127.0.0.1:1/v1/systemone"
@@ -56,7 +56,7 @@ def go(jev, jev_env, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# ask_jev
+# JevClient.ask
 # ---------------------------------------------------------------------------
 
 
@@ -64,7 +64,7 @@ def test_request_shape(jev, jev_env, tmp_path):
     p = READ_ONLY
     jev.answer(p, usage={"input_tokens": 900, "output_tokens": 12})
     cfg = JevConfig.read(jev_env, cwd=tmp_path)
-    r = JevClient().ask_jev(JevRequest.build_state(bash("git status")), cfg)
+    r = JevClient().ask(ClassifierRequest.build_state(bash("git status")), cfg)
     assert r["probabilities"] == p
     assert r["usage"] == {"input_tokens": 900, "output_tokens": 12}
     assert isinstance(r["latencyMs"], int)
@@ -165,8 +165,8 @@ def test_retry_budget_covers_sleeps():
     def opener(req, timeout):
         raise urllib.error.HTTPError(req.full_url, 429, "busy", {"retry-after": "2"}, None)
 
-    cfg = {"apiKey": "k", "url": "https://x.test/", "model": "m", "timeoutMs": 5000, "prompt": JevPrompt.builtin_prompt("cloud-change")}
-    r = JevClient(sleep=sleep).ask_jev({"tool": "Bash", "command": "ls", "notes": []}, cfg, opener=opener, clock=clock)
+    cfg = {"apiKey": "k", "url": "https://x.test/", "model": "m", "timeoutMs": 5000, "prompt": ClassifierPrompt.builtin_prompt("cloud-change")}
+    r = JevClient(sleep=sleep).ask({"tool": "Bash", "command": "ls", "notes": []}, cfg, opener=opener, clock=clock)
     assert r["error"] == "http 429"
     assert slept == [2.0, 2.0]  # a third wait of 2 s would end past the 5 s budget
     assert r["latencyMs"] == 4000
@@ -186,12 +186,12 @@ def test_retry_budget_covers_sleeps():
     ],
     ids=lambda e: type(e).__name__,
 )
-def test_ask_jev_never_raises(error):
+def test_ask_never_raises(error):
     def opener(req, timeout):
         raise error
 
-    cfg = {"apiKey": "k", "url": "https://x.test/", "model": "m", "timeoutMs": 500, "prompt": JevPrompt.builtin_prompt("cloud-change")}
-    r = JevClient().ask_jev({"tool": "Bash", "command": "ls", "notes": []}, cfg, opener=opener)
+    cfg = {"apiKey": "k", "url": "https://x.test/", "model": "m", "timeoutMs": 500, "prompt": ClassifierPrompt.builtin_prompt("cloud-change")}
+    r = JevClient().ask({"tool": "Bash", "command": "ls", "notes": []}, cfg, opener=opener)
     assert set(r) == {"error", "latencyMs"}
     assert r["error"] in {"network", "timeout", "http 500"}
 
@@ -215,24 +215,26 @@ def test_retry_delay_forms():
     [({"status": 500}, {}), ({}, {"GATE_JEV_URL": DOWN})],
     ids=["http-500", "network"],
 )
-def test_failures_ask_for_bash_and_mcp(jev, go, answer, env):
+def test_failures_halt_for_bash_and_mcp(jev, go, answer, env):
     jev.answer(SAFE, **answer)
     for call in [bash("git status"), mcp(DBHOST_SQL, {"query": "SELECT 1"}), mcp(ISSUE_EDIT, {"issueIdOrKey": "PROJ-1"})]:
         out, _ = go(call, **env)
-        assert out.decision == "ask"
+        assert out.decision == "deny"
         assert out.reason.startswith("jev-unavailable: ")
-        assert out.warning.jev_unavailable
+        assert out.warning.backend
+        assert out.error is not None
 
 
-def test_env_reference_never_sent(jev, go):
+def test_env_reference_is_sent_redacted(jev, go):
     jev.answer(SAFE)
-    out, record = go(bash("cat .env"))
-    assert jev.hits == 0
-    assert out.decision == "none"
-    assert out.warning == "envReference"
-    assert record["command"] is None
-    out, _ = go(mcp(DBHOST_SQL, {"path": "apps/web/.env.local"}))
-    assert (out.decision, out.warning, jev.hits) == ("none", "envReference", 0)
+    out, record = go(bash("PASSWORD=hunter2 cat .env"))
+    assert jev.hits == 1
+    assert (out.decision, out.warning) == ("none", None)
+    assert record["command"] == "PASSWORD=[REDACTED] cat .env"
+    assert jev.bodies[0]["state"]["command"] == "PASSWORD=[REDACTED] cat .env"
+    out, record = go(mcp(DBHOST_SQL, {"path": "apps/web/.env.local"}))
+    assert (out.decision, jev.hits) == ("none", 2)
+    assert record["input"] == '{"path":"apps/web/.env.local"}'
 
 
 def test_risky_answer_asks_for_bash_and_mcp(jev, go):

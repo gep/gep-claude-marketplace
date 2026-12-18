@@ -12,8 +12,11 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["plugins"]
-addopts = ["--import-mode=importlib", "-m", "not live_jev"]
-markers = ["live_jev: calls the real Jev service (needs TYPESAFE_API_KEY); run with -m live_jev"]
+addopts = ["--import-mode=importlib", "-m", "not live_jev and not live_clef"]
+markers = [
+  "live_jev: calls the real Jev service (needs TYPESAFE_API_KEY); run with -m live_jev",
+  "live_clef: calls a local Clef (GATE_CLEF_URL, skipped when unreachable); run with -m live_clef",
+]
 pythonpath = [
   "plugins/destructive-guard/lib",
   "plugins/destructive-guard/tests",
@@ -32,5 +35,5 @@ src = [
 
 # Entry stubs must parse on Python 3.7 and still check the version themselves.
 [tool.ruff.lint.per-file-ignores]
-"plugins/destructive-guard/lib/{check,gate_main,session_main}.py" = ["UP031", "UP036"]
+"plugins/destructive-guard/lib/{gate_main,settings_main}.py" = ["UP031", "UP036"]
 "plugins/gated-dev-simple-workflow/{hooks/notify,scripts/launch,scripts/watch_pr,scripts/flow}.py" = ["UP031", "UP036"]

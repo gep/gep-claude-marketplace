@@ -1,5 +1,10 @@
 name = "simple-gate"
-defaultTargets = ["SimpleGate"]
+defaultTargets = ["SimpleGate", "oracle"]
 
 [[lean_lib]]
 name = "SimpleGate"
+
+# `lake exe oracle > oracle.json`: the model's answers for tests/test_lean_conformance.py.
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"

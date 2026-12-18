@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from gated_dev.flow.cli import FlowCli
+from gated_dev.flow.flow_cli import FlowCli
 
 PLUGIN = Path(__file__).resolve().parents[1]
 DOCS = [PLUGIN / "skills/ticket-flow/SKILL.md", PLUGIN / "skills/ticket/references/flow.md"]
 SPAN = re.compile(r"flow\.py\"?\s+(\w+)([^`]*)`")
 FLAG = re.compile(r"(?<![\w-])(--?[a-z][a-z-]*)")
-BOOLEAN = {"--dry-run", "-n", "--remote-control"}
+BOOLEAN = {"--dry-run", "-n", "--remote-control", "--no-remote-control"}
 
 
 def invocations() -> list[tuple[Path, str, list[str]]]:

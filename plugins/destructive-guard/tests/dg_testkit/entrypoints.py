@@ -23,16 +23,12 @@ class Entrypoints:
         return ["bash", str(DG / "hooks" / "gate.sh")]
 
     @staticmethod
-    def session_hook() -> list[str]:
+    def session_start() -> list[str]:
         return ["bash", str(DG / "hooks" / "session-start.sh")]
 
     @staticmethod
     def env_guard() -> list[str]:
         return ["bash", str(DG / "hooks" / "env-guard.sh")]
-
-    @classmethod
-    def check(cls) -> list[str]:
-        return cls._script(DG / "lib" / "check.py")
 
     @classmethod
     def env(cls) -> dict[str, str]:

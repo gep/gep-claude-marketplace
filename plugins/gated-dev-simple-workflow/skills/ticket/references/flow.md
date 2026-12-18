@@ -1,21 +1,48 @@
 # Flow: pick rules and state
 
-Used by `/ticket-flow` (`skills/ticket-flow/SKILL.md`), which requires a Jira `tracker`. Stage agents and `/ticket` never read this file. Settings: the `flow` key in [config.md](config.md).
+Used by `/ticket-flow` (`skills/ticket-flow/SKILL.md`). Without a `tracker` (the default) the flow takes the ticket files of `ticketsDir` ("Pick: files"); with a Jira `tracker` it takes the subtasks of a Jira parent ("Pick"). Everything after the pick (slots, state, wait) is the same for both. Stage agents and `/ticket` never read this file. Settings: the `flow` key in [config.md](config.md).
 
 ## Pick
 
-Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `scripts/flow.py`.
+Jira flow. Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `scripts/flow.py`.
 
 1. **Query.** Run `flow.jql` (default `parent = {parent} ORDER BY Rank ASC`) with `{parent}` replaced, all pages. The order is the base priority.
 2. **Hard filter.** Drop a ticket, and record the reason, when:
    - its status is not in `tracker.startFrom` (default: any status in Jira's To Do category);
    - it is in the flow state, with any status (`launched`, `merged`, `aborted`, `skipped`);
    - it already has a run that this flow did not launch (started by hand): `flow.py status --candidate KEY` lists it under `foreign`; it is shown, never picked;
-   - an `is blocked by` link points to an issue that is not Done. An issue whose PR this flow saw merged counts as Done even when Jira has not caught up (the `merged` status in the flow state).
+   - an `is blocked by` link points to an issue that is not Done. An issue whose PR (or auto-merge) this flow saw merged counts as Done even when Jira has not caught up (the `merged` status in the flow state).
 3. **Judgement**, on what is left, in query order. Drop a ticket whose description names an unfinished dependency, or that needs a person (a meeting, a purchase, a contract). Apply `flow.pickRules`. Take the first ticket left.
 4. **Nothing left.** Report the reason, the most useful blocker first (for example "PROJ-3 blocked by PROJ-1 (In Progress)"). The reason is shown to the developer; the flow state records the reason of a launch only.
 5. **Mode.** After the pick, decide the subtask's mode from the issue just read with [modes.md section 4](modes.md#4-decision-rules-d2) (config `mode` other than `auto` is used as is; `modeRules` apply). Take the heavier mode when unsure.
 6. **Launch.** `flow.py launch --parent PARENT KEY --summary "<summary>" --reason "<pick reason>; mode <mode>: <reason>" --mode <mode>`. The driver never launches without `--mode`. The pick reason is a short sentence ("first ready subtask by rank; no blockers").
+
+## Pick: files
+
+File flow (no `tracker`). The deterministic part is `flow.py candidates --parent PARENT` (reads only).
+
+1. **Tickets.** Every `<ticketsDir>/<KEY>/ticket.md` of the main checkout whose directory name matches `keyPattern`. The flow `all` takes all of them; a flow with any other name takes those whose front matter has `parent: <name>` (the ticket named like the flow, if any, is not a candidate). A ticket the flow should run must be in the main checkout (committed on the base branch, or untracked there).
+2. **Order.** Front matter `rank:` (a number; lowest first; tickets without one come after), then the key in natural order (`T-2` before `T-10`).
+3. **Hard filter.** A ticket is not ready, with the reason shown, when:
+   - it cannot be read or has no `# ` title;
+   - its front matter says `status: done` (or `closed`, `merged`; any case);
+   - it is in the flow state, with any status;
+   - it has a run this flow did not launch, or a `<KEY>/*` branch (local or `origin`) from an earlier run: mark it `status: done` or delete the branch to make it pickable;
+   - a key in `blockedBy:` (`[A, B]`, a `- A` list, or `A, B`) is not done. A blocker is done when the flow state has it as `merged`, its ticket file says `status: done`, or a commit with the trailer `Ticket-Merge: <KEY>` is on `origin`. A blocker without a ticket file is not done.
+4. **Judgement, nothing left, mode, launch:** as steps 3 to 6 of "Pick", reading `ticket.md` instead of the issue. The summary passed to `launch` is the title.
+
+Front matter of a flow ticket (all keys optional):
+
+```markdown
+---
+parent: export
+rank: 2
+blockedBy: [EXP-1]
+status: todo
+---
+
+# Export reports as CSV
+```
 
 ## Slots
 
@@ -53,7 +80,7 @@ A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `p
 ```
 
 - `status`: `launched`, `merged`, `aborted` or `skipped`. `stage`, `worktree` and `prUrl` are copied from the run on every observation (`flow.py status`, and every poll of `flow.py wait`).
-- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; a run in stage `aborted`, or gone after it had a worktree, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent PARENT KEY`).
+- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent PARENT KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD).
 - `picks` keeps the last 50 decisions.
 - Writes are atomic (temp file and rename) and hold a lock file (`<PARENT>.lock`, with the pid) for the write; a lock whose pid is gone is stale.
 
@@ -65,8 +92,8 @@ A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `p
 | --- | --- | --- |
 | `slot-free` | a slot-holding run reached `done`, `merged` or `aborted` | `key`, `status`, `stage`, `prUrl` |
 | `lost-watch` | a `done` run, PR open, watch heartbeat older than `flow.lostWatchMinutes` | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
-| `merged-orphan` | PR merged but the run is still `done` and its watch is gone | as `lost-watch` |
+| `merged-orphan` | PR merged, the run (its worktree) still exists in stage `done` or `addressing_review`, and its watch is gone; never a run that is gone or an auto-merge | as `lost-watch` |
 | `stale` | a slot-holding run unchanged for `flow.staleHours` (once per run) | `key`, `stage`, `idleHours` |
 | `error` | `gh` or git failed 5 polls in a row, or the state is unreadable (exit 1) | none; the line has `message` |
 
-At most 3 relaunches per ticket; the next one comes back once with `capped: true` and is then left alone.
+The driver relaunches with `launch.py --resume KEY`, which refuses a key without a run instead of starting it again. At most 3 relaunches per ticket; the next one comes back once with `capped: true` and is then left alone.

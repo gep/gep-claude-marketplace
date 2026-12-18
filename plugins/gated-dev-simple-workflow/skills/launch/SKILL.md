@@ -5,28 +5,28 @@ description: Open one new Claude Code session per ticket, each running /ticket <
 
 # Launch ticket sessions
 
-Script: `${CLAUDE_PLUGIN_ROOT}/scripts/launch.py` (needs Python >= 3.14; opens tabs in
-Orca with the `orca` CLI or in iTerm2 with `osascript`). When `python3` is older
-than 3.14, run the script with the interpreter in `$GATE_INFRA_PYTHON` instead
-(`"$GATE_INFRA_PYTHON" -I "..."`); the script says so when it is too old.
+Script: `${CLAUDE_PLUGIN_ROOT}/scripts/launch.py` (Python 3.14+; opens tabs in
+Orca with the `orca` CLI or in iTerm2 with `osascript`). If a script prints `Requires Python 3.14+`, show that line and stop.
 
 1. Run a dry run first and show the user what would open:
 
    ```bash
-   python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --dry-run KEY-1 KEY-2
-   python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --dry-run --all
-   python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --dry-run --mode light KEY-3
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --dry-run KEY-1 KEY-2
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --dry-run --all
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --dry-run --mode light KEY-3
    ```
 
 2. Ask the user to confirm (each tab starts a new Claude session), then run the
-   same command without `--dry-run`. Add `--remote-control` only when the user
-   asks for it.
+   same command without `--dry-run`. Sessions start with Remote Control by
+   default (config `remoteControl`, `true`); add `--no-remote-control` only
+   when the user asks for sessions without it (or `--remote-control` to force
+   it on when the config turned it off).
 3. Report per key what opened (`mode`, `title`) and any error line verbatim.
 
 Ticket mode (`--mode heavy|medium|light`, applies to every key of the call):
 pass it only when the user names a mode. The session then starts as
 `claude --model <modes.<mode>.session>` (defaults: heavy `opus`, medium and
-light `sonnet`; override in `.claude/gated-dev.json`) with
+light `sonnet`; override in `.claude/gated-dev-simple-workflow/config.json`) with
 `/ticket <KEY> --mode <mode>`. Without `--mode` there is no `--model`: the
 session starts on the default model and decides the mode itself. A ticket
 with a run is resumed on the session model of the mode recorded in its

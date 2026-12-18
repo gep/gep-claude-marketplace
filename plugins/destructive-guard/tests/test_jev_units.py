@@ -8,11 +8,13 @@ import json
 
 import pytest
 
-from destructive_guard.errors import JevConfigError
-from destructive_guard.jev.config import JevConfig
-from destructive_guard.jev.prompt import JevPrompt
-from destructive_guard.jev.redactor import Redactor
-from destructive_guard.jev.request import JevRequest
+from destructive_guard.classifier.client.classifier_prompt import ClassifierPrompt
+from destructive_guard.classifier.client.classifier_request import ClassifierRequest
+from destructive_guard.classifier.client.redactor import Redactor
+from destructive_guard.classifier.settings.backend_config_error import (
+    BackendConfigError,
+)
+from destructive_guard.classifier.settings.jev_config import JevConfig
 from dg_testkit.jev_mock import JevMock
 
 BASE_ENV = {"TYPESAFE_API_KEY": "key-123"}
@@ -24,12 +26,12 @@ CFG = {
     "model": "jev-latest",
     "timeoutMs": 500,
     "escalateThreshold": 0.5,
-    "prompt": JevPrompt.builtin_prompt("cloud-change"),
+    "prompt": ClassifierPrompt.builtin_prompt("cloud-change"),
 }
 
 
 def jev_many(fn, *arg_lists):
-    owner = JevConfig if fn in ("read",) else Redactor if fn.startswith("redact") else JevRequest if fn in ("parse_answer", "build_state") else None
+    owner = JevConfig if fn in ("read",) else Redactor if fn.startswith("redact") else ClassifierRequest if fn in ("parse_answer", "build_state") else None
     return [getattr(owner, fn)(*args) for args in arg_lists]
 
 
@@ -42,7 +44,7 @@ def bash_call(command):
 
 
 def jev_config_error(env):
-    with pytest.raises(JevConfigError):
+    with pytest.raises(BackendConfigError):
         JevConfig.read(env)
 
 
@@ -55,8 +57,13 @@ def redact_many(*commands):
     return jev_many("redact", *([c] for c in commands))
 
 
-def test_redact_returns_null_for_env_file_references():
-    assert redact_many("cat .env", "cat apps/x/.env.local", "source .envrc") == [None, None, None]
+def test_redact_keeps_env_file_references():
+    assert redact_many("cat .env", "cat apps/x/.env.local", "source .envrc") == [
+        "cat .env",
+        "cat apps/x/.env.local",
+        "source .envrc",
+    ]
+    assert redact_many("API_KEY=abc123 cat .env") == ["API_KEY=[REDACTED] cat .env"]
 
 
 def test_redact_strips_url_credentials():
@@ -116,15 +123,15 @@ def read_jev_configs(*envs):
 
 
 def test_read_jev_config_has_no_off_state():
-    with pytest.raises(JevConfigError) as e:
+    with pytest.raises(BackendConfigError) as e:
         JevConfig.read({})
     assert e.value.kind == "noKey"
-    with pytest.raises(JevConfigError):
+    with pytest.raises(BackendConfigError):
         JevConfig.read({"TYPESAFE_API_KEY": "  "})
 
 
 def test_read_jev_config_defaults():
-    config, prompt = JevConfig.read(BASE_ENV), JevPrompt.builtin_prompt("destructive")
+    config, prompt = JevConfig.read(BASE_ENV), ClassifierPrompt.builtin_prompt("destructive")
     assert config == {
         "apiKey": "key-123",
         "url": JEV_URL,
@@ -170,7 +177,7 @@ def test_read_jev_config_overrides():
     ids=lambda v: json.dumps(v) if isinstance(v, dict) else v,
 )
 def test_read_jev_config_rejects_invalid_input(env, kind):
-    with pytest.raises(JevConfigError) as e:
+    with pytest.raises(BackendConfigError) as e:
         JevConfig.read(env)
     assert e.value.kind == kind
 
@@ -233,8 +240,11 @@ def test_build_state_bash_payload_is_the_redacted_command_only():
     }
 
 
-def test_build_state_skips_env_references():
-    assert build_states(bash_call("cat .env"), {"tool": "mcp__x__y", "input": {"p": "a/.env.local"}}) == [None, None]
+def test_build_state_sends_env_references():
+    assert build_states(bash_call("cat .env"), {"tool": "mcp__x__y", "input": {"p": "a/.env.local"}}) == [
+        {"tool": "Bash", "command": "cat .env", "notes": []},
+        {"tool": "mcp__x__y", "input": '{"p":"a/.env.local"}', "notes": []},
+    ]
 
 
 def test_build_state_caps_command_and_notes_cut():
@@ -274,7 +284,7 @@ def test_redact_mcp_input_replaces_dollar_quoted_bodies():
     )
 
 
-def test_redact_mcp_input_redacts_nested_secrets_bearer_and_env_mentions():
+def test_redact_mcp_input_redacts_nested_secrets_and_bearer_keeps_env_mentions():
     [raw] = jev_many(
         "redact_mcp_input",
         [
@@ -293,7 +303,7 @@ def test_redact_mcp_input_redacts_nested_secrets_bearer_and_env_mentions():
     assert out["access_token"] == "[REDACTED]"
     assert out["nested"]["api_key"] == "[REDACTED]"
     assert out["nested"]["headers"] == ["Authorization: [REDACTED] [REDACTED]", "X-Other: fine"]
-    assert out["nested"]["note"] == "line one\n[line removed: .env reference]\nline three"
+    assert out["nested"]["note"] == "line one\nsee .env.local for it\nline three"
     assert out["count"] == 3
     for secret in ["tok-123", "abc.def", "value"]:
         assert secret not in raw, secret
