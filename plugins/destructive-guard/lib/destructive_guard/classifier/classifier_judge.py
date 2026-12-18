@@ -4,11 +4,11 @@ Lean model (formal/SimpleGate.lean) -> code:
 
 | Lean                                   | Here                                                         |
 | -------------------------------------- | ------------------------------------------------------------ |
-| `judge c`                              | `JevJudge.judge`                                             |
+| `judge c`                              | `ClassifierJudge.judge`                                             |
 | `JevResult.answer risk`                | a result with `probabilities`; `risk` is the sum of `ask`    |
 | `c.escalate < risk` -> `ask`           | `risk > cfg["escalateThreshold"]` -> `HookOut("ask", ...)`   |
 | otherwise -> no decision               | `HookOut("none")`                                            |
-| `JevResult.down why`                   | no `probabilities`; `JevJudge.failure` picks `Down`          |
+| `JevResult.down why`                   | no `probabilities`; `ClassifierJudge.failure` picks `Down`          |
 | `Down.timeout/http/network/malformed`  | `Down.TIMEOUT/HTTP/NETWORK/MALFORMED` -> the halt            |
 
 The reason names the backend that answered (`cfg["backend"]`, `jev` when unset): `clef: <choice> p=… risk=…`
@@ -22,10 +22,10 @@ from typing import Any
 from ..down import Down
 from ..failure import Failure
 from ..hook_out import HookOut
-from .jev_request import JevRequest
+from .client.classifier_request import ClassifierRequest
 
 
-class JevJudge:
+class ClassifierJudge:
     """Risky answer -> ask; safe or uncertain answer -> no decision; backend down -> the halt."""
 
     @staticmethod
@@ -76,7 +76,7 @@ class JevJudge:
         probs = result.get("probabilities")
         if not probs:
             return HookOut.unavailable(cls.failure(str(result.get("error") or "network"), cfg))
-        prompt = JevRequest._prompt_of(cfg)
+        prompt = ClassifierRequest._prompt_of(cfg)
         risk = cls.risk(probs, prompt)
         if risk > cfg["escalateThreshold"]:
             top = cls.top(probs, prompt)

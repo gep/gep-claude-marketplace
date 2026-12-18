@@ -4,14 +4,14 @@ import os
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
-from destructive_guard.jev.jev_client import JevClient
-from destructive_guard.jev.jev_config import JevConfig
-from destructive_guard.jev.jev_judge import JevJudge
-from destructive_guard.jev.jev_request import JevRequest
+from destructive_guard.classifier.classifier_judge import ClassifierJudge
+from destructive_guard.classifier.client.classifier_client import ClassifierClient
+from destructive_guard.classifier.client.classifier_request import ClassifierRequest
+from destructive_guard.classifier.settings.jev_config import JevConfig
 
 
 class LiveJev:
-    """The only place that knows how a decision is made (L1: build_state + ask_jev + JevJudge.judge)."""
+    """The only place that knows how a decision is made (L1: build_state + ask_jev + ClassifierJudge.judge)."""
 
     DEFAULT_MAX_REQUESTS = 80
     requests = 0
@@ -39,9 +39,9 @@ class LiveJev:
     def raw(cls, call: Mapping[str, Any], env: Mapping[str, str]) -> tuple[dict, dict, dict]:
         """(cfg, state, result): the client's {probabilities, usage, latencyMs} or {error, latencyMs}."""
         cfg = cls.config(env)
-        state = JevRequest.build_state(call)
+        state = ClassifierRequest.build_state(call)
         cls.count_request()
-        return cfg, state, JevClient().ask_jev(state, cfg)
+        return cfg, state, ClassifierClient().ask_jev(state, cfg)
 
     @classmethod
     def decide(cls, call: Mapping[str, Any], env: Mapping[str, str]) -> dict:
@@ -57,11 +57,11 @@ class LiveJev:
                 "latencyMs": result["latencyMs"],
                 "error": result.get("error"),
             }
-        prompt = JevRequest._prompt_of(cfg)
-        out = JevJudge.judge(result, cfg)
+        prompt = ClassifierRequest._prompt_of(cfg)
+        out = ClassifierJudge.judge(result, cfg)
         return {
             "decision": out.decision,
-            "risk": JevJudge.risk(probabilities, prompt),
+            "risk": ClassifierJudge.risk(probabilities, prompt),
             "top": max(probabilities, key=lambda c: probabilities[c]),
             "probabilities": probabilities,
             "latencyMs": result["latencyMs"],

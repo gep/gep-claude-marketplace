@@ -2,9 +2,11 @@
 
 import pytest
 
-from destructive_guard.jev.backends import Backends
-from destructive_guard.jev.jev_client import JevClient
-from destructive_guard.jev_config_error import JevConfigError
+from destructive_guard.classifier.client.classifier_client import ClassifierClient
+from destructive_guard.classifier.settings.backend_config_error import (
+    BackendConfigError,
+)
+from destructive_guard.classifier.settings.backends import Backends
 
 KEY = {"TYPESAFE_API_KEY": "k-fictional"}
 ON = {"GATE_CLEF_ENABLED": "1", "GATE_JEV_ENABLED": "1"}
@@ -183,7 +185,7 @@ def test_state_mirrors_lean_bstate():
     assert (
         b.jev.kind == "bad"
         and b.jev.config is None
-        and isinstance(b.jev.error, JevConfigError)
+        and isinstance(b.jev.error, BackendConfigError)
     )
     assert read(KEY).jev.kind == "ok"
 
@@ -203,7 +205,7 @@ def test_jev_client_builds_a_request_from_a_clef_config():
         seen.append((request.full_url, request.data, timeout))
         return Res()
 
-    out = JevClient().ask_jev({"command": "ls"}, cfg, opener=opener)
+    out = ClassifierClient().ask_jev({"command": "ls"}, cfg, opener=opener)
     assert out["error"] == "http 500"
     url, body, timeout = seen[0]
     assert url == "http://localhost:11434/v1/systemone"

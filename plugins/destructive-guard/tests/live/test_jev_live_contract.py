@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from destructive_guard.jev.jev_prompt import JevPrompt
+from destructive_guard.classifier.client.classifier_prompt import ClassifierPrompt
 from dg_testkit.live_jev import LiveJev
 
 pytestmark = pytest.mark.live_jev
@@ -19,7 +19,7 @@ def test_builtin_prompt_is_accepted(live_env, name):
     cfg, _state, result = LiveJev.raw(BASH, env)
     assert "error" not in result, result
     probs = result["probabilities"]
-    assert set(probs) == set(JevPrompt.builtin_prompt(name)["criteria"])
+    assert set(probs) == set(ClassifierPrompt.builtin_prompt(name)["criteria"])
     assert math.isclose(sum(probs.values()), 1, abs_tol=0.05)
     assert cfg["prompt"]["question"]
 

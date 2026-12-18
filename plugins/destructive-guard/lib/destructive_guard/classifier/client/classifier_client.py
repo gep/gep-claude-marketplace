@@ -12,10 +12,10 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 
-from .jev_request import JevRequest
+from .classifier_request import ClassifierRequest
 
 
-class JevClient:
+class ClassifierClient:
     """Calls one backend (Clef or Jev); `now` and `sleep` are injectable for tests."""
 
     def __init__(
@@ -70,8 +70,8 @@ class JevClient:
             return {"error": error, "latencyMs": elapsed()}
 
         try:
-            prompt = JevRequest._prompt_of(cfg)
-            body = JevRequest._dumps(JevRequest.request_body(state, cfg["model"], prompt)).encode("utf-8", "replace")
+            prompt = ClassifierRequest._prompt_of(cfg)
+            body = ClassifierRequest._dumps(ClassifierRequest.request_body(state, cfg["model"], prompt)).encode("utf-8", "replace")
             headers_out = {"content-type": "application/json"}
             if cfg.get("apiKey"):
                 headers_out["authorization"] = f"Bearer {cfg['apiKey']}"
@@ -117,12 +117,12 @@ class JevClient:
                     parsed = json.loads(raw)
                 except ValueError:
                     return fail("timeout" if clock() >= deadline else "malformed")
-                probabilities = JevRequest.parse_answer(parsed, prompt)
+                probabilities = ClassifierRequest.parse_answer(parsed, prompt)
                 if not probabilities:
                     return fail("malformed")
                 return {
                     "probabilities": probabilities,
-                    "usage": JevRequest._get(parsed, "usage"),
+                    "usage": ClassifierRequest._get(parsed, "usage"),
                     "latencyMs": elapsed(),
                 }
         except Exception:  # noqa: BLE001

@@ -1,14 +1,14 @@
-"""The Jev request: state sent to Jev, the request body and the parsed answer."""
+"""The classifier request (Clef and Jev share it): state sent to the backend, the request body and the parsed answer."""
 
 import json
 from collections.abc import Mapping
 from typing import Any
 
-from .jev_prompt import JevPrompt
+from .classifier_prompt import ClassifierPrompt
 from .redactor import Redactor
 
 
-class JevRequest:
+class ClassifierRequest:
     """Builds the request state and body and parses Jev's answer."""
 
     MAX_COMMAND_CHARS = 8000
@@ -25,7 +25,7 @@ class JevRequest:
         if cfg.get("prompt"):
             return cfg["prompt"]
         if cls._default_prompt is None:
-            cls._default_prompt = JevPrompt.builtin_prompt(JevPrompt.DEFAULT_PROMPT)
+            cls._default_prompt = ClassifierPrompt.builtin_prompt(ClassifierPrompt.DEFAULT_PROMPT)
         return cls._default_prompt
 
     @staticmethod

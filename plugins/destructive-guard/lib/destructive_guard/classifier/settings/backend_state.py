@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from ..jev_config_error import JevConfigError
+from .backend_config_error import BackendConfigError
 
 
 @dataclass(frozen=True)
@@ -12,4 +12,4 @@ class BackendState:
 
     kind: str
     config: dict[str, Any] | None = None
-    error: JevConfigError | None = None
+    error: BackendConfigError | None = None

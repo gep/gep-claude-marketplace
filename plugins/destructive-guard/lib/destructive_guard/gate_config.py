@@ -1,7 +1,7 @@
 """The gate's own settings from environment variables: the backend switches GATE_CLEF_ENABLED /
 GATE_JEV_ENABLED (both off by default), GATE_ENV_GUARD (off by default) and GATE_LOG.
 
-The per-backend variables are read by jev/backends.py. `flag` raises ConfigError for a value it does
+The per-backend variables are read by classifier/settings/backends.py. `flag` raises ConfigError for a value it does
 not understand.
 """
 

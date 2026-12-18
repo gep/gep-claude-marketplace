@@ -26,7 +26,7 @@ def test_readme_documents_every_env_variable():
     assert missing == []
 
 
-@pytest.mark.parametrize("path", sorted((DG / "jev").glob("*.json")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted((DG / "prompts").glob("*.json")), ids=lambda p: p.name)
 def test_readme_lists_every_jev_prompt(path):
     assert f"`{path.stem}`" in README
 

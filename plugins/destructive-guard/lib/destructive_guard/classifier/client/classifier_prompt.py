@@ -1,4 +1,4 @@
-"""The question Jev answers: built-in and custom prompt files."""
+"""The question the classifier (Clef or Jev) answers: built-in and custom prompt files."""
 
 import json
 import os
@@ -7,25 +7,25 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ..jev_config_error import JevConfigError
-from ..project_dir import ProjectDir
-from .jev_config import JevConfig
+from ...project_dir import ProjectDir
+from ..settings.backend_config_error import BackendConfigError
+from ..settings.jev_config import JevConfig
 
 
-class JevPrompt:
-    """Loads and validates Jev prompts (jev/*.json or GATE_JEV_PROMPT)."""
+class ClassifierPrompt:
+    """Loads and validates the classifier prompts (prompts/*.json or GATE_JEV_PROMPT)."""
 
-    PROMPTS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "jev"
+    PROMPTS_DIR = Path(__file__).resolve().parents[4] / "prompts"
     DEFAULT_PROMPT = "destructive"
 
     @staticmethod
     def validate_prompt(p: Any, where: str = "prompt") -> dict:
         """A prompt is {question, instructions, context, criteria, ask, safe}: `criteria` maps each choice
         to {description, examples}, `ask` lists the choices whose probabilities add up to the risk. `safe` is
-        optional (the choices that are harmless; for the log only, the decision never reads it). Raises JevConfigError when the shape is wrong."""
+        optional (the choices that are harmless; for the log only, the decision never reads it). Raises BackendConfigError when the shape is wrong."""
 
         def bad(msg: str) -> None:
-            raise JevConfigError(f"{where}: {msg}")
+            raise BackendConfigError(f"{where}: {msg}")
 
         if not isinstance(p, dict):
             bad("must be a JSON object")
@@ -67,14 +67,14 @@ class JevPrompt:
         try:
             parsed = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            raise JevConfigError(f"{where}: cannot read {path}: {e}") from None
+            raise BackendConfigError(f"{where}: cannot read {path}: {e}") from None
         return cls.validate_prompt(parsed, where)
 
     @classmethod
     def builtin_prompt(cls, name: str) -> dict:
-        """A built-in prompt by name (jev/<name>.json)."""
+        """A built-in prompt by name (prompts/<name>.json)."""
         if not re.fullmatch(r"[a-z0-9-]+", name):
-            raise JevConfigError(f'unknown built-in Jev prompt "{name}"')
+            raise BackendConfigError(f'unknown built-in Jev prompt "{name}"')
         return cls._read_prompt_file(cls.PROMPTS_DIR / f"{name}.json", f"prompt {name}")
 
     @classmethod

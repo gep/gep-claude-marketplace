@@ -8,11 +8,13 @@ import json
 
 import pytest
 
-from destructive_guard.jev.jev_config import JevConfig
-from destructive_guard.jev.jev_prompt import JevPrompt
-from destructive_guard.jev.jev_request import JevRequest
-from destructive_guard.jev.redactor import Redactor
-from destructive_guard.jev_config_error import JevConfigError
+from destructive_guard.classifier.client.classifier_prompt import ClassifierPrompt
+from destructive_guard.classifier.client.classifier_request import ClassifierRequest
+from destructive_guard.classifier.client.redactor import Redactor
+from destructive_guard.classifier.settings.backend_config_error import (
+    BackendConfigError,
+)
+from destructive_guard.classifier.settings.jev_config import JevConfig
 from dg_testkit.jev_mock import JevMock
 
 BASE_ENV = {"TYPESAFE_API_KEY": "key-123"}
@@ -24,12 +26,12 @@ CFG = {
     "model": "jev-latest",
     "timeoutMs": 500,
     "escalateThreshold": 0.5,
-    "prompt": JevPrompt.builtin_prompt("cloud-change"),
+    "prompt": ClassifierPrompt.builtin_prompt("cloud-change"),
 }
 
 
 def jev_many(fn, *arg_lists):
-    owner = JevConfig if fn in ("read",) else Redactor if fn.startswith("redact") else JevRequest if fn in ("parse_answer", "build_state") else None
+    owner = JevConfig if fn in ("read",) else Redactor if fn.startswith("redact") else ClassifierRequest if fn in ("parse_answer", "build_state") else None
     return [getattr(owner, fn)(*args) for args in arg_lists]
 
 
@@ -42,7 +44,7 @@ def bash_call(command):
 
 
 def jev_config_error(env):
-    with pytest.raises(JevConfigError):
+    with pytest.raises(BackendConfigError):
         JevConfig.read(env)
 
 
@@ -121,15 +123,15 @@ def read_jev_configs(*envs):
 
 
 def test_read_jev_config_has_no_off_state():
-    with pytest.raises(JevConfigError) as e:
+    with pytest.raises(BackendConfigError) as e:
         JevConfig.read({})
     assert e.value.kind == "noKey"
-    with pytest.raises(JevConfigError):
+    with pytest.raises(BackendConfigError):
         JevConfig.read({"TYPESAFE_API_KEY": "  "})
 
 
 def test_read_jev_config_defaults():
-    config, prompt = JevConfig.read(BASE_ENV), JevPrompt.builtin_prompt("destructive")
+    config, prompt = JevConfig.read(BASE_ENV), ClassifierPrompt.builtin_prompt("destructive")
     assert config == {
         "apiKey": "key-123",
         "url": JEV_URL,
@@ -175,7 +177,7 @@ def test_read_jev_config_overrides():
     ids=lambda v: json.dumps(v) if isinstance(v, dict) else v,
 )
 def test_read_jev_config_rejects_invalid_input(env, kind):
-    with pytest.raises(JevConfigError) as e:
+    with pytest.raises(BackendConfigError) as e:
         JevConfig.read(env)
     assert e.value.kind == kind
 

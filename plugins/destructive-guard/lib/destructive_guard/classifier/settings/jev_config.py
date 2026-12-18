@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
-from ..jev_config_error import JevConfigError
+from .backend_config_error import BackendConfigError
 
 
 class JevConfig:
@@ -41,10 +41,10 @@ class JevConfig:
         if raw is None:
             return fallback
         if not cls._PROBABILITY.fullmatch(raw):
-            raise JevConfigError(f"{name} must be a number from 0 to 1")
+            raise BackendConfigError(f"{name} must be a number from 0 to 1")
         n = float(raw)
         if not 0 <= n <= 1:
-            raise JevConfigError(f"{name} must be a number from 0 to 1")
+            raise BackendConfigError(f"{name} must be a number from 0 to 1")
         return n
 
 
@@ -55,18 +55,18 @@ class JevConfig:
             parts.port  # noqa: B018 - raises ValueError for a bad port
             host = parts.hostname
         except ValueError:
-            raise JevConfigError(f"{var} is not a valid URL", "badUrl") from None
+            raise BackendConfigError(f"{var} is not a valid URL", "badUrl") from None
         scheme = parts.scheme.lower()
         if not scheme or (scheme in ("http", "https") and not host):
-            raise JevConfigError(f"{var} is not a valid URL", "badUrl")
+            raise BackendConfigError(f"{var} is not a valid URL", "badUrl")
         # The API key must not travel in clear text, except to a local test server.
         if scheme != "https" and not (scheme == "http" and host in cls.LOOPBACK):
-            raise JevConfigError(f"{var} must use https", "badUrl")
+            raise BackendConfigError(f"{var} must use https", "badUrl")
 
     @classmethod
     def read(cls, env: Mapping[str, str], *, cwd: str | Path | None = None) -> dict:
         """The Jev settings (adapter over `Backends.read`'s per-backend reader: the Jev entry only, ignores GATE_JEV_ENABLED and Clef).
-        Raises JevConfigError (with a `kind`, no backend label) when the key is missing or a value is invalid.
+        Raises BackendConfigError (with a `kind`, no backend label) when the key is missing or a value is invalid.
         Production code (hook, session start, check) uses `Backends.read`; only the Jev unit tests and live helper use this adapter."""
         from .backend_config import BackendConfig
         from .backends import Backends

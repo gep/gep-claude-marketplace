@@ -1,22 +1,22 @@
-"""JevJudge: Jev's answer -> hook output (the model's `judge`)."""
+"""ClassifierJudge: Jev's answer -> hook output (the model's `judge`)."""
 
 import pytest
 
+from destructive_guard.classifier.classifier_judge import ClassifierJudge
+from destructive_guard.classifier.client.classifier_prompt import ClassifierPrompt
 from destructive_guard.down import Down
-from destructive_guard.jev.jev_judge import JevJudge
-from destructive_guard.jev.jev_prompt import JevPrompt
 from dg_testkit.jev_mock import JevMock
 
-CFG = {"escalateThreshold": 0.5, "timeoutMs": 1500, "prompt": JevPrompt.builtin_prompt("cloud-change")}
+CFG = {"escalateThreshold": 0.5, "timeoutMs": 1500, "prompt": ClassifierPrompt.builtin_prompt("cloud-change")}
 
 
 def judge(probs=None, error=None, **cfg):
     result = {"probabilities": probs} if probs else {"error": error}
-    return JevJudge.judge(result, {**CFG, **cfg})
+    return ClassifierJudge.judge(result, {**CFG, **cfg})
 
 
 def test_risk_sums_the_ask_choices():
-    assert JevJudge.risk(JevMock.probs(0.1, 0.2, 0.3, 0.4), CFG["prompt"]) == pytest.approx(0.7)
+    assert ClassifierJudge.risk(JevMock.probs(0.1, 0.2, 0.3, 0.4), CFG["prompt"]) == pytest.approx(0.7)
 
 
 def test_below_threshold_gives_no_decision():

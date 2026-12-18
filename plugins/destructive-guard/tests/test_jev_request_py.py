@@ -1,6 +1,6 @@
 """Jev request and the hook's decision, in-process (Python twin of test_jev_http.py).
 
-Drives `JevClient.ask_jev` and `GateHook.decide` against the local JevMock server (real HTTP) or a fake
+Drives `ClassifierClient.ask_jev` and `GateHook.decide` against the local JevMock server (real HTTP) or a fake
 opener. The call is built by hand as the hook would build it.
 """
 
@@ -10,11 +10,11 @@ import urllib.error
 
 import pytest
 
+from destructive_guard.classifier.client.classifier_client import ClassifierClient
+from destructive_guard.classifier.client.classifier_prompt import ClassifierPrompt
+from destructive_guard.classifier.client.classifier_request import ClassifierRequest
+from destructive_guard.classifier.settings.jev_config import JevConfig
 from destructive_guard.gate_hook import GateHook
-from destructive_guard.jev.jev_client import JevClient
-from destructive_guard.jev.jev_config import JevConfig
-from destructive_guard.jev.jev_prompt import JevPrompt
-from destructive_guard.jev.jev_request import JevRequest
 from dg_testkit.jev_mock import JevMock
 
 DOWN = "http://127.0.0.1:1/v1/systemone"
@@ -64,7 +64,7 @@ def test_request_shape(jev, jev_env, tmp_path):
     p = READ_ONLY
     jev.answer(p, usage={"input_tokens": 900, "output_tokens": 12})
     cfg = JevConfig.read(jev_env, cwd=tmp_path)
-    r = JevClient().ask_jev(JevRequest.build_state(bash("git status")), cfg)
+    r = ClassifierClient().ask_jev(ClassifierRequest.build_state(bash("git status")), cfg)
     assert r["probabilities"] == p
     assert r["usage"] == {"input_tokens": 900, "output_tokens": 12}
     assert isinstance(r["latencyMs"], int)
@@ -165,8 +165,8 @@ def test_retry_budget_covers_sleeps():
     def opener(req, timeout):
         raise urllib.error.HTTPError(req.full_url, 429, "busy", {"retry-after": "2"}, None)
 
-    cfg = {"apiKey": "k", "url": "https://x.test/", "model": "m", "timeoutMs": 5000, "prompt": JevPrompt.builtin_prompt("cloud-change")}
-    r = JevClient(sleep=sleep).ask_jev({"tool": "Bash", "command": "ls", "notes": []}, cfg, opener=opener, clock=clock)
+    cfg = {"apiKey": "k", "url": "https://x.test/", "model": "m", "timeoutMs": 5000, "prompt": ClassifierPrompt.builtin_prompt("cloud-change")}
+    r = ClassifierClient(sleep=sleep).ask_jev({"tool": "Bash", "command": "ls", "notes": []}, cfg, opener=opener, clock=clock)
     assert r["error"] == "http 429"
     assert slept == [2.0, 2.0]  # a third wait of 2 s would end past the 5 s budget
     assert r["latencyMs"] == 4000
@@ -190,19 +190,19 @@ def test_ask_jev_never_raises(error):
     def opener(req, timeout):
         raise error
 
-    cfg = {"apiKey": "k", "url": "https://x.test/", "model": "m", "timeoutMs": 500, "prompt": JevPrompt.builtin_prompt("cloud-change")}
-    r = JevClient().ask_jev({"tool": "Bash", "command": "ls", "notes": []}, cfg, opener=opener)
+    cfg = {"apiKey": "k", "url": "https://x.test/", "model": "m", "timeoutMs": 500, "prompt": ClassifierPrompt.builtin_prompt("cloud-change")}
+    r = ClassifierClient().ask_jev({"tool": "Bash", "command": "ls", "notes": []}, cfg, opener=opener)
     assert set(r) == {"error", "latencyMs"}
     assert r["error"] in {"network", "timeout", "http 500"}
 
 
 def test_retry_delay_forms():
-    assert JevClient().retry_delay(1, "3") == 3000
-    assert JevClient().retry_delay(1, "0") == 0
-    assert 100 <= JevClient().retry_delay(1, None) < 150
-    assert 200 <= JevClient().retry_delay(2, "garbage") < 250
-    assert 200 <= JevClient().retry_delay(2, "-1") < 250
-    assert JevClient().retry_delay(1, "Wed, 21 Oct 2015 07:28:00 GMT") == 0  # a past HTTP-date: retry now
+    assert ClassifierClient().retry_delay(1, "3") == 3000
+    assert ClassifierClient().retry_delay(1, "0") == 0
+    assert 100 <= ClassifierClient().retry_delay(1, None) < 150
+    assert 200 <= ClassifierClient().retry_delay(2, "garbage") < 250
+    assert 200 <= ClassifierClient().retry_delay(2, "-1") < 250
+    assert ClassifierClient().retry_delay(1, "Wed, 21 Oct 2015 07:28:00 GMT") == 0  # a past HTTP-date: retry now
 
 
 # ---------------------------------------------------------------------------

@@ -246,15 +246,15 @@ never read). Nothing else (no file, no conversation text) leaves the machine.
 
 ### The question
 
-Default prompt `destructive` (`jev/destructive.json`): *"Could this call
+Default prompt `destructive` (`prompts/destructive.json`): *"Could this call
 delete, overwrite or irreversibly change data or resources, on the local
 machine or in any remote service?"* with choices `read_only` and
 `reversible_change` (not risky) and `destructive` (ask). The prompt
-`cloud-change` (`jev/cloud-change.json`) asks before any change to cloud
+`cloud-change` (`prompts/cloud-change.json`) asks before any change to cloud
 resources, infrastructure or databases instead. Select one with
 `GATE_JEV_PROMPT`; both backends use it.
 
-A prompt file has the shape of `jev/destructive.json`: `question` (snake_case
+A prompt file has the shape of `prompts/destructive.json`: `question` (snake_case
 id), `instructions`, `context` (`project`, `policy` strings), `criteria`
 (choice -> description and examples), and `ask` (the choices whose
 probabilities add up to the risk) and optionally `safe` (the other choices,
@@ -324,8 +324,10 @@ model change (CI fails when it is stale).
 | `lib/destructive_guard/gate_config.py` | Env flags (`GATE_CLEF_ENABLED`, `GATE_JEV_ENABLED`, `GATE_ENV_GUARD`) and `GATE_LOG` |
 | `lib/destructive_guard/gate_hook.py` | `GateHook`: the model's `hook` function (the fallback chain) |
 | `lib/destructive_guard/hook_out.py`, `down.py` | `HookOut` (cannot represent allow; deny only for the halt) and `Down` |
-| `lib/destructive_guard/jev/` | Backend configuration (Clef and Jev), prompts, redaction, request, client, judge |
-| `jev/*.json` | Built-in prompts |
+| `lib/destructive_guard/classifier/settings/` | Backend configuration (Clef and Jev): `Backends`, `BackendConfig`, `JevConfig` defaults, `BackendConfigError` |
+| `lib/destructive_guard/classifier/client/` | Prompt, redaction, request and the HTTP client both backends share |
+| `lib/destructive_guard/classifier/classifier_judge.py` | A backend's answer -> hook output |
+| `prompts/*.json` | Built-in prompts |
 | `formal/SimpleGate.lean` | The Lean 4 model (dev-only) |
 | `formal/Oracle.lean`, `formal/oracle.json` | Exports the model's examples and outputs; the tests read the JSON (dev-only) |
 
@@ -435,9 +437,15 @@ Every function moved into a class, one class per file, with no change in
 behaviour. Each exception has its own file too (`config_error.py`, `jev_config_error.py`; until 1.1.1 they shared `errors.py`). Most of this code was
 deleted again in 1.0; what remains (`jev/`, `config.py`, `hook.py`, the
 class-per-file layout) keeps the shape.
-In 3.0.3 the multi-class `jev/backends.py` and `outcome.py` were split, every module was renamed
-after its class (`gate_config.py`, `gate_hook.py`, `hook_out.py`, `jev/jev_client.py`, …), and
-`tests/test_one_class_per_file.py` started enforcing the rule.
+
+In 3.0.3 the multi-class `jev/backends.py` and `outcome.py` were split and every module was renamed
+after its class (`gate_config.py`, `gate_hook.py`, `hook_out.py`, …); `tests/test_one_class_per_file.py`
+enforces both. The `jev/` package served Clef as well, so it became `classifier/`: `settings/` (which
+backends are enabled and their configuration, `BackendConfigError` included), `client/` (prompt,
+redaction, request, HTTP client) and `classifier_judge.py` (answer -> hook output). The classes lost
+their Jev prefix (`ClassifierClient`, `ClassifierRequest`, `ClassifierPrompt`, `ClassifierJudge`) except
+`JevConfig`, which holds Jev's own defaults. The built-in prompts moved from `jev/` to `prompts/`; they
+are still chosen by name, and the `GATE_JEV_*` variables are unchanged.
 
 ### Formal model
 

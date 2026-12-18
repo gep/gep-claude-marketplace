@@ -6,7 +6,7 @@ Model -> code (formal/SimpleGate.lean, `BState`, `Setting`, `enabled`):
 | -------------------------------------- | ----------------------------------------------------------------------- |
 | `Backend.clef` / `Backend.jev`         | `BackendSpec.name` `"clef"` / `"jev"`; `Backends.ORDER` is `order`      |
 | `BState.off`                           | `BackendState.kind == "off"` (`GATE_<NAME>_ENABLED` unset or false)     |
-| `BState.bad`                           | `kind == "bad"`, `error` a `JevConfigError` naming the problem          |
+| `BState.bad`                           | `kind == "bad"`, `error` a `BackendConfigError` naming the problem          |
 | `BState.ok`                            | `kind == "ok"`, `config` the settings dict                              |
 | `Setting`                              | `Backends` (`clef`, `jev` states)                                       |
 | `enabled s`                            | `Backends.enabled` (the non-`off` states, Clef first)                   |
@@ -20,10 +20,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ..config_error import ConfigError
-from ..gate_config import GateConfig
-from ..jev_config_error import JevConfigError
+from ...config_error import ConfigError
+from ...gate_config import GateConfig
 from .backend_config import BackendConfig
+from .backend_config_error import BackendConfigError
 from .backend_spec import BackendSpec
 from .backend_state import BackendState
 from .jev_config import JevConfig
@@ -86,13 +86,13 @@ class Backends:
             try:
                 on = GateConfig.flag(env, flag)
             except ConfigError as e:
-                states[spec.name] = BackendState("bad", error=JevConfigError(str(e)).for_backend(spec.name))
+                states[spec.name] = BackendState("bad", error=BackendConfigError(str(e)).for_backend(spec.name))
                 continue
             if not on:
                 states[spec.name] = BackendState("off")
                 continue
             try:
                 states[spec.name] = BackendState("ok", config=BackendConfig.read(spec, env, shared))
-            except JevConfigError as e:
+            except BackendConfigError as e:
                 states[spec.name] = BackendState("bad", error=e.for_backend(spec.name))
         return cls(states["clef"], states["jev"])

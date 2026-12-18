@@ -16,11 +16,11 @@ Lean model (formal/SimpleGate.lean) -> code; tests/test_lean_conformance.py chec
 | `Call.tool p`                         | `GateHook.call_of`                                               |
 | `Call.badInput`, `Call.crash`         | `HookOut.fault(BAD_INPUT / INTERNAL_ERROR, ...)` in `main`       |
 | `Call.pythonMissing`                  | `hooks/gate.sh` (Python lookup fails; never reaches this file)   |
-| `e.redact`                            | `JevRequest.build_state`                                         |
-| `q b` (the request to backend `b`)    | `JevClient.ask_jev(state, cfg)` with that backend's `cfg`        |
-| `BState.bad` in the chain             | a `JevConfigError` entry: a `MISCONFIGURED` failure, not sent    |
+| `e.redact`                            | `ClassifierRequest.build_state`                                         |
+| `q b` (the request to backend `b`)    | `ClassifierClient.ask_jev(state, cfg)` with that backend's `cfg`        |
+| `BState.bad` in the chain             | a `BackendConfigError` entry: a `MISCONFIGURED` failure, not sent    |
 | `consult q p (enabled s)`             | the loop in `GateHook.decide` (first answer, else all failures)  |
-| `judge c (.answer r)`                 | `JevJudge.judge` (reason names the backend)                      |
+| `judge c (.answer r)`                 | `ClassifierJudge.judge` (reason names the backend)                      |
 | `judge c (.down w)` (last `w`)        | `HookOut.unavailable(*failures)` (warning = last failure's kind) |
 | `HookOut`, `Down`                     | `hook_out.HookOut`, `down.Down`                                   |
 """
@@ -32,14 +32,14 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any, BinaryIO
 
+from .classifier.classifier_judge import ClassifierJudge
+from .classifier.client.classifier_client import ClassifierClient
+from .classifier.client.classifier_request import ClassifierRequest
+from .classifier.settings.backend_config_error import BackendConfigError
 from .down import Down
 from .failure import Failure
 from .gate_log import GateLog
 from .hook_out import HookOut
-from .jev.jev_client import JevClient
-from .jev.jev_judge import JevJudge
-from .jev.jev_request import JevRequest
-from .jev_config_error import JevConfigError
 
 
 class GateHook:
@@ -82,57 +82,57 @@ class GateHook:
     def decide(
         cls,
         call: Mapping[str, Any],
-        chain: Mapping[str, Any] | Sequence[Mapping[str, Any] | JevConfigError],
+        chain: Mapping[str, Any] | Sequence[Mapping[str, Any] | BackendConfigError],
         record: dict[str, Any],
     ) -> HookOut:
         """Call -> the enabled backends in order -> output. `chain` is one settings dict or a non-empty list of
-        settings dicts (usable backends) and `JevConfigError`s (misconfigured ones, labelled with the backend).
+        settings dicts (usable backends) and `BackendConfigError`s (misconfigured ones, labelled with the backend).
         Fills `record` for GATE_LOG: `backend` (who answered, or None) and `fallback` (the ones that did not)."""
         entries = [chain] if isinstance(chain, Mapping) else list(chain)
         if not entries:
             raise ValueError("decide needs an enabled backend (none enabled means no decision)")
         fallback: list[dict[str, Any]] = []
         record.update(backend=None, fallback=fallback)
-        state = JevRequest.build_state(call)
+        state = ClassifierRequest.build_state(call)
         record["command" if call["tool"] == "Bash" else "input"] = state.get("command", state.get("input"))
         failures: list[Failure] = []
         total_ms = 0
         for entry in entries:
-            if isinstance(entry, JevConfigError):
+            if isinstance(entry, BackendConfigError):
                 backend = entry.backend or "jev"
                 failures.append(Failure(backend, Down.MISCONFIGURED, entry.message))
                 fallback.append({"backend": backend, "error": f"misconfigured: {entry.message}", "latencyMs": None})
                 continue
             cfg = entry
-            result = JevClient().ask_jev(state, cfg)
+            result = ClassifierClient().ask_jev(state, cfg)
             total_ms += result.get("latencyMs") or 0
             probs = result.get("probabilities")
             if not probs:
                 error = str(result.get("error") or "network")
-                failures.append(JevJudge.failure(error, cfg))
-                fallback.append({"backend": JevJudge.backend_of(cfg), "error": error, "latencyMs": result.get("latencyMs")})
+                failures.append(ClassifierJudge.failure(error, cfg))
+                fallback.append({"backend": ClassifierJudge.backend_of(cfg), "error": error, "latencyMs": result.get("latencyMs")})
                 continue
-            prompt = JevRequest._prompt_of(cfg)
+            prompt = ClassifierRequest._prompt_of(cfg)
             record.update(
-                backend=JevJudge.backend_of(cfg),
+                backend=ClassifierJudge.backend_of(cfg),
                 probabilities=probs,
-                risk=JevJudge.risk(probs, prompt),
+                risk=ClassifierJudge.risk(probs, prompt),
                 usage=result.get("usage"),
                 latencyMs=total_ms,
             )
-            return JevJudge.judge(result, cfg)
+            return ClassifierJudge.judge(result, cfg)
         record.update(probabilities=None, risk=None, usage=None, latencyMs=total_ms)
         return HookOut.unavailable(*failures)
 
     @staticmethod
-    def chain_of(backends: Any) -> list[Mapping[str, Any] | JevConfigError]:
+    def chain_of(backends: Any) -> list[Mapping[str, Any] | BackendConfigError]:
         """The enabled backends as `decide` takes them: a config for `ok`, the error for `bad`."""
         return [st.config if st.kind == "ok" else st.error for _, st in backends.enabled]
 
     @classmethod
     def main(cls, stdin: BinaryIO | None = None, env: Mapping[str, str] | None = None) -> int:
+        from .classifier.settings.backends import Backends
         from .gate_config import GateConfig
-        from .jev.backends import Backends
 
         stdin = sys.stdin.buffer if stdin is None else stdin
         env = os.environ if env is None else env

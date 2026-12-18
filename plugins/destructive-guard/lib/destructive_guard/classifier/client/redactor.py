@@ -1,4 +1,4 @@
-"""Redaction of commands, scripts and MCP inputs before they are sent to Jev."""
+"""Redaction of commands, scripts and MCP inputs before they are sent to a classifier backend (Clef or Jev)."""
 
 import re
 from typing import Any, ClassVar
@@ -99,6 +99,6 @@ class Redactor:
     def redact_mcp_input(cls, tool_input: Any) -> str:
         """An MCP tool input as redacted JSON text."""
         redacted = cls._redact_mcp_value({} if tool_input is None else tool_input, "")
-        from .jev_request import JevRequest
+        from .classifier_request import ClassifierRequest
 
-        return JevRequest._dumps(redacted)
+        return ClassifierRequest._dumps(redacted)
