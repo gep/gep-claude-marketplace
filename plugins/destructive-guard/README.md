@@ -229,7 +229,7 @@ An invalid value makes the backend it belongs to misconfigured (an unreadable
 makes every enabled backend misconfigured), so it gives no answer and the call
 halts unless another enabled backend answers.
 
-Removed variables (ignored): `GATE_ENABLED` (3.0; since 3.0.3
+Removed variables (ignored): `GATE_ENABLED` (3.0; since 3.1.0
 `DESTRUCTIVE_GATE_ENABLED` is the master switch), and from 0.8 `GATE_JEV`, `GATE_CHECKS`, `GATE_RULES_FILE`,
 `GATE_RULES`, `GATE_DISABLE_RULES`, `GATE_STRICT`, `GATE_JEV_ALLOW_THRESHOLD`,
 `GATE_JEV_CAN_LIFT`, `GATE_JEV_SCOPE`, `GATE_JEV_LOG`.
@@ -326,7 +326,7 @@ change:**
 | Situation | 2.0 | 3.0 |
 | --- | --- | --- |
 | Defaults | both backends on; every call asks without a local Clef or key | both off: the plugin does nothing |
-| Off switch | `GATE_ENABLED=0` | `DESTRUCTIVE_GATE_ENABLED=0` (since 3.0.3); both classifiers off (the default) also leaves calls alone |
+| Off switch | `GATE_ENABLED=0` | `DESTRUCTIVE_GATE_ENABLED=0` (since 3.1.0); both classifiers off (the default) also leaves calls alone |
 | No enabled backend answers | ask with a warning | **halt**: deny + stop Claude, with the error |
 | Plugin fault | ask with a warning | **halt** (with a classifier enabled) |
 | Misconfigured enabled backend | skipped silently; halt when nothing usable | gives no answer; halts when no other backend answers |
@@ -441,7 +441,7 @@ touches hooks or permissions.
 
 A8 and A9 (`SessionStart`, `UserPromptSubmit`) were dropped in 3.0 together
 with those hooks. The session start hook that writes the default settings came
-back in 3.0.3 outside the model: it never decides anything, and its
+back in 3.1.0 outside the model: it never decides anything, and its
 `systemMessage` is only a notice. If A1 or A4 stopped holding, the gate could not ask on
 allow-listed commands or in bypass mode; S5 would still hold, because the
 plugin never allows. If A10 stopped holding, the halt would deny the call
@@ -520,7 +520,7 @@ subclass by backend name.
 
 A Lean 4 model of the gate was built first (November 2026), before the code was
 changed to match it. An earlier plan to model the 0.8 rule gate was dropped
-unbuilt. The model's theses are machine-checked (S1-S10 in 1.0, S11-S12 added with Clef in 2.0, cut down to S1-S9 in 3.0, S10 added with the master switch in 3.0.3), CI builds it with
+unbuilt. The model's theses are machine-checked (S1-S10 in 1.0, S11-S12 added with Clef in 2.0, cut down to S1-S9 in 3.0, S10 added with the master switch in 3.1.0), CI builds it with
 `lake build --wfail`, the code files carry model-to-code tables, and
 `tests/test_lean_conformance.py` runs the real hook against the model. Where
 code and model disagree, fix the model first, then the code.
@@ -613,8 +613,8 @@ taken with the author:
 | D22 | Dry-run (`/destructive-guard:check`) | Removed, and with it the workflow's `dryRunGate` and `Gate` column. Supersedes D5, D6. |
 | D23 | Lean model | Cut down to the new hook (S1-S9); A8 and A9 dropped. |
 | D24 | How the tests know the model (3.0.1) | Lean exports it: the examples became proved data, `lake exe oracle` writes them and a grid of outputs to `oracle.json`, and the tests read only that. The hand-written Python copy of the model and the parsing of `.lean` text were removed. |
-| D25 | Show the settings and the new ones of an update (3.0.3) | Brings back upstream's 1.1 settings writer on a `SessionStart` hook, for the 3.0 variables: every variable with a default is added to the install scope's settings file when it is missing, whether or not a classifier is enabled. The prompt texts are written with the selected prompt's text and pinned like every other value. `GATE_WRITE_DEFAULTS=0` turns it off. Partly reverses D20's "no session start hook"; the hook only writes settings and decides nothing. |
-| D26 | One switch for the whole plugin (3.0.3) | `DESTRUCTIVE_GATE_ENABLED` (default on, named for the plugin so it cannot clash with other tools' `GATE_*`): `0` makes all three hooks exit at once in bash, so Claude Code behaves as without the plugin; it overrides every other variable. An unreadable value makes every enabled backend misconfigured (they halt), like an unreadable backend flag. Modelled as `Setting.master` (S10). Partly reverses D19's "both off is the off switch"; the old `GATE_ENABLED` stays ignored. |
+| D25 | Show the settings and the new ones of an update (3.1.0) | Brings back upstream's 1.1 settings writer on a `SessionStart` hook, for the 3.0 variables: every variable with a default is added to the install scope's settings file when it is missing, whether or not a classifier is enabled. The prompt texts are written with the selected prompt's text and pinned like every other value. `GATE_WRITE_DEFAULTS=0` turns it off. Partly reverses D20's "no session start hook"; the hook only writes settings and decides nothing. |
+| D26 | One switch for the whole plugin (3.1.0) | `DESTRUCTIVE_GATE_ENABLED` (default on, named for the plugin so it cannot clash with other tools' `GATE_*`): `0` makes all three hooks exit at once in bash, so Claude Code behaves as without the plugin; it overrides every other variable. An unreadable value makes every enabled backend misconfigured (they halt), like an unreadable backend flag. Modelled as `Setting.master` (S10). Partly reverses D19's "both off is the off switch"; the old `GATE_ENABLED` stays ignored. |
 
 ### Known gaps
 

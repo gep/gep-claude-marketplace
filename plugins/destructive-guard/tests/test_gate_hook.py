@@ -337,7 +337,7 @@ def test_hook_registered_for_bash_and_mcp_only():
 
 
 def test_registered_hooks():
-    # 3.0 dropped the SessionStart and UserPromptSubmit hooks; 3.0.3 brought SessionStart back, only to
+    # 3.0 dropped the SessionStart and UserPromptSubmit hooks; 3.1.0 brought SessionStart back, only to
     # write the default settings (session-start.sh). It never decides a call.
     hooks = json.loads((DG / "hooks" / "hooks.json").read_text())["hooks"]
     assert sorted(hooks) == ["PreToolUse", "SessionStart"]
