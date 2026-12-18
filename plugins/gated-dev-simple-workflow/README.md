@@ -702,6 +702,10 @@ One class per file, with no change in behaviour:
 - `notify.py`, `process.py`, and one file per exception (`launch_error.py`,
   `flow_error.py`; until 0.20 they shared `errors.py`).
 
+In 1.1.1 every module was renamed after its class (`flow/flow_cli.py`,
+`launch/ticket_launcher.py`, `watch/pr_watcher.py`, `notifier.py`, `process_runner.py`, …), and
+`tests/test_one_class_per_file.py` started enforcing the rule.
+
 ### Jira tracker (0.10, November 2026)
 
 Opt-in Jira support, built in three work packages (J1 skill contract, J2

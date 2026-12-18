@@ -321,9 +321,9 @@ model change (CI fails when it is stale).
 | `hooks/gate.sh` | Exits silently with no classifier enabled; interpreter lookup, runs the hook; halts on a plugin fault (no Python, engine failure) |
 | `hooks/env-guard.sh` | Env-file guard (`GATE_ENV_GUARD=1`) |
 | `lib/gate_main.py` | Entry stub (checks the Python version, then the package) |
-| `lib/destructive_guard/config.py` | Env flags (`GATE_CLEF_ENABLED`, `GATE_JEV_ENABLED`, `GATE_ENV_GUARD`) and `GATE_LOG` |
-| `lib/destructive_guard/hook.py` | `GateHook`: the model's `hook` function (the fallback chain) |
-| `lib/destructive_guard/outcome.py`, `down.py` | `HookOut` (cannot represent allow; deny only for the halt) and `Down` |
+| `lib/destructive_guard/gate_config.py` | Env flags (`GATE_CLEF_ENABLED`, `GATE_JEV_ENABLED`, `GATE_ENV_GUARD`) and `GATE_LOG` |
+| `lib/destructive_guard/gate_hook.py` | `GateHook`: the model's `hook` function (the fallback chain) |
+| `lib/destructive_guard/hook_out.py`, `down.py` | `HookOut` (cannot represent allow; deny only for the halt) and `Down` |
 | `lib/destructive_guard/jev/` | Backend configuration (Clef and Jev), prompts, redaction, request, client, judge |
 | `jev/*.json` | Built-in prompts |
 | `formal/SimpleGate.lean` | The Lean 4 model (dev-only) |
@@ -435,6 +435,9 @@ Every function moved into a class, one class per file, with no change in
 behaviour. Each exception has its own file too (`config_error.py`, `jev_config_error.py`; until 1.1.1 they shared `errors.py`). Most of this code was
 deleted again in 1.0; what remains (`jev/`, `config.py`, `hook.py`, the
 class-per-file layout) keeps the shape.
+In 3.0.3 the multi-class `jev/backends.py` and `outcome.py` were split, every module was renamed
+after its class (`gate_config.py`, `gate_hook.py`, `hook_out.py`, `jev/jev_client.py`, …), and
+`tests/test_one_class_per_file.py` started enforcing the rule.
 
 ### Formal model
 

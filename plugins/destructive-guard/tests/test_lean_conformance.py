@@ -19,7 +19,7 @@ from itertools import product
 import pytest
 
 from dg_testkit import DG
-from dg_testkit.hook import HookRunner
+from dg_testkit.hook_runner import HookRunner
 from dg_testkit.jev_mock import JevMock
 
 ORACLE = json.loads((DG / "formal" / "oracle.json").read_text(encoding="utf-8"))
@@ -370,7 +370,7 @@ def test_engine_exception_halts(gate, tmp_path, setting):
     """An exception inside the hook (here: while reading the call) is an internal-error halt."""
     fake = tmp_path / "boom.sh"
     code = (
-        f"import sys; sys.path.insert(0, {str(LIB)!r}); from destructive_guard.hook import GateHook, main\n"
+        f"import sys; sys.path.insert(0, {str(LIB)!r}); from destructive_guard.gate_hook import GateHook, main\n"
         "def boom(data):\n    raise RuntimeError('boom')\n"
         "GateHook.call_of = staticmethod(boom); sys.exit(main())"
     )

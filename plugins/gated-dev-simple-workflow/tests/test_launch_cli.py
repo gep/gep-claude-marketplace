@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gated_dev.launch.ticket_project import TicketProject
-from gd_testkit.gitrepo import GitRepo
+from gd_testkit.git_repo import GitRepo
 from gd_testkit.launch_project import LaunchProject
 
 ORCA = {"TERM_PROGRAM": "Orca"}

@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from gated_dev.completed_run import CompletedRun
-from gated_dev.flow.observer import FlowObserver
-from gated_dev.flow.state import FlowState
+from gated_dev.flow.flow_observer import FlowObserver
+from gated_dev.flow.flow_state import FlowState
 from gated_dev.flow_error import FlowError
 from gated_dev.launch.ticket_project import TicketProject
 

@@ -4,10 +4,10 @@ import os
 from collections.abc import Mapping
 from typing import Any, ClassVar
 
-from destructive_guard.jev.client import JevClient
-from destructive_guard.jev.config import JevConfig
-from destructive_guard.jev.judge import JevJudge
-from destructive_guard.jev.request import JevRequest
+from destructive_guard.jev.jev_client import JevClient
+from destructive_guard.jev.jev_config import JevConfig
+from destructive_guard.jev.jev_judge import JevJudge
+from destructive_guard.jev.jev_request import JevRequest
 
 
 class LiveJev:

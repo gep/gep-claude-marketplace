@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import pytest
 
 from dg_testkit import DG, REPO
-from dg_testkit.hook import HookRunner
+from dg_testkit.hook_runner import HookRunner
 from dg_testkit.jev_mock import JevMock
 
 HERE = DG / "tests"

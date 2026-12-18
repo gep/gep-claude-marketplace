@@ -6,7 +6,7 @@ from typing import Any
 
 from ..jev_config_error import JevConfigError
 from .backend_spec import BackendSpec
-from .config import JevConfig
+from .jev_config import JevConfig
 from .shared_settings import SharedSettings
 
 

@@ -99,6 +99,6 @@ class Redactor:
     def redact_mcp_input(cls, tool_input: Any) -> str:
         """An MCP tool input as redacted JSON text."""
         redacted = cls._redact_mcp_value({} if tool_input is None else tool_input, "")
-        from .request import JevRequest
+        from .jev_request import JevRequest
 
         return JevRequest._dumps(redacted)

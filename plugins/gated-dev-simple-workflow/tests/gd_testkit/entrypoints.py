@@ -24,11 +24,11 @@ class Entrypoints:
 
     @classmethod
     def watch_pr(cls, fast: bool = False) -> list[str]:
-        """The watcher command line; `fast` makes every poll interval elapse at once (see _fast_sleep.py)."""
+        """The watcher command line; `fast` makes every poll interval elapse at once (see fast_sleep.py)."""
         script = GD / "scripts" / "watch_pr.py"
         if not fast:
             return cls._script(script)
-        return [*cls._script(Path(__file__).resolve().parent / "_fast_sleep.py"), str(script)]
+        return [*cls._script(Path(__file__).resolve().parent / "fast_sleep.py"), str(script)]
 
     @staticmethod
     def notify() -> list[str]:

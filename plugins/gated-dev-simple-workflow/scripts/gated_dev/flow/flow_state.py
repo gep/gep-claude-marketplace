@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from gated_dev.flow_error import FlowError
-from gated_dev.process import ProcessRunner
+from gated_dev.process_runner import ProcessRunner
 
 Clock = Callable[[], datetime]
 

@@ -8,7 +8,7 @@ order. Front matter `status: done` drops a ticket; `blockedBy:` names tickets th
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from gated_dev.flow.state import FlowState
+from gated_dev.flow.flow_state import FlowState
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
 from gated_dev.ticket_file import TicketFile

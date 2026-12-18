@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from gated_dev.launch.cli import LaunchCli
-from gated_dev.launch.naming import LaunchNaming
-from gated_dev.launch.orca import OrcaWorktrees
-from gated_dev.launch.terminal import TerminalCommands
+from gated_dev.launch.launch_cli import LaunchCli
+from gated_dev.launch.launch_naming import LaunchNaming
+from gated_dev.launch.orca_worktrees import OrcaWorktrees
+from gated_dev.launch.terminal_commands import TerminalCommands
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
 
@@ -411,7 +411,7 @@ def test_read_config_without_tracker_is_unchanged(tmp_path):
 
 def test_launch_ticket_with_tracker_and_no_ticket_md_starts_in_the_main_checkout(tmp_path):
     from gated_dev.completed_run import CompletedRun
-    from gated_dev.launch.launcher import TicketLauncher
+    from gated_dev.launch.ticket_launcher import TicketLauncher
 
     def fake_run(file, argv):
         return CompletedRun("", "")
@@ -449,7 +449,7 @@ def test_read_config_accepts_sonnet_and_opus_as_a_session_model(tmp_path, mode, 
 
 def test_launch_ticket_with_a_ticket_mode_starts_the_modes_session_model(tmp_path):
     from gated_dev.completed_run import CompletedRun
-    from gated_dev.launch.launcher import TicketLauncher
+    from gated_dev.launch.ticket_launcher import TicketLauncher
 
     def fake_run(file, argv):
         return CompletedRun("", "")
@@ -560,7 +560,7 @@ def test_read_config_flow_without_tracker_is_a_file_flow(tmp_path):
 
 def test_launch_ticket_summary_titles_a_tracker_ticket_without_ticket_md(tmp_path):
     from gated_dev.completed_run import CompletedRun
-    from gated_dev.launch.launcher import TicketLauncher
+    from gated_dev.launch.ticket_launcher import TicketLauncher
 
     def fake_run(file, argv):
         return CompletedRun("", "")
@@ -753,7 +753,7 @@ def test_orca_worktree_args_make_the_worktree_a_child_of_the_launchers_workspace
 
 def _tracker_launch(tmp_path, *, tracker=None, summary="Add export", parent=None, heads="", env=None):
     from gated_dev.completed_run import CompletedRun
-    from gated_dev.launch.launcher import TicketLauncher
+    from gated_dev.launch.ticket_launcher import TicketLauncher
 
     calls = []
 

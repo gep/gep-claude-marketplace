@@ -8,10 +8,10 @@ import json
 
 import pytest
 
-from destructive_guard.jev.config import JevConfig
-from destructive_guard.jev.prompt import JevPrompt
+from destructive_guard.jev.jev_config import JevConfig
+from destructive_guard.jev.jev_prompt import JevPrompt
+from destructive_guard.jev.jev_request import JevRequest
 from destructive_guard.jev.redactor import Redactor
-from destructive_guard.jev.request import JevRequest
 from destructive_guard.jev_config_error import JevConfigError
 from dg_testkit.jev_mock import JevMock
 

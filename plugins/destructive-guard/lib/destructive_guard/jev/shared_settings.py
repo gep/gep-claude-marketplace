@@ -4,14 +4,14 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..jev_config_error import JevConfigError
-from .config import JevConfig
+from .jev_config import JevConfig
 
 
 class SharedSettings:
     """The values both backends use (threshold, prompt), read once; a bad value is kept as the error."""
 
     def __init__(self, env: Mapping[str, str], cwd: str | Path) -> None:
-        from .prompt import JevPrompt
+        from .jev_prompt import JevPrompt
 
         self.escalate_threshold: float | None = None
         self.prompt: dict | None = None

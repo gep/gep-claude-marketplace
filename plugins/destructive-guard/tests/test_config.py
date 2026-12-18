@@ -8,10 +8,10 @@ import subprocess
 
 import pytest
 
-from destructive_guard.config import GateConfig
 from destructive_guard.config_error import ConfigError
+from destructive_guard.gate_config import GateConfig
 from dg_testkit.entrypoints import Entrypoints
-from dg_testkit.envs import IsolatedEnv
+from dg_testkit.isolated_env import IsolatedEnv
 
 CLEAN = {"GATE_ENV_GUARD": "", "GATE_LOG": "", "CLAUDE_PROJECT_DIR": ""}
 

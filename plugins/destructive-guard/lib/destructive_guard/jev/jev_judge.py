@@ -21,8 +21,8 @@ from typing import Any
 
 from ..down import Down
 from ..failure import Failure
-from ..outcome import HookOut
-from .request import JevRequest
+from ..hook_out import HookOut
+from .jev_request import JevRequest
 
 
 class JevJudge:

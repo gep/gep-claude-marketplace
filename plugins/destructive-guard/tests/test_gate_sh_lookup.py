@@ -9,9 +9,9 @@ import subprocess
 import pytest
 
 from dg_testkit import DG
-from dg_testkit.envs import IsolatedEnv
-from dg_testkit.fakebin import FakeBin
-from dg_testkit.hook import HookRunner
+from dg_testkit.fake_bin import FakeBin
+from dg_testkit.hook_runner import HookRunner
+from dg_testkit.isolated_env import IsolatedEnv
 from dg_testkit.pythons import Pythons
 
 GATE_SH = DG / "hooks" / "gate.sh"

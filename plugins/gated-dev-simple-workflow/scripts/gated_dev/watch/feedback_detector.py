@@ -35,7 +35,7 @@ class FeedbackDetector:
         changes, a comment when it has a body. An unparsable cutoff counts everything.
         """
         # Lazy: the watcher module imports this one.
-        from gated_dev.watch.watcher import PrWatcher
+        from gated_dev.watch.pr_watcher import PrWatcher
 
         parsed_cutoff = cls._time(cutoff)
         after = parsed_cutoff if parsed_cutoff is not None else float("-inf")

@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from dg_testkit.envs import IsolatedEnv
+from dg_testkit.isolated_env import IsolatedEnv
 from dg_testkit.live_jev import LiveJev
 
 

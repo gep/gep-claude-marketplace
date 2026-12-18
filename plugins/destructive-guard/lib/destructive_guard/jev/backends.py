@@ -20,13 +20,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ..config import GateConfig
 from ..config_error import ConfigError
+from ..gate_config import GateConfig
 from ..jev_config_error import JevConfigError
 from .backend_config import BackendConfig
 from .backend_spec import BackendSpec
 from .backend_state import BackendState
-from .config import JevConfig
+from .jev_config import JevConfig
 from .shared_settings import SharedSettings
 
 

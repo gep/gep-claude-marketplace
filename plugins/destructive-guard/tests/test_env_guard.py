@@ -8,7 +8,7 @@ import pytest
 
 from dg_testkit import DG
 from dg_testkit.entrypoints import Entrypoints
-from dg_testkit.envs import IsolatedEnv
+from dg_testkit.isolated_env import IsolatedEnv
 
 ON = {"GATE_ENV_GUARD": "1"}
 

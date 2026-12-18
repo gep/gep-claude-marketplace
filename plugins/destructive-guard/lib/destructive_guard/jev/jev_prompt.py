@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from ..jev_config_error import JevConfigError
-from ..paths import ProjectDir
-from .config import JevConfig
+from ..project_dir import ProjectDir
+from .jev_config import JevConfig
 
 
 class JevPrompt:

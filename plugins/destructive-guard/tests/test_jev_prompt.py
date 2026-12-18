@@ -8,12 +8,12 @@ import re
 
 import pytest
 
-from destructive_guard.jev.config import JevConfig
-from destructive_guard.jev.judge import JevJudge
-from destructive_guard.jev.prompt import JevPrompt
+from destructive_guard.jev.jev_config import JevConfig
+from destructive_guard.jev.jev_judge import JevJudge
+from destructive_guard.jev.jev_prompt import JevPrompt
 from destructive_guard.jev_config_error import JevConfigError
 from dg_testkit import DG
-from dg_testkit.hook import HookRunner
+from dg_testkit.hook_runner import HookRunner
 
 BASE_ENV = {"TYPESAFE_API_KEY": "key-123"}
 JEV_DIR = DG / "jev"

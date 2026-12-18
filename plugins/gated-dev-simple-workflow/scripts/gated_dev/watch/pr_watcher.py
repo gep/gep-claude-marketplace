@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from gated_dev.watch.feedback import FeedbackDetector
+from gated_dev.watch.feedback_detector import FeedbackDetector
 from gated_dev.watch.pr_client import PrClient
 
 

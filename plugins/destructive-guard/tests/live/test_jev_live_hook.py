@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from dg_testkit.hook import HookRunner
+from dg_testkit.hook_runner import HookRunner
 from dg_testkit.live_jev import LiveJev
 
 pytestmark = pytest.mark.live_jev

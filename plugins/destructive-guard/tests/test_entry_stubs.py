@@ -5,9 +5,9 @@ import subprocess
 import pytest
 
 from dg_testkit import DG
-from dg_testkit.envs import IsolatedEnv
+from dg_testkit.entry_stubs import EntryStubs
+from dg_testkit.isolated_env import IsolatedEnv
 from dg_testkit.pythons import Pythons
-from dg_testkit.stubs import EntryStubs
 
 STUBS = EntryStubs.stubs_of(DG)
 

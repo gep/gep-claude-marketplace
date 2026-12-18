@@ -22,7 +22,7 @@ Lean model (formal/SimpleGate.lean) -> code; tests/test_lean_conformance.py chec
 | `consult q p (enabled s)`             | the loop in `GateHook.decide` (first answer, else all failures)  |
 | `judge c (.answer r)`                 | `JevJudge.judge` (reason names the backend)                      |
 | `judge c (.down w)` (last `w`)        | `HookOut.unavailable(*failures)` (warning = last failure's kind) |
-| `HookOut`, `Down`                     | `outcome.HookOut`, `down.Down`                                   |
+| `HookOut`, `Down`                     | `hook_out.HookOut`, `down.Down`                                   |
 """
 
 import json
@@ -34,12 +34,12 @@ from typing import Any, BinaryIO
 
 from .down import Down
 from .failure import Failure
-from .jev.client import JevClient
-from .jev.judge import JevJudge
-from .jev.request import JevRequest
+from .gate_log import GateLog
+from .hook_out import HookOut
+from .jev.jev_client import JevClient
+from .jev.jev_judge import JevJudge
+from .jev.jev_request import JevRequest
 from .jev_config_error import JevConfigError
-from .log import GateLog
-from .outcome import HookOut
 
 
 class GateHook:
@@ -131,7 +131,7 @@ class GateHook:
 
     @classmethod
     def main(cls, stdin: BinaryIO | None = None, env: Mapping[str, str] | None = None) -> int:
-        from .config import GateConfig
+        from .gate_config import GateConfig
         from .jev.backends import Backends
 
         stdin = sys.stdin.buffer if stdin is None else stdin

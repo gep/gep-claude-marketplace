@@ -5,8 +5,8 @@ import shutil
 import subprocess
 
 from gd_testkit import GD
-from gd_testkit.envs import IsolatedEnv
-from gd_testkit.fakebin import FakeBin
+from gd_testkit.fake_bin import FakeBin
+from gd_testkit.isolated_env import IsolatedEnv
 from gd_testkit.pythons import Pythons
 
 RUN_PYTHON = GD / "hooks" / "run-python.sh"

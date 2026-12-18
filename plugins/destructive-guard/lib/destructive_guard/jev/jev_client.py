@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 
-from .request import JevRequest
+from .jev_request import JevRequest
 
 
 class JevClient:

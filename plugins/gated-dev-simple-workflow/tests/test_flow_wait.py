@@ -1,4 +1,4 @@
-"""Units of the flow waiter and CLI (gated_dev.flow.waiter, gated_dev.flow.cli): fake git, gh, launcher and clock."""
+"""Units of the flow waiter and CLI (gated_dev.flow.flow_waiter, gated_dev.flow.flow_cli): fake git, gh, launcher and clock."""
 
 import json
 import os
@@ -7,9 +7,9 @@ from datetime import timedelta
 
 import pytest
 
-from gated_dev.flow.cli import FlowCli
-from gated_dev.flow.state import FlowState
-from gated_dev.flow.waiter import FlowWaiter
+from gated_dev.flow.flow_cli import FlowCli
+from gated_dev.flow.flow_state import FlowState
+from gated_dev.flow.flow_waiter import FlowWaiter
 from gated_dev.launch_error import LaunchError
 from gd_testkit.flow_cli_runner import FlowCliRunner
 from gd_testkit.flow_clock import FlowClock

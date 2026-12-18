@@ -5,9 +5,9 @@ import subprocess
 from pathlib import Path
 
 from gd_testkit.entrypoints import Entrypoints
-from gd_testkit.envs import IsolatedEnv
-from gd_testkit.fakebin import FakeBin
-from gd_testkit.gitrepo import GitRepo
+from gd_testkit.fake_bin import FakeBin
+from gd_testkit.git_repo import GitRepo
+from gd_testkit.isolated_env import IsolatedEnv
 from gd_testkit.launch_result import LaunchResult
 
 

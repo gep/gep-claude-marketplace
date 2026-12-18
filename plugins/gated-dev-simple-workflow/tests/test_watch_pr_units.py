@@ -3,10 +3,10 @@
 import json
 from datetime import UTC, datetime, timedelta
 
-from gated_dev.watch.cli import WatchPrCli
-from gated_dev.watch.feedback import FeedbackDetector
+from gated_dev.watch.feedback_detector import FeedbackDetector
 from gated_dev.watch.pr_client import PrClient
-from gated_dev.watch.watcher import PrWatcher
+from gated_dev.watch.pr_watcher import PrWatcher
+from gated_dev.watch.watch_pr_cli import WatchPrCli
 
 PR_URL = "https://github.com/o/r/pull/7"
 T0 = "2026-10-22T08:00:00Z"

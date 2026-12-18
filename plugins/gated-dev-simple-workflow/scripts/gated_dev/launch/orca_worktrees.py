@@ -6,9 +6,9 @@ import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from gated_dev.launch.naming import LaunchNaming
+from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch_error import LaunchError
-from gated_dev.process import ProcessRunner
+from gated_dev.process_runner import ProcessRunner
 
 
 class OrcaWorktrees:

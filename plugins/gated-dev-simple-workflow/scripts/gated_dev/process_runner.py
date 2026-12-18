@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from gated_dev.completed_run import CompletedRun
-from gated_dev.launch.naming import LaunchNaming
+from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch_error import LaunchError
 
 Run = Callable[[str, list[str]], CompletedRun]

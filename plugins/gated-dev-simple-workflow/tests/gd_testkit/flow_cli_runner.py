@@ -2,8 +2,8 @@
 
 import json
 
-from gated_dev.flow.cli import FlowCli
-from gated_dev.launch.launcher import TicketLauncher
+from gated_dev.flow.flow_cli import FlowCli
+from gated_dev.launch.ticket_launcher import TicketLauncher
 
 
 class FlowCliRunner:

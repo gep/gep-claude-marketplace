@@ -10,11 +10,11 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from gated_dev.launch.launcher import TicketLauncher
-from gated_dev.launch.naming import LaunchNaming
+from gated_dev.launch.launch_naming import LaunchNaming
+from gated_dev.launch.ticket_launcher import TicketLauncher
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
-from gated_dev.process import ProcessRunner
+from gated_dev.process_runner import ProcessRunner
 
 
 class LaunchCli:

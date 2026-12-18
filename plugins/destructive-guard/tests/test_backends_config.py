@@ -3,7 +3,7 @@
 import pytest
 
 from destructive_guard.jev.backends import Backends
-from destructive_guard.jev.client import JevClient
+from destructive_guard.jev.jev_client import JevClient
 from destructive_guard.jev_config_error import JevConfigError
 
 KEY = {"TYPESAFE_API_KEY": "k-fictional"}

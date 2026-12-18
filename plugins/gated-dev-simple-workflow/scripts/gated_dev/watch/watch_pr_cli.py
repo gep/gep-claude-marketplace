@@ -11,7 +11,7 @@ import os
 import sys
 from typing import Any, ClassVar
 
-from gated_dev.watch.watcher import PrWatcher
+from gated_dev.watch.pr_watcher import PrWatcher
 
 
 class WatchPrCli:

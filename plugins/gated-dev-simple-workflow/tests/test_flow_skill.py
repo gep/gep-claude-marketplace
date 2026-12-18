@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from gated_dev.flow.cli import FlowCli
+from gated_dev.flow.flow_cli import FlowCli
 
 PLUGIN = Path(__file__).resolve().parents[1]
 DOCS = [PLUGIN / "skills/ticket-flow/SKILL.md", PLUGIN / "skills/ticket/references/flow.md"]

@@ -8,7 +8,7 @@ import re
 import pytest
 
 from dg_testkit import DG, REPO
-from dg_testkit.hook import HookRunner
+from dg_testkit.hook_runner import HookRunner
 from dg_testkit.jev_mock import JevMock
 from dg_testkit.pythons import Pythons
 
@@ -309,7 +309,7 @@ def test_engine_crash_halts_with_internal_error(tmp_path, jev):
         "crash.sh",
         f'exec {json.dumps(Pythons.require_new_python(os.environ))} -I -c '
         '"import sys; sys.path.insert(0, sys.argv[1]); '
-        "from destructive_guard.hook import GateHook; "
+        "from destructive_guard.gate_hook import GateHook; "
         "GateHook.decide = classmethod(lambda cls, *a: 1 / 0); "
         'sys.exit(GateHook.main())" '
         f"{json.dumps(str(DG / 'lib'))}",

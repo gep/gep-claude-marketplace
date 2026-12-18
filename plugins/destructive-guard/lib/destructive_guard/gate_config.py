@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from .config_error import ConfigError
-from .paths import ProjectDir
+from .project_dir import ProjectDir
 
 
 class GateConfig:

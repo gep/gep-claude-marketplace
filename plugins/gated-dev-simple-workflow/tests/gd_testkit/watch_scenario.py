@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from gd_testkit.fakebin import FakeBin
+from gd_testkit.fake_bin import FakeBin
 from gd_testkit.gh_fail import GhFail
 
 

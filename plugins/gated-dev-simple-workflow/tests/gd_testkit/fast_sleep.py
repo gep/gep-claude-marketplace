@@ -1,6 +1,6 @@
 """Runner for the watcher tests: every time.sleep returns at once.
 
-`python -I _fast_sleep.py <script> [args...]` appends each requested delay (milliseconds, one
+`python -I fast_sleep.py <script> [args...]` appends each requested delay (milliseconds, one
 per line) to the file named by GD_TEST_SLEEP_LOG, then runs <script> as __main__ so its own
 version check and path logic run unchanged.
 """

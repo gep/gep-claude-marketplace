@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from destructive_guard.jev.prompt import JevPrompt
+from destructive_guard.jev.jev_prompt import JevPrompt
 from dg_testkit.live_jev import LiveJev
 
 pytestmark = pytest.mark.live_jev

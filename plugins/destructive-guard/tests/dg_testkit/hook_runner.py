@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from .entrypoints import Entrypoints
-from .envs import IsolatedEnv
 from .hook_result import HookResult
+from .isolated_env import IsolatedEnv
 
 
 class HookRunner:

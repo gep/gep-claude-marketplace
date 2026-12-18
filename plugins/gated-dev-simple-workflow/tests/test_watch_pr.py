@@ -14,9 +14,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from gd_testkit.entrypoints import Entrypoints
-from gd_testkit.envs import IsolatedEnv
-from gd_testkit.fakebin import FakeBin
+from gd_testkit.fake_bin import FakeBin
 from gd_testkit.gh_fail import GhFail
+from gd_testkit.isolated_env import IsolatedEnv
 from gd_testkit.watch_scenario import WatchScenario
 
 PR_URL = WatchScenario.PR_URL

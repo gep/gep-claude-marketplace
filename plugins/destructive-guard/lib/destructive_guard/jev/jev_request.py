@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from .prompt import JevPrompt
+from .jev_prompt import JevPrompt
 from .redactor import Redactor
 
 

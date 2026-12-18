@@ -5,7 +5,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from gated_dev.launch.naming import LaunchNaming
+from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch_error import LaunchError
 
 
@@ -53,7 +53,7 @@ class TerminalCommands:
         if not isinstance(cwd, str) or not os.path.isabs(cwd) or re.search(r"[\n\r\0]", cwd):
             raise LaunchError(f"cwd must be an absolute path: {LaunchNaming._json(cwd)}")
         # Imported here: cli imports the launcher, which imports this module.
-        from gated_dev.launch.cli import LaunchCli
+        from gated_dev.launch.launch_cli import LaunchCli
 
         LaunchCli.check_ticket_args(args)
         if not isinstance(remote_control, bool):
