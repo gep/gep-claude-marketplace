@@ -555,7 +555,5 @@ taken with the author:
 - Statically nothing is caught any more: the classifier (Clef or Jev) judges
   the text of the command or MCP input. Destructive work hidden in a script (`bash cleanup.sh`),
   `psql -f file.sql` or a SQL file fed to a client is invisible to it.
-- The built-in prompts still tell the classifier that a `scripts` field may be
-  present; the gate no longer sends one.
 - The interactive display of the halt was verified with `claude -p` only (no
   TTY).
