@@ -400,8 +400,9 @@ Decisions that still bind:
 - **Configured only through env variables.** Files are referenced *by* env
   variables (`GATE_JEV_PROMPT`, `GATE_LOG`), never required. Relative paths
   resolve against `CLAUDE_PROJECT_DIR`, else the git root.
-- **Asks or has no opinion, never allows.** This held for every version and is
-  now a proved thesis (S1, S5).
+- **Never allows.** The gate asks or has no opinion, and since 3.0 it denies
+  only to halt a call it cannot check. This held for every version and is now a
+  proved thesis (S1, S5).
 - **The `.env` guard lives here,** off by default since 3.0 (D21).
 - **Public repo hygiene.** No source-project names, no provider-specific
   prompts, and no named MCP servers. Tests use fictional tools (`cloudctl`,
@@ -434,8 +435,8 @@ no JavaScript at all. Behaviour didn't change. How:
 ### Class refactor (November 2026)
 
 Every function moved into a class, one class per file, with no change in
-behaviour. Each exception has its own file too (`config_error.py`, `jev_config_error.py`; until 1.1.1 they shared `errors.py`). Most of this code was
-deleted again in 1.0; what remains (`jev/`, `config.py`, `hook.py`, the
+behaviour. Each exception has its own file too (`config_error.py`, `backend_config_error.py`; until 1.1.1 they shared `errors.py`). Most of this code was
+deleted again in 1.0; what remains (now `classifier/`, `gate_config.py`, `gate_hook.py`, the
 class-per-file layout) keeps the shape.
 
 In 3.0.3 the multi-class `jev/backends.py` and `outcome.py` were split and every module was renamed
@@ -455,7 +456,7 @@ subclass by backend name.
 
 A Lean 4 model of the gate was built first (November 2026), before the code was
 changed to match it. An earlier plan to model the 0.8 rule gate was dropped
-unbuilt. The model's theses S1-S12 (S1-S10 in 1.0, S11-S12 added with Clef) are machine-checked, CI builds it with
+unbuilt. The model's theses are machine-checked (S1-S10 in 1.0, S11-S12 added with Clef in 2.0, cut down to S1-S9 in 3.0), CI builds it with
 `lake build --wfail`, the code files carry model-to-code tables, and
 `tests/test_lean_conformance.py` runs the real hook against the model. Where
 code and model disagree, fix the model first, then the code.
@@ -551,8 +552,8 @@ taken with the author:
 
 ### Known gaps
 
-- Statically nothing is caught any more: Jev judges the text of the command
-  or MCP input. Destructive work hidden in a script (`bash cleanup.sh`),
+- Statically nothing is caught any more: the classifier (Clef or Jev) judges
+  the text of the command or MCP input. Destructive work hidden in a script (`bash cleanup.sh`),
   `psql -f file.sql` or a SQL file fed to a client is invisible to it.
 - The built-in prompts still tell the classifier that a `scripts` field may be
   present; the gate no longer sends one.
