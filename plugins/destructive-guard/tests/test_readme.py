@@ -9,7 +9,7 @@ from dg_testkit import DG
 README = (DG / "README.md").read_text()
 # Variables the hook wrapper and the tests use internally; not user settings.
 INTERNAL = {"GATE_INFRA_PYTHON"}
-ENV_NAME = re.compile(r"\b(?:GATE|TYPESAFE)_[A-Z_]*[A-Z]\b")
+ENV_NAME = re.compile(r"\b(?:GATE|TYPESAFE|DESTRUCTIVE_GATE)_[A-Z_]*[A-Z]\b")
 
 
 def env_names() -> list[str]:
@@ -40,7 +40,7 @@ def test_readme_documents_the_removed_variables_and_assumptions():
 
 
 @pytest.mark.parametrize(
-    "text", ["jev-unavailable:", "plugin-fault:", "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."]
+    "text", ["jev-unavailable:", "plugin-fault:", "DESTRUCTIVE_GATE_ENABLED=0 turns the whole plugin off."]
 )
 def test_readme_explains_the_ask_reasons(text):
     assert text in README

@@ -1,4 +1,4 @@
-"""The real gate.sh against the Lean model (formal/SimpleGate.lean): theses S1-S9 and every named example.
+"""The real gate.sh against the Lean model (formal/SimpleGate.lean): theses S1-S10 and every named example.
 
 Everything the tests know about the model comes from `formal/oracle.json`, which Lean writes
 (`lake exe oracle`, see formal/Oracle.lean); Python never reads Lean source and has no copy of the
@@ -28,7 +28,7 @@ LIB = DG / "lib"
 SECRETS = ["abc123xyz", "hunter2", "abcdefSECRET", "pw9"]
 SECRET_BASH = "curl -H 'Authorization: Bearer abcdefSECRET' https://user:pw9@host/x TOKEN=abc123xyz ls"
 SECRET_MCP = {"query": "SELECT 1", "password": "hunter2"}
-OFF_SWITCH = "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."
+OFF_SWITCH = "DESTRUCTIVE_GATE_ENABLED=0 turns the whole plugin off."
 # Values of GATE_*_ENABLED that mean off (the model's `BState.off`); the default is unset.
 OFF_VALUES = ["", "0", "false", "no", "off", " OFF "]
 
@@ -50,21 +50,23 @@ def result(r: list | None) -> Result | None:
     return None if r is None else (r[0], r[1])
 
 
-def row_key(clef: str, jev: str, call: str, q: dict[str, Result] | None) -> tuple:
-    return clef, jev, call, None if q is None else (q["clef"], q["jev"])
+def row_key(master: str, clef: str, jev: str, call: str, q: dict[str, Result] | None) -> tuple:
+    return master, clef, jev, call, None if q is None else (q["clef"], q["jev"])
 
 
 GRID: dict[tuple, Row] = {
-    row_key(r["clef"], r["jev"], r["call"], r["q"] and {b: result(r["q"][b]) for b in BACKENDS}): r
+    row_key(r["master"], r["clef"], r["jev"], r["call"], r["q"] and {b: result(r["q"][b]) for b in BACKENDS}): r
     for r in ORACLE["grid"]
 }
+# DESTRUCTIVE_GATE_ENABLED for each model `Master` (unset is the default, on).
+MASTER_ENV = {"on": {}, "off": {"DESTRUCTIVE_GATE_ENABLED": "0"}, "bad": {"DESTRUCTIVE_GATE_ENABLED": "maybe"}}
 EFFECTIVE = {(r["decision"], r["claude"]): r["out"] for r in ORACLE["effective"]}
 EXAMPLES: dict[str, Row] = {x["name"]: x for x in ORACLE["examples"]}
 
 
-def model(setting: tuple[str, str], call: str, q: dict[str, Result] | None = None) -> Row:
+def model(setting: tuple[str, str], call: str, q: dict[str, Result] | None = None, master: str = "on") -> Row:
     """The model's row for a concrete setting and call; `q` (each backend's result) for tool calls."""
-    return GRID[row_key(STATE[setting[0]], STATE[setting[1]], call, q if call == "tool" else None)]
+    return GRID[row_key(master, STATE[setting[0]], STATE[setting[1]], call, q if call == "tool" else None)]
 
 
 def effective(decision: str, claude: str) -> str:
@@ -320,6 +322,29 @@ def test_both_off_is_silent_and_starts_no_python(gate, jev, clef, tmp_path, valu
     assert jev.hits == clef.hits == 0
 
 
+@pytest.mark.parametrize("value", OFF_VALUES[1:])
+@pytest.mark.parametrize("setting", [BOTH, JEV_ONLY, ("off", "noKey"), ("badFlag", "badUrl")], ids="-".join)
+@pytest.mark.parametrize("stdin", [TOOLS["bash"], TOOLS["mcp"], "not json"])
+def test_master_off_is_silent_and_starts_no_python(gate, jev, clef, tmp_path, value, setting, stdin):
+    """S10: DESTRUCTIVE_GATE_ENABLED=0 -> no output, whatever the backends, and no Python is started."""
+    marker = tmp_path / "python-started"
+    fake = tmp_path / "python.sh"
+    fake.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    env = {"DESTRUCTIVE_GATE_ENABLED": value, "GATE_INFRA_PYTHON": str(fake)}
+    out = gate(setting, stdin, "risk-900", "risk-900", env)
+    check_theses(out, model(setting, "tool", q_of("risk-900", "risk-900"), master="off"))
+    assert not marker.exists()
+    assert jev.hits == clef.hits == 0
+
+
+@pytest.mark.parametrize("value", ["1", "true", " ON "])
+def test_master_on_is_the_default(gate, jev, value):
+    out = gate(JEV_ONLY, TOOLS["bash"], jev_case="risk-900", env={"DESTRUCTIVE_GATE_ENABLED": value})
+    check_theses(out, model(JEV_ONLY, "tool", q_of("risk-0", "risk-900")))
+    assert out.decision == "ask" and jev.hits == 1
+
+
 @pytest.mark.parametrize("setting", [JEV_ONLY, ("off", "noKey"), ("ok", "off")], ids="-".join)
 def test_non_gated_tool_needs_nothing(gate, jev, clef, setting):
     out = gate(setting, json.dumps({"tool_name": "Read", "tool_input": {"file_path": "/x"}}), "risk-900", "risk-900")
@@ -400,6 +425,10 @@ EXAMPLE_REASON = {
     "bad_input": "plugin-fault: bad hook input",
     "python_missing": "plugin-fault: no Python >= 3.14 found (set GATE_INFRA_PYTHON)",
     "crash": "plugin-fault: internal error (engine exit 1)",
+    "master_bad_halts": (
+        'clef-unavailable: DESTRUCTIVE_GATE_ENABLED must be 0 or 1, got "maybe"; '
+        'jev-unavailable: DESTRUCTIVE_GATE_ENABLED must be 0 or 1, got "maybe"'
+    ),
 }
 # Which mocks were contacted: name -> (clef hits, jev hits).
 EXAMPLE_HITS = {
@@ -411,6 +440,9 @@ EXAMPLE_HITS = {
     "clef_off_jev_ok": (0, 1),
     "clef_ok_jev_off": (1, 0),
     "env_mention_sent": (0, 1),
+    "master_off_silent": (0, 0),
+    "master_bad_halts": (0, 0),
+    "master_bad_both_off_silent": (0, 0),
 }
 
 
@@ -419,9 +451,9 @@ def test_example(name, gate, jev, clef, tmp_path):
     x = EXAMPLES[name]
     setting = tuple(BAD[b] if x[b] == "bad" else x[b] for b in BACKENDS)
     clef_case, jev_case = (CASE_OF[result(x["q"][b])] if x["q"] else "risk-0" for b in BACKENDS)
-    env = {}
-    if not x["enabled"]:
-        env = {"GATE_CLEF_ENABLED": "", "GATE_JEV_ENABLED": ""}  # the defaults
+    env = dict(MASTER_ENV[x["master"]])
+    if x["master"] == "on" and not x["enabled"]:
+        env |= {"GATE_CLEF_ENABLED": "", "GATE_JEV_ENABLED": ""}  # the defaults
     if x["escalate"] != 500:
         env["GATE_JEV_ESCALATE_THRESHOLD"] = f"{x['escalate'] / 1000:g}"
     if x["call"] == "pythonMissing":
@@ -460,14 +492,14 @@ def test_every_example_result_has_a_case():
 
 
 def test_grid_covers_every_input_the_tests_use():
-    """Every setting state, every plugin fault, and every pair of results the cases produce."""
+    """Every master and setting state, every plugin fault, and every pair of results the cases produce."""
     states = sorted(set(STATE.values()))
     results = sorted(set(CASE_OF))
-    for c, j in product(states, states):
+    for m, c, j in product(MASTER_ENV, states, states):
         for call in FAULTS:
-            assert row_key(c, j, call, None) in GRID
+            assert row_key(m, c, j, call, None) in GRID
         for rc, rj in product(results, results):
-            assert row_key(c, j, "tool", {"clef": rc, "jev": rj}) in GRID
+            assert row_key(m, c, j, "tool", {"clef": rc, "jev": rj}) in GRID
     assert len(GRID) == len(ORACLE["grid"]), "duplicate grid rows"
 
 

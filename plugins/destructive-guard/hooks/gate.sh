@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# PreToolUse gate wrapper: prints the engine's stdout. Both backends off (GATE_CLEF_ENABLED and
-# GATE_JEV_ENABLED unset or false): exits silently without starting Python, so Claude Code behaves as
-# without the plugin. On a plugin fault (no suitable Python, engine failed) it halts by itself:
+# PreToolUse gate wrapper: prints the engine's stdout. The plugin off (DESTRUCTIVE_GATE_ENABLED false)
+# or both backends off (GATE_CLEF_ENABLED and GATE_JEV_ENABLED unset or false): exits silently without
+# starting Python, so Claude Code behaves as without the plugin. On a plugin fault (no suitable Python, engine failed) it halts by itself:
 # deny + stop Claude with the error, so it needs no Python for that.
 dir="$(dirname "$0")"
 off() {
@@ -10,10 +10,13 @@ off() {
   esac
   return 1
 }
+case "$(printf '%s' "${DESTRUCTIVE_GATE_ENABLED:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+  0|false|no|off) exit 0 ;;
+esac
 # Any other value (on, or unreadable) is decided by the engine.
 off "${GATE_CLEF_ENABLED:-}" && off "${GATE_JEV_ENABLED:-}" && exit 0
 fault() {
-  msg="destructive-guard: cannot check this call: $2. Claude was stopped. GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."
+  msg="destructive-guard: cannot check this call: $2. Claude was stopped. DESTRUCTIVE_GATE_ENABLED=0 turns the whole plugin off."
   printf '{"continue":false,"stopReason":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"plugin-fault: %s"},"systemMessage":"%s"}' "$msg" "$1" "$msg"
   exit 0
 }

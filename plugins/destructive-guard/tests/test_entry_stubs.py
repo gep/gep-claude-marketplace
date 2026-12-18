@@ -22,8 +22,8 @@ def test_old_python_gets_exit_3(old_python, stub):
     EntryStubs.check_old_python_exit_3(old_python, stub[0])
 
 
-def test_only_the_gate_entry_stub_ships():
-    assert sorted(p.name for p in (DG / "lib").glob("*.py")) == ["gate_main.py"]
+def test_only_the_gate_and_settings_entry_stubs_ship():
+    assert sorted(p.name for p in (DG / "lib").glob("*.py")) == ["gate_main.py", "settings_main.py"]
 
 
 @pytest.mark.parametrize(

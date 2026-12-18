@@ -9,7 +9,8 @@ It holds:
 * `examples`: the named `SimpleGate.examples`, each with the model's output (`examples_hold` proves
   it equals the expected one), plus the chain's result and the enabled backends;
 * `effective_examples` and `effective`: Claude Code's side, the named cases and the full table;
-* `grid`: `hook` over every setting (each backend off, bad or ok), every plugin fault, and for tool
+* `grid`: `hook` over every setting (the master switch on, off or bad, each backend off, bad or
+  ok), every plugin fault, and for tool
   calls every pair of results from `results` below. The tests look the expected output of each real
   run up here.
 
@@ -39,6 +40,9 @@ def result : JevResult → String
 def stateName : BState → String
   | .off => "off" | .bad => "bad" | .ok => "ok"
 
+def masterName : Master → String
+  | .off => "off" | .bad => "bad" | .on => "on"
+
 def backendName : Backend → String
   | .clef => "clef" | .jev => "jev"
 
@@ -67,6 +71,7 @@ def fields (escalate : Nat) (s : Setting) (call : Call) (rc rj : JevResult) (wit
     | _ => "null"
   let out := hook env₀ ⟨escalate⟩ s q call
   [ ("escalate", toString escalate),
+    ("master", str (masterName s.master)),
     ("clef", str (stateName s.clef)), ("jev", str (stateName s.jev)),
     ("call", str (callName call)),
     ("q", if withQ then obj [("clef", result rc), ("jev", result rj)] else "null"),
@@ -81,6 +86,7 @@ def exampleRow (x : Example) : String :=
     fields x.escalate x.setting x.call x.clef x.jev (x.call matches .tool _))
 
 def states : List BState := [.off, .bad, .ok]
+def masters : List Master := [.on, .off, .bad]
 
 /-- The classifier results the grid pairs up: the risks the tests can produce and every way a
 contacted backend can fail. -/
@@ -90,9 +96,10 @@ def results : List JevResult :=
 
 def grid : List String := Id.run do
   let mut rows := []
-  for c in states do
+  for m in masters do
+   for c in states do
     for j in states do
-      let s : Setting := ⟨c, j⟩
+      let s : Setting := ⟨m, c, j⟩
       for call in [Call.badInput, .pythonMissing, .crash] do
         rows := rows ++ [obj (fields 500 s call (.answer 0) (.answer 0) false)]
       for rc in results do

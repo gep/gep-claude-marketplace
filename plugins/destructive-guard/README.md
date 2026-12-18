@@ -11,6 +11,16 @@ A `PreToolUse` approval gate for Claude Code. It does one thing:
 2. **No classifier is enabled** (the default): the gate does nothing. Claude
    Code behaves exactly as it does without the plugin.
 
+**`DESTRUCTIVE_GATE_ENABLED=0` switches the whole plugin off**, whatever else
+is set: the gate, the `.env` guard and the session start hook all exit at once,
+without starting Python, and Claude Code behaves exactly as it does without
+the plugin. It is on by default.
+
+At each session start the plugin also adds the default settings it does not
+find yet to the settings file it is installed in, so every variable, including
+those a plugin update adds, shows up there with its default (see
+[Default settings](#default-settings)). That never changes a decision.
+
 There are two classifiers, tried in this order: **Clef** (a Jev-compatible
 decision model, typically served locally, for example with Ollama at
 `http://localhost:11434/v1/systemone`) and **Jev** (the hosted classifier,
@@ -57,23 +67,28 @@ once a classifier is enabled. The hook uses `GATE_INFRA_PYTHON` if set, else
 `plugin-fault: no Python >= 3.14 found`. Install 3.14 with Homebrew
 (`brew install python@3.14`), `uv python install 3.14`, pyenv or python.org,
 and set `GATE_INFRA_PYTHON` if it is not first on `PATH`. With no classifier
-enabled no Python is started.
+enabled no Python is started for a call; the session start hook that writes
+the default settings still starts it once per session (silent without Python;
+`GATE_WRITE_DEFAULTS=0` turns it off).
 
 ## How it works
 
-The plugin registers two hooks in `hooks/hooks.json`:
+The plugin registers three hooks in `hooks/hooks.json`:
 
 | Hook | Matches | Job |
 | --- | --- | --- |
 | `PreToolUse` → `hooks/gate.sh` | `Bash`, `mcp__.*` | Ask the enabled classifiers (Clef, then Jev) whether the call is risky; print `ask`, nothing, or the halt |
 | `PreToolUse` → `hooks/env-guard.sh` | `Read`, `Edit`, `Write` | With `GATE_ENV_GUARD=1`: block access to `.env` files |
+| `SessionStart` → `hooks/session-start.sh` | every session | Add the missing default settings to the install scope's settings file (see [Default settings](#default-settings)) |
 
 ### A Bash or MCP call
 
 ```mermaid
 flowchart TD
-    A["Claude wants to run a Bash command or MCP tool"] --> B{"GATE_CLEF_ENABLED or<br/>GATE_JEV_ENABLED on?"}
-    B -->|no| N["No decision:<br/>Claude Code as without the plugin"]
+    A["Claude wants to run a Bash command or MCP tool"] --> M{"DESTRUCTIVE_GATE_ENABLED<br/>off?"}
+    M -->|yes| N["No decision:<br/>Claude Code as without the plugin"]
+    M -->|no| B{"GATE_CLEF_ENABLED or<br/>GATE_JEV_ENABLED on?"}
+    B -->|no| N
     B -->|yes| C{"Python >= 3.14, hook input readable,<br/>no internal error?"}
     C -->|no| H["HALT: deny + stop Claude<br/>plugin-fault: ..."]
     C -->|yes| R["Redact secrets"]
@@ -110,7 +125,7 @@ Claude** (`permissionDecision: deny`, `continue: false`), and shows the error as
 `systemMessage`, for example:
 
 ```text
-destructive-guard: cannot check this call: Clef could not be reached; Jev is misconfigured (TYPESAFE_API_KEY is not set). Claude was stopped. GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off.
+destructive-guard: cannot check this call: Clef could not be reached; Jev is misconfigured (TYPESAFE_API_KEY is not set). Claude was stopped. DESTRUCTIVE_GATE_ENABLED=0 turns the whole plugin off.
 ```
 
 The halt is per call: your next prompt runs normally, and the next Bash or MCP
@@ -127,6 +142,7 @@ are blocked, `.env.example` is allowed. It is independent of the classifiers.
 
 | Call | Result |
 | --- | --- |
+| Any call or session, `DESTRUCTIVE_GATE_ENABLED=0` | nothing at all: no hook runs further, no Python is started |
 | Any call, no classifier enabled | nothing: Claude Code as without the plugin |
 | Bash command or MCP tool call, a classifier answers "risky" (risk above `GATE_JEV_ESCALATE_THRESHOLD`) | **ask**, reason `clef: <choice> p=... risk=...` or `jev: ...` (whoever answered) |
 | Same, the classifier answers "not risky" or is unsure | no decision: Claude Code's own permissions apply |
@@ -160,7 +176,7 @@ halt. That is what the formal model proves (see [Formal model](#formal-model)).
 
 Every error is shown with the halt and starts with
 `destructive-guard: cannot check this call:`; it ends with
-`GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off.`
+`DESTRUCTIVE_GATE_ENABLED=0 turns the whole plugin off.`
 
 | Error | What to do |
 | --- | --- |
@@ -184,9 +200,11 @@ current directory.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `DESTRUCTIVE_GATE_ENABLED` | `1` | `0` switches the whole plugin off: every hook (gate, `.env` guard, session start) exits at once and Claude Code behaves as without the plugin. Overrides every other variable. An unreadable value makes every enabled classifier misconfigured, so their calls halt. |
 | `GATE_CLEF_ENABLED` | `0` | `1` sends every Bash and MCP call to Clef. |
 | `GATE_JEV_ENABLED` | `0` | `1` sends every Bash and MCP call to Jev (after Clef, when Clef is enabled and gives no answer). |
 | `GATE_ENV_GUARD` | `0` | `1` blocks Read/Edit/Write of env files. Independent of the classifiers. |
+| `GATE_WRITE_DEFAULTS` | `1` | `0` stops writing the default settings at session start (see [Default settings](#default-settings)). A bad value is a notice only; nothing is written. |
 | `GATE_LOG` | unset | File to append one JSON line per checked call: `ts`, `tool`, `command` or `input` (redacted), `backend` (who answered, `null` when none), `fallback` (`[{backend, error, latencyMs}]`, the backends tried before), `probabilities`, `risk`, `usage`, `latencyMs` (all backends together), `decision` (`ask`/`deny`/`none`), `reason`, `warning`. Missing directories are created. Not logged: calls with no classifier enabled and plugin faults that stop before Python runs. |
 | `GATE_INFRA_PYTHON` | unset | Python interpreter for the hook (see [Install](#install)). A broken value is a plugin fault, with no fallback. |
 | `GATE_CLEF_URL` | `http://localhost:11434/v1/systemone` | Clef endpoint: `https`, or plain `http` only to `localhost`/`127.0.0.1`/`[::1]`. |
@@ -199,11 +217,11 @@ current directory.
 | `GATE_JEV_TIMEOUT_MS` | `1500` | Jev's own time budget including retries on 429/529, 1-30000. |
 | `GATE_JEV_ESCALATE_THRESHOLD` | `0.5` | Shared by both backends. Ask when the risk (the `ask` choices together) is above this, 0-1. |
 | `GATE_JEV_PROMPT` | `destructive` | Shared. Built-in prompt (`destructive`, `cloud-change`), a path to your own prompt JSON, or the prompt itself as inline JSON (a value starting with `{`). |
-| `GATE_JEV_INSTRUCTIONS` | unset | Shared. Replaces the prompt's question text. |
-| `GATE_JEV_ENVIRONMENT` | unset | Shared. Replaces `context.environment` (who runs the calls, and where). |
-| `GATE_JEV_CONTEXT` | unset | Shared. Replaces `context.project` (describe your project: what is precious, what is regenerable). |
-| `GATE_JEV_POLICY` | unset | Shared. Replaces `context.policy` (what needs a person). |
-| `GATE_JEV_INPUTS` | unset | Shared. Replaces `context.inputs` (what the fields of the call mean). |
+| `GATE_JEV_INSTRUCTIONS` | the prompt's text | Shared. Replaces the prompt's question text. |
+| `GATE_JEV_ENVIRONMENT` | the prompt's text | Shared. Replaces `context.environment` (who runs the calls, and where). |
+| `GATE_JEV_CONTEXT` | the prompt's text | Shared. Replaces `context.project` (describe your project: what is precious, what is regenerable). |
+| `GATE_JEV_POLICY` | the prompt's text | Shared. Replaces `context.policy` (what needs a person). |
+| `GATE_JEV_INPUTS` | the prompt's text | Shared. Replaces `context.inputs` (what the fields of the call mean). |
 
 Booleans accept `0/1`, `true/false`, `yes/no`, `on/off`; empty counts as unset.
 An invalid value makes the backend it belongs to misconfigured (an unreadable
@@ -211,10 +229,39 @@ An invalid value makes the backend it belongs to misconfigured (an unreadable
 makes every enabled backend misconfigured), so it gives no answer and the call
 halts unless another enabled backend answers.
 
-Removed variables (ignored): `GATE_ENABLED` (3.0: turning both classifiers off
-is the off switch), and from 0.8 `GATE_JEV`, `GATE_CHECKS`, `GATE_RULES_FILE`,
+Removed variables (ignored): `GATE_ENABLED` (3.0; since 3.0.3
+`DESTRUCTIVE_GATE_ENABLED` is the master switch), and from 0.8 `GATE_JEV`, `GATE_CHECKS`, `GATE_RULES_FILE`,
 `GATE_RULES`, `GATE_DISABLE_RULES`, `GATE_STRICT`, `GATE_JEV_ALLOW_THRESHOLD`,
 `GATE_JEV_CAN_LIFT`, `GATE_JEV_SCOPE`, `GATE_JEV_LOG`.
+
+### Default settings
+
+At session start the plugin adds every variable that has a default and is not
+set yet to the `env` block of the settings file it is installed in:
+`.claude/settings.local.json` for a local install, `.claude/settings.json` for
+a project install, `~/.claude/settings.json` (or
+`$CLAUDE_CONFIG_DIR/settings.json`) for a user install. The install scope is
+the most specific of these files whose `enabledPlugins` turns
+`destructive-guard@…` on. This runs whether or not a classifier is enabled, so
+after a plugin update its new variables appear there with their defaults, and
+the session message says once which ones were added.
+
+- A variable that is already set, in any settings file, in the shell or as an
+  empty value in that file, is never touched.
+- Variables without a default (`GATE_LOG`, `GATE_INFRA_PYTHON`,
+  `GATE_CLEF_API_KEY`, `TYPESAFE_API_KEY`) are not written.
+- The five prompt texts get the texts of the prompt `GATE_JEV_PROMPT` selects
+  at that moment (`destructive` by default).
+- **Written values are pinned.** A later plugin version with another default
+  does not change them, and in a project or local file they override your user
+  settings. This matters most for the prompt texts: they keep the wording of the
+  version that wrote them, and they override the texts of any prompt you pick
+  later with `GATE_JEV_PROMPT`. To pick another prompt, or to get a newer
+  wording, delete the five text variables; the next session writes the new
+  prompt's texts.
+- `GATE_WRITE_DEFAULTS=0` stops it, and so does `DESTRUCTIVE_GATE_ENABLED=0`
+  (the hook then exits before starting Python); a deleted variable is otherwise
+  added back at the next session.
 
 ## The classifiers: Clef and Jev
 
@@ -279,7 +326,7 @@ change:**
 | Situation | 2.0 | 3.0 |
 | --- | --- | --- |
 | Defaults | both backends on; every call asks without a local Clef or key | both off: the plugin does nothing |
-| Off switch | `GATE_ENABLED=0` | `GATE_CLEF_ENABLED=0` and `GATE_JEV_ENABLED=0` (the default) |
+| Off switch | `GATE_ENABLED=0` | `DESTRUCTIVE_GATE_ENABLED=0` (since 3.0.3); both classifiers off (the default) also leaves calls alone |
 | No enabled backend answers | ask with a warning | **halt**: deny + stop Claude, with the error |
 | Plugin fault | ask with a warning | **halt** (with a classifier enabled) |
 | Misconfigured enabled backend | skipped silently; halt when nothing usable | gives no answer; halts when no other backend answers |
@@ -304,8 +351,8 @@ and, for the file guard, `GATE_ENV_GUARD=1`.
 - **It asks too often or too rarely.** Move `GATE_JEV_ESCALATE_THRESHOLD`
   (lower = more asks) or describe your project with `GATE_JEV_CONTEXT` and
   `GATE_JEV_POLICY`.
-- **Turn it off for one project:** `"GATE_CLEF_ENABLED": "0"` and
-  `"GATE_JEV_ENABLED": "0"` in that project's `.claude/settings.json` `env`.
+- **Turn it off for one project:** `"DESTRUCTIVE_GATE_ENABLED": "0"` in that
+  project's `.claude/settings.json` (or `.claude/settings.local.json`) `env`.
 
 ## Development
 
@@ -331,7 +378,9 @@ model change (CI fails when it is stale).
 | `hooks/hooks.json` | `Bash\|mcp__.*` -> `gate.sh`; `Read\|Edit\|Write` -> `env-guard.sh` |
 | `hooks/gate.sh` | Exits silently with no classifier enabled; interpreter lookup, runs the hook; halts on a plugin fault (no Python, engine failure) |
 | `hooks/env-guard.sh` | Env-file guard (`GATE_ENV_GUARD=1`) |
-| `lib/gate_main.py` | Entry stub (checks the Python version, then the package) |
+| `hooks/session-start.sh` | Session start: writes the missing default settings (`GATE_WRITE_DEFAULTS=0` turns it off) |
+| `lib/gate_main.py`, `lib/settings_main.py` | Entry stubs of the gate and the session start hook (check the Python version, then the package) |
+| `lib/destructive_guard/settings_defaults.py` | `SettingsDefaults`: the defaults and the install scope's settings file |
 | `lib/destructive_guard/gate_config.py` | Env flags (`GATE_CLEF_ENABLED`, `GATE_JEV_ENABLED`, `GATE_ENV_GUARD`) and `GATE_LOG` |
 | `lib/destructive_guard/gate_hook.py` | `GateHook`: the model's `hook` function (the fallback chain) |
 | `lib/destructive_guard/hook_out.py`, `down.py` | `HookOut` (cannot represent allow; deny only for the halt) and `Down` |
@@ -345,14 +394,16 @@ model change (CI fails when it is stale).
 ### Formal model
 
 `formal/SimpleGate.lean` is a Lean 4 model of the gate. It proves theses
-S1-S9: the hook never allows (S1); with no classifier enabled it prints nothing
+S1-S10: the hook never allows (S1); with no classifier enabled it prints nothing
 and the permission is exactly Claude Code's own (S2); it asks exactly when an
 enabled classifier answered risky (S3); it denies exactly when a classifier is
 enabled and the call could not be checked, and a warning comes only with that
 deny (S4, S8); it can only add prompts or deny (S5); lowering the threshold
 never removes an ask (S6); the backends see only redacted payloads, and a
 misconfigured backend is never contacted (S7); Clef answers first and Jev takes
-over when Clef gives no answer (S9). The code files carry tables mapping each
+over when Clef gives no answer (S9); with `DESTRUCTIVE_GATE_ENABLED=0` it
+prints nothing whatever the backends, and an unreadable value contacts no
+backend (S10). The code files carry tables mapping each
 Lean function to the code that implements it.
 
 The tests never read Lean source and keep no copy of the model. The named
@@ -389,7 +440,9 @@ touches hooks or permissions.
 | A10 | `PreToolUse` `permissionDecision: "deny"` with `continue: false` and `stopReason`: the call does not run and Claude stops, also with an allow rule and in bypass mode. | verified | [hooks: PreToolUse decision control](https://code.claude.com/docs/en/hooks#pretooluse-decision-control) |
 
 A8 and A9 (`SessionStart`, `UserPromptSubmit`) were dropped in 3.0 together
-with those hooks. If A1 or A4 stopped holding, the gate could not ask on
+with those hooks. The session start hook that writes the default settings came
+back in 3.0.3 outside the model: it never decides anything, and its
+`systemMessage` is only a notice. If A1 or A4 stopped holding, the gate could not ask on
 allow-listed commands or in bypass mode; S5 would still hold, because the
 plugin never allows. If A10 stopped holding, the halt would deny the call
 without stopping Claude.
@@ -467,7 +520,7 @@ subclass by backend name.
 
 A Lean 4 model of the gate was built first (November 2026), before the code was
 changed to match it. An earlier plan to model the 0.8 rule gate was dropped
-unbuilt. The model's theses are machine-checked (S1-S10 in 1.0, S11-S12 added with Clef in 2.0, cut down to S1-S9 in 3.0), CI builds it with
+unbuilt. The model's theses are machine-checked (S1-S10 in 1.0, S11-S12 added with Clef in 2.0, cut down to S1-S9 in 3.0, S10 added with the master switch in 3.0.3), CI builds it with
 `lake build --wfail`, the code files carry model-to-code tables, and
 `tests/test_lean_conformance.py` runs the real hook against the model. Where
 code and model disagree, fix the model first, then the code.
@@ -560,6 +613,8 @@ taken with the author:
 | D22 | Dry-run (`/destructive-guard:check`) | Removed, and with it the workflow's `dryRunGate` and `Gate` column. Supersedes D5, D6. |
 | D23 | Lean model | Cut down to the new hook (S1-S9); A8 and A9 dropped. |
 | D24 | How the tests know the model (3.0.1) | Lean exports it: the examples became proved data, `lake exe oracle` writes them and a grid of outputs to `oracle.json`, and the tests read only that. The hand-written Python copy of the model and the parsing of `.lean` text were removed. |
+| D25 | Show the settings and the new ones of an update (3.0.3) | Brings back upstream's 1.1 settings writer on a `SessionStart` hook, for the 3.0 variables: every variable with a default is added to the install scope's settings file when it is missing, whether or not a classifier is enabled. The prompt texts are written with the selected prompt's text and pinned like every other value. `GATE_WRITE_DEFAULTS=0` turns it off. Partly reverses D20's "no session start hook"; the hook only writes settings and decides nothing. |
+| D26 | One switch for the whole plugin (3.0.3) | `DESTRUCTIVE_GATE_ENABLED` (default on, named for the plugin so it cannot clash with other tools' `GATE_*`): `0` makes all three hooks exit at once in bash, so Claude Code behaves as without the plugin; it overrides every other variable. An unreadable value makes every enabled backend misconfigured (they halt), like an unreadable backend flag. Modelled as `Setting.master` (S10). Partly reverses D19's "both off is the off switch"; the old `GATE_ENABLED` stays ignored. |
 
 ### Known gaps
 

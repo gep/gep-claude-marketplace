@@ -23,7 +23,7 @@ def halt(reason: str, error: str) -> dict:
     """The halt as gate.sh prints it: deny + stop Claude, the error in stopReason and systemMessage."""
     message = (
         f"destructive-guard: cannot check this call: {error}. Claude was stopped. "
-        "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."
+        "DESTRUCTIVE_GATE_ENABLED=0 turns the whole plugin off."
     )
     return {
         "continue": False,
@@ -336,11 +336,14 @@ def test_hook_registered_for_bash_and_mcp_only():
     )
 
 
-def test_only_pre_tool_use_hooks_are_registered():
-    # 3.0 dropped the SessionStart and UserPromptSubmit hooks.
+def test_registered_hooks():
+    # 3.0 dropped the SessionStart and UserPromptSubmit hooks; 3.0.3 brought SessionStart back, only to
+    # write the default settings (session-start.sh). It never decides a call.
     hooks = json.loads((DG / "hooks" / "hooks.json").read_text())["hooks"]
-    assert list(hooks) == ["PreToolUse"]
+    assert sorted(hooks) == ["PreToolUse", "SessionStart"]
     assert sorted(e["matcher"] for e in hooks["PreToolUse"]) == ["Bash|mcp__.*", "Read|Edit|Write"]
+    commands = [h["command"] for e in hooks["SessionStart"] for h in e["hooks"]]
+    assert commands == ['bash "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh"']
 
 
 def _raw_bash(command: bytes, cwd) -> bytes:

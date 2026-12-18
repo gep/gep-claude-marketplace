@@ -8,7 +8,7 @@ from destructive_guard.down import Down
 from destructive_guard.failure import Failure
 from destructive_guard.hook_out import HookOut
 
-OFF = "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."
+OFF = "DESTRUCTIVE_GATE_ENABLED=0 turns the whole plugin off."
 
 
 def halt_message(error: str) -> str:

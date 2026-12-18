@@ -43,6 +43,16 @@ def test_off_by_default_and_unless_switched_on(tool, value):
     assert status(Entrypoints.env_guard(), "/p/.env", {"GATE_ENV_GUARD": value}, tool=tool) == 0
 
 
+@pytest.mark.parametrize("value", ["0", "false", " OFF "])
+def test_plugin_off_turns_the_guard_off(value):
+    assert status(Entrypoints.env_guard(), "/p/.env", {"DESTRUCTIVE_GATE_ENABLED": value}) == 0
+
+
+@pytest.mark.parametrize("value", ["1", "maybe"])
+def test_plugin_on_or_unreadable_keeps_the_guard(value):
+    assert status(Entrypoints.env_guard(), "/p/.env", {"DESTRUCTIVE_GATE_ENABLED": value}) == 2
+
+
 def test_registered_for_read_edit_write():
     hooks = json.loads((DG / "hooks" / "hooks.json").read_text())["hooks"]["PreToolUse"]
     [entry] = [e for e in hooks if e["matcher"] == "Read|Edit|Write"]

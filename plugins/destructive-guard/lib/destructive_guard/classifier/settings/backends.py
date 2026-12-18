@@ -9,6 +9,7 @@ Model -> code (formal/SimpleGate.lean, `BState`, `Setting`, `enabled`):
 | `BState.bad`                           | `kind == "bad"`, `error` a `BackendConfigError` naming the problem          |
 | `BState.ok`                            | `kind == "ok"`, `config` the settings dict                              |
 | `Setting`                              | `Backends` (`clef`, `jev` states)                                       |
+| `Setting.master`, `Setting.state`      | `DESTRUCTIVE_GATE_ENABLED` in `Backends.read`: off -> both `off`; unreadable -> enabled ones `bad` |
 | `enabled s`                            | `Backends.enabled` (the non-`off` states, Clef first)                   |
 
 A bad shared value (threshold, prompt) makes every enabled backend `bad`; an unreadable
@@ -56,6 +57,8 @@ class Backends:
         key_required=True,
     )
     SPECS = (CLEF, JEV)
+    # The plugin's master switch (default on).
+    MASTER = "DESTRUCTIVE_GATE_ENABLED"
     ORDER = tuple(s.name for s in SPECS)
 
     def __init__(self, clef: BackendState, jev: BackendState) -> None:
@@ -79,6 +82,14 @@ class Backends:
     def read(cls, env: Mapping[str, str], *, cwd: str | Path | None = None) -> Backends:
         """env -> both backends' states. Never raises for a setting: a bad one is that backend's `bad` state."""
         cwd = cwd if cwd is not None else os.getcwd()
+        # Lean `Setting.master`: off turns every backend off; an unreadable value makes every enabled
+        # backend misconfigured (`Setting.state`).
+        try:
+            if not GateConfig.flag(env, cls.MASTER, True):
+                return cls(BackendState("off"), BackendState("off"))
+            master_error = None
+        except ConfigError as e:
+            master_error = str(e)
         shared = SharedSettings(env, cwd)
         states = {}
         for spec in cls.SPECS:
@@ -95,4 +106,9 @@ class Backends:
                 states[spec.name] = BackendState("ok", config=BackendConfig.read(spec, env, shared))
             except BackendConfigError as e:
                 states[spec.name] = BackendState("bad", error=e.for_backend(spec.name))
+        if master_error is not None:
+            states = {
+                n: st if st.kind == "off" else BackendState("bad", error=BackendConfigError(master_error).for_backend(n))
+                for n, st in states.items()
+            }
         return cls(states["clef"], states["jev"])

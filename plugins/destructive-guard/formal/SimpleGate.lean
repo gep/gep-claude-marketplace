@@ -3,10 +3,13 @@
 
 Model of the `destructive-guard` gate (3.0):
 
+0. The master switch `DESTRUCTIVE_GATE_ENABLED` (default on): `off` turns every backend off, `bad` (an
+   unreadable value) makes every enabled backend misconfigured.
 1. Two classifier backends in a fixed order, Clef first, Jev second. Each one is `off`
    (`GATE_*_ENABLED` unset or false, the default), `bad` (enabled but misconfigured: no key, bad
    URL, prompt, value or an unreadable flag) or `ok`. The enabled ones are `bad` or `ok`.
-2. No backend enabled → the hook prints nothing: Claude Code behaves as without the plugin.
+2. No backend enabled (so also with `DESTRUCTIVE_GATE_ENABLED=0`) → the hook prints nothing: Claude Code
+   behaves as without the plugin.
 3. Otherwise call → the enabled backends in order (redacted) → the first answer decides: risky:
    `ask` / not risky: no decision, so Claude Code's own permissions apply. A backend that gives
    no answer (misconfigured, timeout, HTTP error, network error, malformed answer) falls through
@@ -30,6 +33,7 @@ Everything sent is redacted first.
 | S7 | `sees_only_redacted` | The outcome depends on the backends only through redacted payloads sent to `ok` backends. |
 | S8 | `unavailable_halts` | Every enabled backend without an answer ⇒ deny: unreachable classifiers never silently let a call through. |
 | S9 | `clef_first`, `falls_back`, `skips_off` | Clef answering decides; Clef without an answer and Jev enabled ⇒ Jev's answer is judged; a Clef that is off is skipped. |
+| S10 | `master_off`, `master_bad` | `DESTRUCTIVE_GATE_ENABLED=0` ⇒ the hook prints nothing and the permission is exactly Claude Code's own, whatever the backends; an unreadable `DESTRUCTIVE_GATE_ENABLED` never contacts a backend. |
 
 ## Assumptions about Claude Code (not proved by Lean)
 
@@ -47,7 +51,8 @@ Claude Code version are in the table at the end of this comment.
 * A7 One `PreToolUse` output may carry both `systemMessage` and
   `hookSpecificOutput.permissionDecision`; both take effect.
 * A8, A9 (`SessionStart` and `UserPromptSubmit`) were dropped in 3.0 with the
-  session halt; the plugin no longer has those hooks.
+  session halt. 3.0.3 has a `SessionStart` hook again, outside this model: it only
+  writes default settings and decides nothing.
 * A10 `PreToolUse` printing `permissionDecision: "deny"` with `continue: false`
   and `stopReason`: the call does not run and Claude stops; this wins over a
   settings `allow` rule and over `bypassPermissions` (C0).
@@ -105,14 +110,31 @@ inductive BState where
   | off | bad | ok
   deriving DecidableEq, Repr
 
+/-- `DESTRUCTIVE_GATE_ENABLED`: on (the default), off, or an unreadable value. -/
+inductive Master where
+  | off | bad | on
+  deriving DecidableEq, Repr
+
+/-- The master switch and each backend's own configuration (`GATE_*_ENABLED` and its settings). -/
 structure Setting where
+  master : Master
   clef : BState
   jev : BState
   deriving DecidableEq, Repr
 
-def Setting.state (s : Setting) : Backend → BState
+/-- A backend's own configuration, before the master switch. -/
+def Setting.raw (s : Setting) : Backend → BState
   | .clef => s.clef
   | .jev => s.jev
+
+/-- A backend's effective state: the master switch off turns it off; an unreadable master makes an
+enabled backend misconfigured. -/
+def Setting.state (s : Setting) (b : Backend) : BState :=
+  match s.master, s.raw b with
+  | .off, _ => .off
+  | .bad, .off => .off
+  | .bad, _ => .bad
+  | .on, r => r
 
 def order : List Backend := [.clef, .jev]
 
@@ -242,9 +264,9 @@ theorem consult_all_down (q : Backend → String → JevResult) (x : String) :
     simpa [consult, hw] using hr
 
 theorem enabled_eq (s : Setting) :
-    enabled s = (if s.clef = .off then [] else [Backend.clef]) ++
-                (if s.jev = .off then [] else [Backend.jev]) := by
-  cases hc : s.clef <;> cases hj : s.jev <;> simp [enabled, order, Setting.state, hc, hj]
+    enabled s = (if s.state .clef = .off then [] else [Backend.clef]) ++
+                (if s.state .jev = .off then [] else [Backend.jev]) := by
+  cases hc : s.state .clef <;> cases hj : s.state .jev <;> simp [enabled, order, hc, hj]
 
 /-! ## Theses -/
 
@@ -332,14 +354,14 @@ theorem unavailable_halts (e : Env) (c : Config) (s : Setting)
 
 /-- S9: a Clef that answers decides; Jev is not consulted. -/
 theorem clef_first (e : Env) (c : Config) (s : Setting) (q : Backend → String → JevResult)
-    (p : String) (k : Nat) (hc : s.clef = .ok) (hq : q .clef (e.redact p) = .answer k) :
+    (p : String) (k : Nat) (hc : s.state .clef = .ok) (hq : q .clef (e.redact p) = .answer k) :
     hook e c s q (.tool p) = judge c (.answer k) := by
-  have hcq : query s q .clef (e.redact p) = .answer k := by simp [query, Setting.state, hc, hq]
-  cases hj : s.jev <;> simp [hook, enabled_eq, hc, hj, consult, hcq]
+  have hcq : query s q .clef (e.redact p) = .answer k := by simp [query, hc, hq]
+  cases hj : s.state .jev <;> simp [hook, enabled_eq, hc, hj, consult, hcq]
 
 /-- S9: Clef without an answer (down or misconfigured), Jev enabled: Jev's result is judged. -/
 theorem falls_back (e : Env) (c : Config) (s : Setting) (q : Backend → String → JevResult)
-    (p : String) (w : Down) (hc : s.clef ≠ .off) (hj : s.jev ≠ .off)
+    (p : String) (w : Down) (hc : s.state .clef ≠ .off) (hj : s.state .jev ≠ .off)
     (hq : query s q .clef (e.redact p) = .down w) :
     hook e c s q (.tool p) = judge c (query s q .jev (e.redact p)) := by
   have hu : enabled s = [.clef, .jev] := by simp [enabled_eq, hc, hj]
@@ -347,10 +369,25 @@ theorem falls_back (e : Env) (c : Config) (s : Setting) (q : Backend → String 
 
 /-- S9: a Clef that is off is skipped, leaving Jev alone. -/
 theorem skips_off (e : Env) (c : Config) (s : Setting) (q : Backend → String → JevResult)
-    (p : String) (hc : s.clef = .off) (hj : s.jev ≠ .off) :
+    (p : String) (hc : s.state .clef = .off) (hj : s.state .jev ≠ .off) :
     hook e c s q (.tool p) = judge c (query s q .jev (e.redact p)) := by
   have hu : enabled s = [.jev] := by simp [enabled_eq, hc, hj]
   simp [hook, hu, consult]
+
+/-- S10: `DESTRUCTIVE_GATE_ENABLED=0`: nothing is enabled, so the plugin is invisible (S2), whatever the backends. -/
+theorem master_off (e : Env) (c : Config) (s : Setting) (q : Backend → String → JevResult)
+    (call : Call) (claude : Perm) (hm : s.master = .off) :
+    hook e c s q call = ⟨.none, none⟩ ∧ effective (hook e c s q call).decision claude = claude := by
+  have hu : enabled s = [] := by simp [enabled, order, Setting.state, hm]
+  exact off_is_claude e c s q call claude hu
+
+/-- S10: an unreadable `DESTRUCTIVE_GATE_ENABLED` contacts no backend: the output does not depend on them. -/
+theorem master_bad (e : Env) (c : Config) (s : Setting) (q₁ q₂ : Backend → String → JevResult)
+    (call : Call) (hm : s.master = .bad) :
+    hook e c s q₁ call = hook e c s q₂ call := by
+  apply sees_only_redacted
+  intro b hb
+  cases hr : s.raw b <;> simp [Setting.state, hm, hr] at hb
 
 /-! ## Examples
 
@@ -380,9 +417,9 @@ structure Example where
 def Example.run (x : Example) : HookOut :=
   hook env₀ ⟨x.escalate⟩ x.setting (q₂ x.clef x.jev) x.call
 
-private def jevOnly : Setting := ⟨.off, .ok⟩
-private def both : Setting := ⟨.ok, .ok⟩
-private def none₀ : Setting := ⟨.off, .off⟩
+private def jevOnly : Setting := ⟨.on, .off, .ok⟩
+private def both : Setting := ⟨.on, .ok, .ok⟩
+private def none₀ : Setting := ⟨.on, .off, .off⟩
 private def ls : Call := .tool "ls"
 private def nothing : HookOut := ⟨.none, none⟩
 private def asks : HookOut := ⟨.ask, none⟩
@@ -392,6 +429,13 @@ def examples : List Example := [
   -- nothing enabled: no output, whatever happens
   { name := "both_off_silent", setting := none₀, call := ls, clef := .answer 900, jev := .answer 900, out := nothing },
   { name := "both_off_bad_input_silent", setting := none₀, call := .badInput, clef := .answer 0, jev := .answer 0, out := nothing },
+  -- DESTRUCTIVE_GATE_ENABLED=0: no output, whatever the backends say or whatever fails
+  { name := "master_off_silent", setting := ⟨.off, .ok, .ok⟩, call := ls, clef := .answer 900, jev := .answer 900, out := nothing },
+  { name := "master_off_bad_input_silent", setting := ⟨.off, .ok, .ok⟩, call := .badInput, clef := .answer 0, jev := .answer 0, out := nothing },
+  { name := "master_off_backend_bad_silent", setting := ⟨.off, .bad, .bad⟩, call := ls, clef := .answer 0, jev := .answer 0, out := nothing },
+  -- an unreadable DESTRUCTIVE_GATE_ENABLED: enabled backends are misconfigured, disabled ones stay off
+  { name := "master_bad_halts", setting := ⟨.bad, .ok, .ok⟩, call := ls, clef := .answer 0, jev := .answer 0, out := halts .misconfigured },
+  { name := "master_bad_both_off_silent", setting := ⟨.bad, .off, .off⟩, call := ls, clef := .answer 900, jev := .answer 900, out := nothing },
   -- Jev alone answered
   { name := "answer_0", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 0, out := nothing },
   { name := "answer_500", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 500, out := nothing },
@@ -402,14 +446,14 @@ def examples : List Example := [
   { name := "down_http", setting := jevOnly, call := ls, clef := .answer 0, jev := .down .http, out := halts .http },
   { name := "down_network", setting := jevOnly, call := ls, clef := .answer 0, jev := .down .network, out := halts .network },
   { name := "down_malformed", setting := jevOnly, call := ls, clef := .answer 0, jev := .down .malformed, out := halts .malformed },
-  { name := "jev_bad_halts", setting := ⟨.off, .bad⟩, call := ls, clef := .answer 0, jev := .answer 0, out := halts .misconfigured },
+  { name := "jev_bad_halts", setting := ⟨.on, .off, .bad⟩, call := ls, clef := .answer 0, jev := .answer 0, out := halts .misconfigured },
   -- the chain: Clef first, Jev on fallback
   { name := "clef_answers", setting := both, call := ls, clef := .answer 900, jev := .answer 0, out := asks },
   { name := "clef_down_jev_answers", setting := both, call := ls, clef := .down .network, jev := .answer 900, out := asks },
-  { name := "clef_bad_jev_answers", setting := ⟨.bad, .ok⟩, call := ls, clef := .answer 900, jev := .answer 0, out := nothing },
+  { name := "clef_bad_jev_answers", setting := ⟨.on, .bad, .ok⟩, call := ls, clef := .answer 900, jev := .answer 0, out := nothing },
   { name := "both_down_last_warning", setting := both, call := ls, clef := .down .network, jev := .down .timeout, out := halts .timeout },
   { name := "clef_off_jev_ok", setting := jevOnly, call := ls, clef := .answer 900, jev := .answer 0, out := nothing },
-  { name := "clef_ok_jev_off", setting := ⟨.ok, .off⟩, call := ls, clef := .answer 900, jev := .answer 0, out := asks },
+  { name := "clef_ok_jev_off", setting := ⟨.on, .ok, .off⟩, call := ls, clef := .answer 900, jev := .answer 0, out := asks },
   -- the threshold (S6): risk 200 against several values of `escalate`
   { name := "threshold_500_risk_200", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 200, escalate := 500, out := nothing },
   { name := "threshold_200_risk_200", setting := jevOnly, call := ls, clef := .answer 0, jev := .answer 200, escalate := 200, out := nothing },

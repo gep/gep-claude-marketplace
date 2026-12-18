@@ -13,6 +13,7 @@ class EntryStubs:
     # (stub path, package module the stub imports)
     STUBS: ClassVar[list[tuple[Path, str]]] = [
         (DG / "lib" / "gate_main.py", "gate_main"),
+        (DG / "lib" / "settings_main.py", "settings_main"),
     ]
     TOO_OLD = re.compile(r"^needs Python >= 3\.14 \(found 3\.\d+ at .+\); set GATE_INFRA_PYTHON\n$")
 

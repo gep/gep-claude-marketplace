@@ -3,7 +3,11 @@
 # `.env.*` and `*.env`, except `.env.example`. Matches the file name only, so
 # `config.environment.ts` or a path through a `.env` directory are not blocked.
 # Read is covered here because a plugin cannot ship permissions.deny entries.
-# Opt-in, independent of the classifiers: on only with GATE_ENV_GUARD=1 (or true, yes, on).
+# Opt-in, independent of the classifiers: on only with GATE_ENV_GUARD=1 (or true, yes, on), and never
+# with the plugin off (DESTRUCTIVE_GATE_ENABLED=0).
+case "$(printf '%s' "${DESTRUCTIVE_GATE_ENABLED:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+  0|false|no|off) exit 0 ;;
+esac
 case "$(printf '%s' "${GATE_ENV_GUARD:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
   1|true|yes|on) ;;
   *) exit 0 ;;

@@ -23,7 +23,7 @@ from .failure import Failure
 
 @dataclass(frozen=True)
 class HookOut:
-    OFF_SWITCH: ClassVar[str] = "GATE_CLEF_ENABLED=0 and GATE_JEV_ENABLED=0 turn the gate off."
+    OFF_SWITCH: ClassVar[str] = "DESTRUCTIVE_GATE_ENABLED=0 turns the whole plugin off."
 
     decision: Literal["none", "ask", "deny"]  # no "allow" in the type; "deny" only for the halt
     reason: str | None = None  # set iff decision is "ask" or "deny"
