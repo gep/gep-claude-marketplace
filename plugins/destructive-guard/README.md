@@ -198,10 +198,12 @@ current directory.
 | `GATE_JEV_MODEL` | `jev-latest` | Model name sent with the request. |
 | `GATE_JEV_TIMEOUT_MS` | `1500` | Jev's own time budget including retries on 429/529, 1-30000. |
 | `GATE_JEV_ESCALATE_THRESHOLD` | `0.5` | Shared by both backends. Ask when the risk (the `ask` choices together) is above this, 0-1. |
-| `GATE_JEV_PROMPT` | `destructive` | Shared. Built-in prompt (`destructive`, `cloud-change`) or a path to your own prompt JSON. |
+| `GATE_JEV_PROMPT` | `destructive` | Shared. Built-in prompt (`destructive`, `cloud-change`), a path to your own prompt JSON, or the prompt itself as inline JSON (a value starting with `{`). |
 | `GATE_JEV_INSTRUCTIONS` | unset | Shared. Replaces the prompt's question text. |
+| `GATE_JEV_ENVIRONMENT` | unset | Shared. Replaces `context.environment` (who runs the calls, and where). |
 | `GATE_JEV_CONTEXT` | unset | Shared. Replaces `context.project` (describe your project: what is precious, what is regenerable). |
 | `GATE_JEV_POLICY` | unset | Shared. Replaces `context.policy` (what needs a person). |
+| `GATE_JEV_INPUTS` | unset | Shared. Replaces `context.inputs` (what the fields of the call mean). |
 
 Booleans accept `0/1`, `true/false`, `yes/no`, `on/off`; empty counts as unset.
 An invalid value makes the backend it belongs to misconfigured (an unreadable
@@ -230,7 +232,7 @@ for Clef only when set) and a JSON body:
 
 - `model`, and the prompt: question id, instructions and criteria
   (choices with descriptions and examples).
-- `state.context`: the prompt's `project` and `policy` text.
+- `state.context`: the prompt's `environment`, `project`, `policy` and `inputs` texts.
 - For Bash: the **command** as text (redacted, at most 8000 characters) and
   notes on what was cut. Nothing is parsed and no script is read.
 - For MCP: the **tool name** and its **input** as JSON (redacted, at most
@@ -259,6 +261,15 @@ id), `instructions`, `context` (`project`, `policy` strings), `criteria`
 (choice -> description and examples), and `ask` (the choices whose
 probabilities add up to the risk) and optionally `safe` (the other choices,
 disjoint from `ask`).
+
+Every text the classifier gets comes from the prompt; the gate adds only the
+call itself and its `notes` (what was cut). So every part of it can be set
+through env variables: the five texts one by one (`GATE_JEV_INSTRUCTIONS`,
+`GATE_JEV_ENVIRONMENT`, `GATE_JEV_CONTEXT`, `GATE_JEV_POLICY`,
+`GATE_JEV_INPUTS`, applied on top of the chosen prompt), and the criteria,
+examples and `ask`/`safe` choices by a whole prompt in `GATE_JEV_PROMPT`, as a
+file or inline JSON. Prompt texts are sent as they are, without redaction:
+do not put secrets in them.
 
 ## Migration from 2.0
 

@@ -142,6 +142,55 @@ def test_instructions_context_policy_override_prompt():
     assert builtin["instructions"] != "Could this lose data?"
 
 
+def test_environment_and_inputs_override_prompt():
+    p = ClassifierPrompt.prompt_from_env(
+        {
+            "GATE_JEV_ENVIRONMENT": "A CI runner executes the calls.",
+            "GATE_JEV_INPUTS": "'command' is a shell command.",
+        },
+    )
+    builtin = ClassifierPrompt.builtin_prompt("destructive")
+    assert p["context"]["environment"] == "A CI runner executes the calls."
+    assert p["context"]["inputs"] == "'command' is a shell command."
+    assert p["context"]["project"] == builtin["context"]["project"]
+    assert p["instructions"] == builtin["instructions"]
+    assert builtin["context"]["environment"] != "A CI runner executes the calls."
+
+
+def test_overrides_add_a_context_text_the_prompt_lacks():
+    p = ClassifierPrompt.prompt_from_env({"GATE_JEV_PROMPT": json.dumps(CUSTOM), "GATE_JEV_INPUTS": "only text"})
+    assert p["context"]["inputs"] == "only text"
+    assert "inputs" not in CUSTOM["context"]
+
+
+def test_inline_json_prompt():
+    assert ClassifierPrompt.prompt_from_env({"GATE_JEV_PROMPT": json.dumps(CUSTOM)}) == CUSTOM
+    assert JevConfig.read({**BASE_ENV, "GATE_JEV_PROMPT": " " + json.dumps(CUSTOM)})["prompt"] == CUSTOM
+
+
+def test_every_prompt_text_has_an_override_variable():
+    """Each text of the built-in prompts outside the criteria can be replaced by an env variable; the criteria
+    and the ask/safe choices by a whole prompt in GATE_JEV_PROMPT."""
+    covered = {path for _, path in ClassifierPrompt.TEXT_OVERRIDES}
+    for path in sorted(JEV_DIR.glob("*.json")):
+        prompt = json.loads(path.read_text())
+        texts = {("instructions",)} | {("context", k) for k in prompt["context"]}
+        assert texts <= covered, path.name
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "{",
+        json.dumps({**CUSTOM, "ask": ["nope"]}),
+        json.dumps({"question": "x"}),
+    ],
+)
+def test_bad_inline_prompt_raises(value):
+    with pytest.raises(BackendConfigError, match="GATE_JEV_PROMPT"):
+        JevConfig.read({**BASE_ENV, "GATE_JEV_PROMPT": value})
+
+
 def _bad_prompt_values(tmp_path):
     good = ClassifierPrompt.builtin_prompt("destructive")
 

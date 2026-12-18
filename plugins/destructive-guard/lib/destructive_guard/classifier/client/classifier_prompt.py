@@ -17,6 +17,14 @@ class ClassifierPrompt:
 
     PROMPTS_DIR = Path(__file__).resolve().parents[4] / "prompts"
     DEFAULT_PROMPT = "destructive"
+    # Env variables that replace one text of the prompt: variable -> path in the prompt.
+    TEXT_OVERRIDES = (
+        ("GATE_JEV_INSTRUCTIONS", ("instructions",)),
+        ("GATE_JEV_ENVIRONMENT", ("context", "environment")),
+        ("GATE_JEV_CONTEXT", ("context", "project")),
+        ("GATE_JEV_POLICY", ("context", "policy")),
+        ("GATE_JEV_INPUTS", ("context", "inputs")),
+    )
 
     @staticmethod
     def validate_prompt(p: Any, where: str = "prompt") -> dict:
@@ -78,24 +86,34 @@ class ClassifierPrompt:
         return cls._read_prompt_file(cls.PROMPTS_DIR / f"{name}.json", f"prompt {name}")
 
     @classmethod
+    def _inline_prompt(cls, text: str) -> dict:
+        try:
+            parsed = json.loads(text)
+        except ValueError as e:
+            raise BackendConfigError(f"GATE_JEV_PROMPT: invalid inline JSON: {e}") from None
+        return cls.validate_prompt(parsed, "GATE_JEV_PROMPT")
+
+    @classmethod
     def prompt_from_env(cls, env: Mapping[str, str], *, cwd: str | Path | None = None) -> dict:
-        """GATE_JEV_PROMPT: a built-in name (default "destructive") or a path to a prompt JSON file
-        (relative paths resolve against the project). GATE_JEV_INSTRUCTIONS, GATE_JEV_CONTEXT and
-        GATE_JEV_POLICY then replace the question text, context.project and context.policy."""
+        """GATE_JEV_PROMPT: a built-in name (default "destructive"), a path to a prompt JSON file (relative
+        paths resolve against the project) or the prompt itself as inline JSON (starting with `{`). The
+        TEXT_OVERRIDES variables then replace single texts: the question text and context.environment,
+        .project, .policy and .inputs."""
         cwd = cwd if cwd is not None else os.getcwd()
         ref = JevConfig._optional(env, "GATE_JEV_PROMPT") or cls.DEFAULT_PROMPT
-        if "/" in ref or ref.endswith(".json"):
+        if ref.startswith("{"):
+            base = cls._inline_prompt(ref)
+        elif "/" in ref or ref.endswith(".json"):
             base = cls._read_prompt_file(ProjectDir.project_path(ref, env, cwd), "GATE_JEV_PROMPT")
         else:
             base = cls.builtin_prompt(ref)
         prompt = {**base, "context": dict(base["context"])}
-        instructions = JevConfig._optional(env, "GATE_JEV_INSTRUCTIONS")
-        if instructions:
-            prompt["instructions"] = instructions
-        project = JevConfig._optional(env, "GATE_JEV_CONTEXT")
-        if project:
-            prompt["context"]["project"] = project
-        policy = JevConfig._optional(env, "GATE_JEV_POLICY")
-        if policy:
-            prompt["context"]["policy"] = policy
+        for var, path in cls.TEXT_OVERRIDES:
+            value = JevConfig._optional(env, var)
+            if not value:
+                continue
+            if len(path) == 1:
+                prompt[path[0]] = value
+            else:
+                prompt[path[0]][path[1]] = value
         return prompt
