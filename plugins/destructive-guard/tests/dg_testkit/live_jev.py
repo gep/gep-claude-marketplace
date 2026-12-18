@@ -5,13 +5,13 @@ from collections.abc import Mapping
 from typing import Any, ClassVar
 
 from destructive_guard.classifier.classifier_judge import ClassifierJudge
-from destructive_guard.classifier.client.classifier_client import ClassifierClient
 from destructive_guard.classifier.client.classifier_request import ClassifierRequest
+from destructive_guard.classifier.client.jev_client import JevClient
 from destructive_guard.classifier.settings.jev_config import JevConfig
 
 
 class LiveJev:
-    """The only place that knows how a decision is made (L1: build_state + ask_jev + ClassifierJudge.judge)."""
+    """The only place that knows how a decision is made (L1: build_state + JevClient.ask + ClassifierJudge.judge)."""
 
     DEFAULT_MAX_REQUESTS = 80
     requests = 0
@@ -41,7 +41,7 @@ class LiveJev:
         cfg = cls.config(env)
         state = ClassifierRequest.build_state(call)
         cls.count_request()
-        return cfg, state, ClassifierClient().ask_jev(state, cfg)
+        return cfg, state, JevClient().ask(state, cfg)
 
     @classmethod
     def decide(cls, call: Mapping[str, Any], env: Mapping[str, str]) -> dict:

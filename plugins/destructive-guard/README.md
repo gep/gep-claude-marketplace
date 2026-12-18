@@ -325,7 +325,7 @@ model change (CI fails when it is stale).
 | `lib/destructive_guard/gate_hook.py` | `GateHook`: the model's `hook` function (the fallback chain) |
 | `lib/destructive_guard/hook_out.py`, `down.py` | `HookOut` (cannot represent allow; deny only for the halt) and `Down` |
 | `lib/destructive_guard/classifier/settings/` | Backend configuration (Clef and Jev): `Backends`, `BackendConfig`, `JevConfig` defaults, `BackendConfigError` |
-| `lib/destructive_guard/classifier/client/` | Prompt, redaction, request and the HTTP client both backends share |
+| `lib/destructive_guard/classifier/client/` | Prompt, redaction, request; the abstract `ClassifierClient` (time budget, retries, answer parsing) with `ClefClient` (key optional) and `JevClient` (key always sent) |
 | `lib/destructive_guard/classifier/classifier_judge.py` | A backend's answer -> hook output |
 | `prompts/*.json` | Built-in prompts |
 | `formal/SimpleGate.lean` | The Lean 4 model (dev-only) |
@@ -446,6 +446,10 @@ redaction, request, HTTP client) and `classifier_judge.py` (answer -> hook outpu
 their Jev prefix (`ClassifierClient`, `ClassifierRequest`, `ClassifierPrompt`, `ClassifierJudge`) except
 `JevConfig`, which holds Jev's own defaults. The built-in prompts moved from `jev/` to `prompts/`; they
 are still chosen by name, and the `GATE_JEV_*` variables are unchanged.
+`ClassifierClient` is abstract: it owns the call (time budget, retries, answer parsing, never raises) and
+each backend's subclass supplies the authentication, `ClefClient` sending `Authorization` only when
+`GATE_CLEF_API_KEY` is set, `JevClient` always sending `TYPESAFE_API_KEY`. `GateHook.CLIENTS` picks the
+subclass by backend name.
 
 ### Formal model
 

@@ -1,5 +1,7 @@
-"""The classifier HTTP client (Clef and Jev share the request and answer shape): one call within an
-overall time budget, with retries. `Authorization` is sent only when the backend has a key."""
+"""The ClassifierClient of destructive-guard: the abstract HTTP client of a classifier backend.
+
+Clef and Jev share the request and answer shape, so one call within an overall time budget, with retries,
+lives here; each backend's subclass (`ClefClient`, `JevClient`) decides how the request authenticates."""
 
 import json
 import math
@@ -7,6 +9,7 @@ import random
 import time
 import urllib.error
 import urllib.request
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -15,8 +18,8 @@ from typing import Any
 from .classifier_request import ClassifierRequest
 
 
-class ClassifierClient:
-    """Calls one backend (Clef or Jev); `now` and `sleep` are injectable for tests."""
+class ClassifierClient(ABC):
+    """Calls one backend; `now` and `sleep` are injectable for tests. Subclasses supply `auth_headers`."""
 
     def __init__(
         self,
@@ -44,12 +47,16 @@ class ClassifierClient:
                 return seconds * 1000
         return 100 * 2 ** (attempt - 1) + random.randrange(50)
 
+    @abstractmethod
+    def auth_headers(self, cfg: Mapping[str, Any]) -> dict[str, str]:
+        """The headers that authenticate a request to this backend (empty when it needs none)."""
+
     @staticmethod
     def _is_timeout(e: BaseException) -> bool:
         reason = getattr(e, "reason", None)
         return isinstance(e, TimeoutError) or isinstance(reason, TimeoutError)
 
-    def ask_jev(
+    def ask(
         self,
         state: dict,
         cfg: Mapping[str, Any],
@@ -57,9 +64,9 @@ class ClassifierClient:
         opener: Callable[..., Any] = urllib.request.urlopen,
         clock: Callable[[], float] = time.monotonic,
     ) -> dict:
-        """Calls Jev within one overall time budget (retries included). Never raises. Returns
+        """Calls the backend within one overall time budget (retries included). Never raises. Returns
         {probabilities, usage, latencyMs} or {error, latencyMs}; latencyMs covers all attempts and `usage`
-        is the token usage Jev reports, or None."""
+        is the token usage the backend reports, or None."""
         started = clock()
         deadline = started + cfg["timeoutMs"] / 1000
 
@@ -72,9 +79,7 @@ class ClassifierClient:
         try:
             prompt = ClassifierRequest._prompt_of(cfg)
             body = ClassifierRequest._dumps(ClassifierRequest.request_body(state, cfg["model"], prompt)).encode("utf-8", "replace")
-            headers_out = {"content-type": "application/json"}
-            if cfg.get("apiKey"):
-                headers_out["authorization"] = f"Bearer {cfg['apiKey']}"
+            headers_out = {"content-type": "application/json", **self.auth_headers(cfg)}
             attempt = 0
             while True:
                 attempt += 1
@@ -99,7 +104,7 @@ class ClassifierClient:
                 except urllib.error.HTTPError as e:
                     status, headers = e.code, e.headers
                     e.close()
-                except Exception as e:  # noqa: BLE001 - ask_jev never raises
+                except Exception as e:  # noqa: BLE001 - ask never raises
                     if self._is_timeout(e) or clock() >= deadline:
                         return fail("timeout")
                     # An unreadable or cut-off body of an answered request is not a network failure.

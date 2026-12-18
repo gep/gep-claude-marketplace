@@ -17,7 +17,7 @@ Lean model (formal/SimpleGate.lean) -> code; tests/test_lean_conformance.py chec
 | `Call.badInput`, `Call.crash`         | `HookOut.fault(BAD_INPUT / INTERNAL_ERROR, ...)` in `main`       |
 | `Call.pythonMissing`                  | `hooks/gate.sh` (Python lookup fails; never reaches this file)   |
 | `e.redact`                            | `ClassifierRequest.build_state`                                         |
-| `q b` (the request to backend `b`)    | `ClassifierClient.ask_jev(state, cfg)` with that backend's `cfg`        |
+| `q b` (the request to backend `b`)    | `GateHook.CLIENTS[b]().ask(state, cfg)` (`ClefClient` / `JevClient`)    |
 | `BState.bad` in the chain             | a `BackendConfigError` entry: a `MISCONFIGURED` failure, not sent    |
 | `consult q p (enabled s)`             | the loop in `GateHook.decide` (first answer, else all failures)  |
 | `judge c (.answer r)`                 | `ClassifierJudge.judge` (reason names the backend)                      |
@@ -30,11 +30,13 @@ import os
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, ClassVar
 
 from .classifier.classifier_judge import ClassifierJudge
 from .classifier.client.classifier_client import ClassifierClient
 from .classifier.client.classifier_request import ClassifierRequest
+from .classifier.client.clef_client import ClefClient
+from .classifier.client.jev_client import JevClient
 from .classifier.settings.backend_config_error import BackendConfigError
 from .down import Down
 from .failure import Failure
@@ -44,6 +46,14 @@ from .hook_out import HookOut
 
 class GateHook:
     """Reads one hook input from stdin, decides it and writes the output to stdout."""
+
+    # The client of each backend, by the backend name in its settings.
+    CLIENTS: ClassVar[dict[str, type[ClassifierClient]]] = {"clef": ClefClient, "jev": JevClient}
+
+    @classmethod
+    def client_for(cls, cfg: Mapping[str, Any]) -> ClassifierClient:
+        """A new client for the backend whose settings `cfg` are."""
+        return cls.CLIENTS[ClassifierJudge.backend_of(cfg)]()
 
     @staticmethod
     def _reject_constant(name: str) -> Any:
@@ -104,7 +114,7 @@ class GateHook:
                 fallback.append({"backend": backend, "error": f"misconfigured: {entry.message}", "latencyMs": None})
                 continue
             cfg = entry
-            result = ClassifierClient().ask_jev(state, cfg)
+            result = cls.client_for(cfg).ask(state, cfg)
             total_ms += result.get("latencyMs") or 0
             probs = result.get("probabilities")
             if not probs:

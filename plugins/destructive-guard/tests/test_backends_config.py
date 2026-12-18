@@ -2,7 +2,7 @@
 
 import pytest
 
-from destructive_guard.classifier.client.classifier_client import ClassifierClient
+from destructive_guard.classifier.client.clef_client import ClefClient
 from destructive_guard.classifier.settings.backend_config_error import (
     BackendConfigError,
 )
@@ -205,7 +205,7 @@ def test_jev_client_builds_a_request_from_a_clef_config():
         seen.append((request.full_url, request.data, timeout))
         return Res()
 
-    out = ClassifierClient().ask_jev({"command": "ls"}, cfg, opener=opener)
+    out = ClefClient().ask({"command": "ls"}, cfg, opener=opener)
     assert out["error"] == "http 500"
     url, body, timeout = seen[0]
     assert url == "http://localhost:11434/v1/systemone"
