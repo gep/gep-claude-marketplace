@@ -18,7 +18,7 @@ The pick rules and the flow state are in `references/flow.md` (next to the `tick
 
 Rules that hold everywhere:
 
-- **Authorisation.** `/ticket-flow` authorises reading the tickets (the ticket files, or Jira reads: read issue, search by JQL) and launching sessions, nothing else. Never edit a ticket file; never create, edit, assign, comment on or transition an issue; the launched `/ticket` session does that. Never merge a PR or request a review.
+- **Authorisation.** `/ticket-flow` authorises reading the tickets (the ticket files, or Jira reads: read issue, search by JQL) and launching sessions (the tickets' own, and the CLAUDE.md review session of section 1 step 5), nothing else. Never edit a ticket file; never create, edit, assign, comment on or transition an issue; the launched `/ticket` session does that. Never merge a PR or request a review.
 - **Gates are checkpoints.** A permission prompt or a gate denial on one of your calls is a stop for the developer, never something to work around.
 - **One driver per flow.** Tell the developer to run one driver session per flow. Each write to the flow state is atomic and holds a lock, but nothing stops a second session from picking too.
 - Every stop for the developer goes through `AskUserQuestion`, recommended option first.
@@ -35,6 +35,8 @@ Rules that hold everywhere:
    - `--skip KEY [reason]`: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/flow.py" skip --parent PARENT KEY --reason "<reason>"`, print the result, end. A running ticket is only marked; its session is not touched.
    - `--retry KEY`: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/flow.py" retry --parent PARENT KEY`, print the result, end. It frees a skipped or aborted ticket for the pick.
 5. Observe: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/flow.py" status --parent PARENT [--max N]`. It observes the launched runs, saves the state and prints one JSON line (`tickets`, `slotsUsed`, `freeSlots`, `foreign`, `lastPick`, `errors`). Report what a continued flow already has. A non-empty `errors` is shown, not fatal.
+
+   CLAUDE.md review check, closing step 5. Only on a real start (not with `--status`, `--skip`, `--retry` or `--dry-run`): run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind claude-md --cwd <root>` (`<root>` is the main checkout of step 1); with `"due": true` run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --maint claude-md --cwd <root>`. Print one line: `CLAUDE.md review: launched <worktree>`, `CLAUDE.md review: not due (<reason>)` or `CLAUDE.md review: skipped (<error>)`. A failure (non-zero exit, `Requires Python 3.14+`, output that is not JSON, a launch refused, a gate denial) is only a warning in that line: it never stops the flow, never asks the developer, and the review session takes no flow slot. The review is a session of its own (`/claude-md-review`, `references/maintenance.md`).
 6. Fill the free slots (section 2) until full or nothing is ready.
 7. End condition: nothing launched, nothing holds a slot and nothing waits for review: print the final report and end. With `--once`, print the report and end. Otherwise start the wait (section 3) and end the turn.
 

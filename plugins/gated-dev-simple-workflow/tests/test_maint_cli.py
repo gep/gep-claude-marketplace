@@ -16,6 +16,12 @@ from gd_testkit.maint_repo import MaintRepo
 
 LOG = "docs/workflow/maint/log.json"
 PR = "https://example.com/acme/my-app/pull/7"
+CLAUDE_MD = "# Project\n\n## Rules (binding)\n\n- Rule one.\n\n## Commands\n\nRun the tests.\n"
+CLAUDE_MD_REPORT = "docs/workflow/claude-md/2026-11-22.md"
+CLAUDE_MD_REPORT_TEXT = (
+    "# CLAUDE.md review 2026-11-22\n\n## Window\n\nLast week.\n\n## Findings\n\n- stale: the test command (PROJ-1).\n\n"
+    "## Changes\n\n- CLAUDE.md: the test command.\n\n## Proposed, not applied\n\n_None._\n\n## Notes for the retrospective\n\n_None._\n"
+)
 
 
 def day(number: int, hour: int = 9) -> datetime:
@@ -214,6 +220,19 @@ def test_record_refuses_a_ticket_key_that_is_not_valid(h):
     assert not (wt / LOG).exists()
 
 
+def test_record_of_claude_md_with_report_only_writes_no_changed_file(h):
+    h.tickets(1)
+    wt = h.worktree("maint/claude-md-2026-11-22")
+    code, docs, _ = h.run("record", "--kind", "claude-md", "--report", CLAUDE_MD_REPORT, "--report-only", "--cwd", str(wt))
+    assert code == 0, docs
+    assert json.loads((wt / LOG).read_text()) == {
+        "version": 1,
+        "claudeMd": [{"at": "2026-11-22T09:00:00Z", "baseCommit": h.repo.head(), "changed": [], "report": CLAUDE_MD_REPORT}],
+    }
+    assert docs[0]["entry"]["changed"] == []
+    assert h.state().kind("claude-md")["finished"]["outcome"] == "delivered"
+
+
 # --- finish and pr ----------------------------------------------------------------
 
 
@@ -231,6 +250,20 @@ def test_finish_changes_only_the_state(h):
     assert kind["covered"]["finishedAt"] == "2026-11-30T09:00:00Z"
     report = h.run("due", "--kind", "claude-md", "--cwd", str(h.repo.root))[1][0]
     assert (report["due"], report["lastAt"]) == (False, "2026-11-30T09:00:00Z")  # the state's run is later than the log's
+
+
+def test_a_claude_md_run_without_change_leaves_no_log_and_is_due_again_after_seven_days(h):
+    h.tickets(1)
+    wt = h.worktree("maint/claude-md-2026-11-22")
+    code, docs, _ = h.run("finish", "--kind", "claude-md", "--outcome", "no-change", "--cwd", str(wt))
+    assert (code, docs[0]["outcome"]) == (0, "no-change")
+    assert not (wt / LOG).exists()
+    assert h.repo.git("ls-tree", "-r", "--name-only", "origin/main", "--", "docs/workflow") == ""
+    h.clock.t += timedelta(days=6)
+    report = h.run("due", "--kind", "claude-md", "--cwd", str(h.repo.root))[1][0]
+    assert (report["due"], report["lastAt"]) == (False, "2026-11-22T09:00:00Z")
+    h.clock.t += timedelta(days=1)
+    assert h.run("due", "--kind", "claude-md", "--cwd", str(h.repo.root))[1][0]["due"] is True
 
 
 def test_a_failed_finish_does_not_cover_the_window(h):
@@ -288,6 +321,108 @@ def test_status_prints_one_line_per_kind_with_log_state_running_and_pr(h):
     assert (claude_md["kind"], claude_md["running"], claude_md["prOpen"]) == ("claude-md", False, True)
     assert claude_md["log"]["changed"] == ["CLAUDE.md"]
     assert (claude_md["state"]["finished"]["outcome"], claude_md["state"]["prUrl"]) == ("delivered", PR)
+
+
+# --- check-claude-md -------------------------------------------------------------------
+
+
+def claude_md_worktree(h: Harness) -> Path:
+    """Commits CLAUDE.md to origin/main and returns a new review worktree on it."""
+    (h.repo.root / "CLAUDE.md").write_text(CLAUDE_MD)
+    h.repo.git("add", "CLAUDE.md")
+    h.repo.git("commit", "-q", "-m", "docs: CLAUDE.md")
+    h.repo.git("push", "-q", "origin", "main")
+    return h.worktree("maint/claude-md-2026-11-22")
+
+
+def review(wt: Path, *, report: bool = True) -> None:
+    """What a review does: one changed line in CLAUDE.md and the report."""
+    (wt / "CLAUDE.md").write_text(CLAUDE_MD.replace("Run the tests.", "Run the tests with `make test`."))
+    if report:
+        (wt / CLAUDE_MD_REPORT).parent.mkdir(parents=True, exist_ok=True)
+        (wt / CLAUDE_MD_REPORT).write_text(CLAUDE_MD_REPORT_TEXT)
+
+
+def test_check_claude_md_accepts_a_clean_review_and_prints_the_pr_body(h):
+    wt = claude_md_worktree(h)
+    review(wt)
+    code, docs, out = h.run("check-claude-md", "--report", CLAUDE_MD_REPORT, "--cwd", str(wt))
+    assert (code, len(out)) == (0, 1), docs
+    doc = docs[0]
+    assert (doc["command"], doc["outcome"], doc["baseRef"], doc["baseCommit"], doc["budget"]) == ("check-claude-md", "ok", "origin/main", h.repo.head(), 40)
+    assert (doc["targets"], doc["missingTargets"]) == (["CLAUDE.md"], [])
+    assert (doc["changed"], doc["changedTargets"], doc["problems"]) == (["CLAUDE.md", CLAUDE_MD_REPORT], ["CLAUDE.md"], [])
+    assert doc["report"] == {"path": CLAUDE_MD_REPORT, "missingSections": []}
+    assert doc["prBody"].startswith("## Findings\n\n- stale: the test command (PROJ-1).")
+
+
+def test_check_claude_md_without_a_report_lists_the_targets(h):
+    wt = claude_md_worktree(h)
+    code, docs, _ = h.run("check-claude-md", "--cwd", str(wt))
+    assert code == 0
+    assert (docs[0]["targets"], docs[0]["changed"], docs[0]["report"], docs[0]["prBody"]) == (["CLAUDE.md"], [], None, None)
+
+
+def test_check_claude_md_rejects_with_exit_1_and_lists_the_problems(h):
+    wt = claude_md_worktree(h)
+    review(wt)
+    (wt / "README.md").write_text("# demo, edited\n")
+    (wt / "CLAUDE.md").write_text(CLAUDE_MD.replace("- Rule one.", "- Rule one, reworded."))
+    code, docs, _ = h.run("check-claude-md", "--report", CLAUDE_MD_REPORT, "--cwd", str(wt))
+    assert (code, docs[0]["outcome"]) == (1, "rejected")
+    assert sorted((p["file"], p["reason"]) for p in docs[0]["problems"]) == [("CLAUDE.md", "binding-section-changed"), ("README.md", "not-a-target")]
+
+
+def test_check_claude_md_takes_the_budget(h):
+    wt = claude_md_worktree(h)
+    review(wt, report=False)
+    (wt / "CLAUDE.md").write_text((wt / "CLAUDE.md").read_text() + "One more line.\n")
+    code, docs, _ = h.run("check-claude-md", "--budget", "0", "--cwd", str(wt))
+    assert (code, docs[0]["budget"], [p["reason"] for p in docs[0]["problems"]]) == (1, 0, ["over-budget"])
+    assert h.run("check-claude-md", "--budget", "1", "--cwd", str(wt))[0] == 0
+
+
+def test_check_claude_md_compares_with_the_merge_base_when_the_base_moved(h):
+    wt = claude_md_worktree(h)
+    start = h.repo.head()
+    review(wt, report=False)
+    (h.repo.root / "README.md").write_text("# demo, changed on the base\n")
+    h.repo.git("commit", "-q", "-am", "docs: readme")
+    h.repo.git("push", "-q", "origin", "main")
+    assert h.repo.head() != start
+    code, docs, _ = h.run("check-claude-md", "--cwd", str(wt))
+    assert (code, docs[0]["baseCommit"], docs[0]["changed"]) == (0, start, ["CLAUDE.md"])
+    code, docs, _ = h.run("check-claude-md", "--base-commit", h.repo.head(), "--cwd", str(wt))
+    assert (code, docs[0]["baseCommit"]) == (1, h.repo.head())
+    assert ("README.md", "not-a-target") in [(p["file"], p["reason"]) for p in docs[0]["problems"]]
+
+
+def test_check_claude_md_reports_listed_targets_that_do_not_exist(h):
+    wt = claude_md_worktree(h)
+    config = h.repo.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"claudeMd": {"files": ["CLAUDE.md", "apps/web/CLAUDE.md"]}}))
+    code, docs, _ = h.run("check-claude-md", "--cwd", str(wt))
+    assert (code, docs[0]["targets"], docs[0]["missingTargets"]) == (0, ["CLAUDE.md"], ["apps/web/CLAUDE.md"])
+
+
+def test_check_claude_md_writes_no_config_no_state_and_no_file(h):
+    wt = claude_md_worktree(h)
+    review(wt)
+    before = (h.repo.git("-C", str(wt), "status", "--porcelain"), h.repo.git("status", "--porcelain"))
+    assert h.run("check-claude-md", "--report", CLAUDE_MD_REPORT, "--cwd", str(wt))[0] == 0
+    assert h.run("check-claude-md", "--cwd", str(h.repo.root))[0] == 0
+    assert not (h.repo.root / ".claude" / "gated-dev-simple-workflow" / "config.json").exists()
+    assert not (h.repo.root / ".git" / "gated-dev").exists()
+    assert (h.repo.git("-C", str(wt), "status", "--porcelain"), h.repo.git("status", "--porcelain")) == before
+
+
+def test_check_claude_md_without_the_origin_branch_names_the_fetch_command(h):
+    wt = claude_md_worktree(h)
+    h.repo.git("update-ref", "-d", "refs/remotes/origin/main")
+    code, docs, _ = h.run("check-claude-md", "--cwd", str(wt))
+    assert (code, docs[0]["outcome"]) == (1, "error")
+    assert "git fetch origin main" in docs[0]["message"]
 
 
 # --- invalid log ---------------------------------------------------------------------
@@ -361,6 +496,15 @@ REPORT = ["--report", "retro/retro-1.md"]
         ["finish", "--kind", "retro", "--outcome", "no-change", "--url", PR],
         ["pr", "--kind", "retro"],
         ["pr", "--kind", "retro", "--url", "not-a-url"],
+        ["check-claude-md", "--budget", "x"],
+        ["check-claude-md", "--budget", "-1"],
+        ["check-claude-md", "--kind", "claude-md"],
+        ["check-claude-md", "--report", "/abs.md"],
+        ["check-claude-md", "--report-only"],
+        ["record", "--kind", "claude-md", "--report", "r.md", "--report-only", "--changed", "CLAUDE.md"],
+        ["record", "--kind", "retro", "--tickets", "PROJ-1", *REPORT, "--report-only"],
+        ["record", "--report", "r.md", "--report-only"],
+        ["due", "--report-only"],
     ],
 )
 def test_usage_errors_exit_2(h, argv):
@@ -374,6 +518,8 @@ def test_help_prints_the_usage_and_exits_0(h):
     code, _, out = h.run("--help")
     assert code == 0
     assert out[0].startswith("Usage: maint.py")
+    assert "check-claude-md" in out[0]
+    assert "--report-only" in out[0]
 
 
 # --- the entry stub ----------------------------------------------------------------------

@@ -12,10 +12,11 @@ What ships:
 | --- | --- |
 | `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). |
+| `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claude-md-review). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | Writes the committed `run.json` of a finished run; later tools read it through `RunRecord`. |
-| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs; `launch.py --maint KIND` opens a session in its own worktree. See [Maintenance sessions](#maintenance-sessions). |
+| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review; `launch.py --maint KIND` opens a session in its own worktree. See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -667,12 +668,12 @@ only resumes: a key without a run is refused instead of starting a new run
 
 ### Maintenance sessions
 
-Two later kinds of session work on the project as a whole instead of one
-ticket: a retrospective over the finished tickets (`retro`, command
-`/ticket-retro`) and a review of the project's CLAUDE.md (`claude-md`, command
-`/claude-md-review`). This release ships what both need and none of their own
-logic: `scripts/maint.py` (a deterministic due check, the tickets of a window,
-a committed log and a local state of past runs) and the launcher option:
+Two kinds of session work on the project as a whole instead of one ticket: a
+retrospective over the finished tickets (`retro`, command `/ticket-retro`, not
+shipped yet) and a [review of the project's CLAUDE.md](#claude-md-review)
+(`claude-md`, command `/claude-md-review`). Both run on `scripts/maint.py` (a
+deterministic due check, the tickets of a window, a committed log and a local
+state of past runs) and the launcher option:
 
 ```bash
 bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py due                        # one JSON line per kind
@@ -687,9 +688,58 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint claude-md
 `models.retro` or `models.claudeMd`. It is refused while a launch of the kind
 is running or its PR is open, and takes no ticket key, `--all`, `--mode`,
 `--resume`, `--auto-approve` or `--auto-merge`. Nothing runs by itself: the
-due check is for the skills, a cloud schedule or a CI cron job to call. The
+due check is for the skills, a cloud schedule or a CI cron job to call
+(`/ticket` and `/ticket-flow` call it for the CLAUDE.md review). The
 log, the state, the due rules, every command and the scheduling options are in
 `skills/ticket/references/maintenance.md`.
+
+### CLAUDE.md review
+
+`/claude-md-review [--status] [--force] [--dry-run]` reviews the project's
+CLAUDE.md files once a week, in a maintenance session of its own, and corrects
+them only where the recent tickets and commits give evidence: a stale path or
+command, a missing rule the tickets keep running into (the same reviewer finding
+or the same `decisions.md` answer in at least two tickets), a contradiction.
+Each change names its evidence in a report. Most weeks nothing clears that bar,
+and then nothing is committed, pushed or opened.
+
+- **When.** `/ticket` (at kickoff) and `/ticket-flow` (on a real start) run
+  `maint.py due --kind claude-md` and, when the last review is `everyDays` (7)
+  days old or there was none, open the session with
+  `launch.py --maint claude-md` in a new Orca or iTerm2 tab and its own
+  worktree. They print one line and go on; a failure is only a warning. Turn the
+  check off with `claudeMd.enabled: false`; `/claude-md-review --force` still runs a
+  review by hand.
+- **What may change.** Only the targets: every tracked `CLAUDE.md` by default, or
+  the paths and globs of `claudeMd.files`; never `CLAUDE.local.md`, ticket or
+  workflow files. Text between `<!-- gated-dev: keep -->` and
+  `<!-- gated-dev: end -->`, and any section whose ATX heading contains
+  `(binding)`, is never edited; the agent lists what it would change there as
+  proposed. Each file may grow by at most 40 lines per review, and the agent
+  edits only repository facts (instructions for the stage agents go to the
+  report's notes for the retrospective).
+- **A deterministic check** (`maint.py check-claude-md`) verifies all of this
+  against the commit the review started from and gives the agent one more pass
+  when it fails. After a second failure the edits are reverted and only the
+  report is delivered ("report only").
+- **Delivery.** `claudeMd.delivery: "pr"` (default) commits the changes, the
+  report (`<workflowDir>/claude-md/<date>.md`) and the log entry on
+  `maint/claude-md-<date>`, pushes it and opens a PR whose body is the
+  findings and changes. `"merge"` (opt-in) pushes one `--no-ff` merge commit to
+  the base branch instead and falls back to a PR on a conflict, a rejected push,
+  a protected branch or a gate denial; it never forces anything.
+- **Scheduling.** Besides the local check above, a cloud scheduled task or a CI
+  cron job can run `/claude-md-review --force` weekly (set `claudeMd.enabled:
+  false` so the local check does not also launch it). With no tab to open, the
+  skill creates its own worktree and reviews in that session; the session needs
+  permission to push and open a PR.
+- **Looking first.** `--dry-run` runs the review without launching, creating a
+  worktree or changing a file: it writes the report to the scratchpad and prints
+  the findings. `--status` shows the last run and whether one is due.
+
+The rules, the check's reasons and the report layout are in
+`skills/ticket/references/maintenance.md`; the keys in
+`skills/ticket/references/config.md`.
 
 ### Notifications
 
@@ -716,6 +766,7 @@ stays silent.
 | `gated-dev-simple-workflow:ticket-dev-workhorse` | 3. implement / fix, the normal case | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-dev-pawn` | 3. implement / fix, mechanical steps only | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-reviewer` | 4. review | `review.md` |
+| `gated-dev-simple-workflow:claude-md-steward` | CLAUDE.md review (not a ticket stage) | report + CLAUDE.md edits |
 
 The three dev agents share one contract and differ in model, effort and
 latitude:
@@ -1289,7 +1340,59 @@ four things, so this release builds them once. Decisions:
   open and gives a warning on stderr, so a missing `gh` never keeps a kind
   blocked.
 
-### Design stage (1.5.0, December 2026)
+### CLAUDE.md review (1.5.0, December 2026)
+
+CLAUDE.md is loaded into every session of a project, so a wrong line costs more
+there than anywhere else, and a stale one is rarely noticed. The first of the
+two maintenance sessions that run on the base of 1.4.0 reviews it once a week.
+Decisions:
+
+- **Conservative by construction.** The agent edits only with evidence and
+  reports instead of editing when in doubt; a review that finds nothing leaves no
+  commit, push or PR. Protected text (`<!-- gated-dev: keep -->` blocks and
+  `(binding)` sections) is never touched, and each target may grow by at most 40
+  lines.
+- **The rules are enforced by code, not only asked of the agent.**
+  `ClaudeMdCheck` compares the worktree with the commit the review started from:
+  only targets, the report and the log may change, protected blocks must stay
+  byte-identical, the budget holds, and the report has its five sections. A
+  failed check gives the agent one retry, then the review falls back to
+  report only.
+- **A session of its own, from the same base.** It reuses the due check, corpus,
+  log, state and launcher of 1.4.0; the due check at the start of `/ticket` and
+  `/ticket-flow` is a side task that only ever warns.
+- **Answered decisions.** Delivery is a PR by default and an opt-in merge commit
+  with a PR fallback; the three ways to schedule it are the local check, a cloud
+  scheduled task and a CI cron job.
+- **Interpretations** the review makes (documented in `maintenance.md`):
+  1. Targets are every tracked `CLAUDE.md` by default (`claudeMd.files: null`);
+     a list entry is a path or a `**` glob; `CLAUDE.local.md` and the ticket,
+     workflow and worktree directories are never targets; a listed entry that
+     matches nothing is reported, not an error.
+  2. The check compares with the merge base of `HEAD` and `origin/<base>` (or
+     the launch's base commit), so commits that land on the base during the
+     session are not taken for the agent's edits.
+  3. The report is `<workflowDir>/claude-md/<id>.md` and the log's `report` is
+     that repo-relative path.
+  4. A report-only delivery needs a log entry with `changed: []`, so `record`
+     got one additive flag, `--report-only`.
+  5. The skill trusts the check's `changedTargets`, not the agent's `CHANGED:`
+     line, and prints a warning when they differ.
+  6. A headless run (no Orca or iTerm2) creates its own worktree with
+     `git worktree add` and reviews in the same session; the user's checkout is
+     never switched.
+  7. A dry run runs in the current checkout, writes the report to the
+     scratchpad and runs only read-only commands.
+  8. A review with no change moves its report to the scratchpad and removes the
+     worktree; the local `maint/claude-md-*` branch stays, as in `/ticket`.
+  9. The two triggers are placed without renumbering the steps of `/ticket` and
+     `/ticket-flow` (section 3a, and a closing paragraph of step 5).
+  10. There is no config key for the budget: it is a constant (`--budget N` on
+      the command line of the check).
+- **Known limit.** Setext headings (underlined with `===`) are not recognised as
+  `(binding)` headings; use ATX headings for protected sections.
+
+### Design stage (1.6.0, December 2026)
 
 Tickets that change what a user sees were planned straight from the spec, with
 no step where the developer could look at alternatives. Decisions:
