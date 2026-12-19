@@ -25,3 +25,18 @@ Verification of the task: full suite without `test_flow_wait.py` gave 920 passed
 Deviations from the plan: none of substance. `DESIGN_CONCEPT=` sits right after `MODE_PIPELINE=` in the dev agents and the reviewer (where `MODE_PIPELINE=` comes after `DECISIONS:`) and right after it in the planner (before `DECISIONS:`); in every agent it comes before `PROJECT_GUIDANCE=`, so the existing order test holds. The dev agents and the reviewer read `design.md` in their first `## Your task` paragraph/line; the reviewer check says a departure is an `## Important` finding unless the plan or the dev report records it as a decision.
 
 Verification of the task: full suite without `test_flow_wait.py` passed (see the commit run); `uv run ruff check plugins/gated-dev-simple-workflow` passed.
+
+## Task T4
+
+- Step 6 (orchestrator skill: design stage, H8, state, resume, status): 7b15cf5
+
+Deviations from the plan (choices left open by the plan, all within `SKILL.md`):
+
+- Kickoff step 1: a front matter `design:` value other than `true` or `false` stops kickoff with a message (nothing is created yet), instead of being silently ignored.
+- Kickoff: in heavy mode with `design.when` `auto` and no front matter `design:`, kickoff prints `Design: decided after the spec (heavy mode)`; the R6 raise at kickoff is written in step 6 as its own paragraph (`modeHistory`, the `stage: "mode"` decision, `Mode: light -> medium`), and the session-model question of step 10 then asks for medium.
+- Scope check: the designer fingerprint is taken right before each designer spawn (after any decision the orchestrator wrote), and the check runs after every designer run, a failed one included, so a stray write in a failed run is not hidden by the retry.
+- Section 5a step 8: the auto-choice keeps the plan's skip condition "the recommendation names no concept of the file" even though step 3 already requires it; it covers a hand-edited `design.md` before a resume.
+- Raising the mode: the stage list now also names `review` for R5 and the `by` list names `autoMerge` (missing before), as the plan asked.
+- Section 10 lists H8 among the Abort sources.
+
+Verification of the task: the step's Check (`test_design_skill.py`, `test_run_record_skill.py`, `test_agent_guidance.py`, `test_launch_units.py`) passed (473 passed); the full plugin suite without `test_flow_wait.py` passed (957 passed); `uv run ruff check .` passed. `ruff format` is not applied: the repo's existing test files are not ruff-formatted and no `FORMAT_CMD` is set.
