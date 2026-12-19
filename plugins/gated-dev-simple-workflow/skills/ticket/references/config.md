@@ -21,7 +21,9 @@ prints which keys it added. The same goes for any other key the file lacks,
 inside `models` and `modes` too. Values that are set (`null` included) are
 never changed, and an invalid file is left as it is. The file is rewritten
 with two-space indentation when keys are added. Sub-keys of `tracker` and
-`flow` are not added: both are off or unset by default. `launch.py
+`flow` are not added: both are off or unset by default. Unlike those, the
+sub-keys of `retro` and `claudeMd` are added with their defaults (a section set
+to `null` stays `null` and reads as the defaults). `launch.py
 --ensure-config` does only this step.
 
 Old location: `.claude/gated-dev.json` was committed and read per checkout.
@@ -52,6 +54,8 @@ one is reported as ignored.
   "mode": "auto",
   "modes": { "heavy": { "session": "opus" }, "light": { "session": "sonnet" } },
   "modeRules": ["anything under packages/billing is at least medium"],
+  "retro": { "enabled": true, "every": 10, "autoApply": true },
+  "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
   "tracker": {
     "type": "jira",
     "site": "acme.example.net",
@@ -71,7 +75,7 @@ one is reported as ignored.
 | `riskPaths` | see SKILL.md section 8 | Globs; when the diff touches one, the reviewer runs on `models.reviewRisk`. Replaces the default list. |
 | `escalationExtra` | `[]` | Project-specific cases every agent must escalate; passed as `PROJECT_RULES:`. |
 | `devTier` | `auto` | Developer tier: `auto` (the planner picks per ticket), `godzilla`, `workhorse` or `pawn`. A fixed tier skips the planner's choice. |
-| `models` | `spec: sonnet`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `models.dev` was replaced by the three tier keys and stops with an error. |
+| `models` | `spec: sonnet`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku`, `retro: opus`, `claudeMd: sonnet` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `retro` and `claudeMd` are the models of the [maintenance sessions](#maintenance), which are sessions, so `haiku` and any `claude-...haiku...` id are rejected for them. `models.dev` was replaced by the three tier keys and stops with an error. |
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
 | `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Only Jira is supported; see [Tracker: Jira](#tracker-jira). |
 | `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
@@ -82,6 +86,8 @@ one is reported as ignored.
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
 | `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent; see [Flow](#flow). |
+| `retro` | `{"enabled": true, "every": 10, "autoApply": true}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
+| `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
 
 ## Tracker: Jira
 
@@ -177,6 +183,35 @@ use, and setting it is a config error.
 An unknown sub-key or a wrong type stops the run with a message. The flags
 `--max N` and `--once` of `/ticket-flow` override per run; `--max` is stored in
 the flow state, so a continued flow keeps it.
+
+## Maintenance
+
+Settings of the maintenance sessions (the retrospective and the CLAUDE.md
+review), which `scripts/maint.py` checks and `launch.py --maint KIND` opens;
+rules, log and state: [maintenance.md](maintenance.md). This release validates
+and stores the keys; the sessions that use `autoApply`, `delivery` and `files`
+arrive with later releases.
+
+```json
+"retro": { "enabled": true, "every": 10, "autoApply": true },
+"claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
+"models": { "retro": "opus", "claudeMd": "sonnet" }
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due. A boolean. |
+| `retro.every` | `10` | The retrospective is due when at least this many tickets (`run.json` records) came into the base branch since the last run. A positive integer. |
+| `retro.autoApply` | `true` | `true`: the retrospective applies its rule changes itself. A boolean; it is only stored by this release. |
+| `claudeMd.everyDays` | `7` | The CLAUDE.md review is due when the last run is at least this many days old (or there is none). A positive integer. |
+| `claudeMd.delivery` | `pr` | How the review delivers its change: `pr` or `merge`. Stored only by this release. |
+| `claudeMd.files` | `null` | `null`, or a list of non-empty repo-relative paths (no absolute path, no `..`) the review covers. Stored only by this release. |
+| `models.retro` / `models.claudeMd` | `opus` / `sonnet` | Session model the launcher starts for the kind: `opus`, `sonnet` or a `claude-...` id; `haiku` is rejected. |
+
+A section that is not an object, an unknown sub-key, a wrong type or a value
+out of range (`every` or `everyDays` that is not a positive integer: `0`, `-1`,
+`1.5`, `"7"` or a boolean) stops the run with a message that names the key. A section set to `null` means the defaults; a partial section is merged
+over them.
 
 ## The ticket file
 

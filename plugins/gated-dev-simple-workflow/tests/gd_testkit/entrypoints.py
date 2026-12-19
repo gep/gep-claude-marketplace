@@ -27,6 +27,10 @@ class Entrypoints:
         return cls._script(GD / "scripts" / "guidance.py")
 
     @classmethod
+    def maint(cls) -> list[str]:
+        return cls._script(GD / "scripts" / "maint.py")
+
+    @classmethod
     def run_record(cls) -> list[str]:
         return cls._script(GD / "scripts" / "run_record.py")
 

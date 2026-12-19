@@ -10,6 +10,8 @@ from typing import Any, ClassVar
 from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch_error import LaunchError
+from gated_dev.maint.maint_kinds import MaintKinds
+from gated_dev.maint.maint_settings import MaintSettings
 from gated_dev.process_runner import ProcessRunner
 from gated_dev.ticket_file import TicketFile
 
@@ -23,7 +25,7 @@ class TicketProject:
         (
             "ticketsDir", "workflowDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
             "orchestratorRules", "tracker", "flow", "autoApprovePlan", "autoMerge", "autoResolveConflicts", "mode", "modes",
-            "modeRules", "devTier", "remoteControl",
+            "modeRules", "devTier", "remoteControl", "retro", "claudeMd",
         )
     )
     # Keys of earlier versions: accepted in an old config and ignored (destructive-guard 3.0 has no dry run).
@@ -37,7 +39,10 @@ class TicketProject:
         "devGodzilla": "opus",
         "devWorkhorse": "sonnet",
         "devPawn": "haiku",
+        **MaintKinds.MODEL_DEFAULTS,
     }
+    # Models of sessions (not subagents): haiku is refused, like for `modes.*.session`.
+    SESSION_MODEL_KEYS = frozenset(MaintKinds.MODEL_DEFAULTS)
     TRACKER_KEY_PATTERN = r"^[A-Z][A-Z0-9]*-\d+$"
     TRACKER_KEYS = frozenset(("type", "site", "statuses", "startFrom", "assign", "comments", "baseFromParent"))
     TRACKER_TYPES = frozenset(("jira",))
@@ -205,6 +210,7 @@ class TicketProject:
         if dev_tier not in TicketProject.DEV_TIERS:
             raise LaunchError(f"{file}: devTier must be one of {', '.join(sorted(TicketProject.DEV_TIERS))}")
         models = TicketProject._read_models(raw.get("models"), file)
+        maintenance = MaintSettings(file).read(raw)
         return {
             "ticketsDir": tickets_dir,
             "workflowDir": workflow_dir,
@@ -213,6 +219,7 @@ class TicketProject:
             "orchestratorRules": rules,
             "tracker": tracker,
             "flow": flow,
+            **maintenance,
             "autoApprovePlan": auto_approve_plan,
             "autoMerge": auto_merge,
             "autoResolveConflicts": auto_resolve_conflicts,
@@ -284,6 +291,8 @@ class TicketProject:
                 raise LaunchError(f'{file}: models has unknown key "{k}"')
             if not LaunchNaming.is_model(v):
                 raise LaunchError(f"{file}: models.{k} must be opus, sonnet, haiku or a claude-... model id")
+            if k in TicketProject.SESSION_MODEL_KEYS and "haiku" in v.lower():
+                raise LaunchError(f"{file}: models.{k} must not be haiku: it is a session model; use sonnet, opus or a claude-... id")
         return {**TicketProject.MODEL_DEFAULTS, **raw}
 
     @staticmethod

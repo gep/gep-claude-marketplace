@@ -1,0 +1,372 @@
+"""Command line of the maintenance sessions (retrospective, CLAUDE.md review).
+
+    maint.py due [--kind K]
+    maint.py corpus --kind K [--from SHA] [--to SHA]
+    maint.py record --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH] [--base-commit SHA]
+    maint.py finish --kind K --outcome no-change|failed [--base-commit SHA]
+    maint.py pr --kind K --url URL
+    maint.py status
+
+Every command prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the others one
+document. Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
+"""
+
+import json
+import os
+import re
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
+from pathlib import Path
+from typing import Any, ClassVar
+
+from gated_dev.flow_error import FlowError
+from gated_dev.git_common_dir import GitCommonDir
+from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch_error import LaunchError
+from gated_dev.locked_state_file import LockedStateFile
+from gated_dev.maint.base_branch import BaseBranch
+from gated_dev.maint.due_check import DueCheck
+from gated_dev.maint.maint_error import MaintError
+from gated_dev.maint.maint_kinds import MaintKinds
+from gated_dev.maint.maint_log import MaintLog
+from gated_dev.maint.maint_state import MaintState
+from gated_dev.maint.ticket_corpus import TicketCorpus
+from gated_dev.process_runner import ProcessRunner
+from gated_dev.watch.pr_client import PrClient
+
+
+class MaintCli:
+    """Parses the arguments and runs one maintenance command."""
+
+    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status")
+    VALUE_OPTIONS: ClassVar[dict[str, str]] = {
+        "--kind": "kind",
+        "--from": "from",
+        "--to": "to",
+        "--report": "report",
+        "--tickets": "tickets",
+        "--n": "n",
+        "--changed": "changed",
+        "--base-commit": "baseCommit",
+        "--outcome": "outcome",
+        "--url": "url",
+        "--cwd": "cwd",
+    }
+    FLAGS: ClassVar[dict[str, str]] = {name: flag for flag, name in VALUE_OPTIONS.items()}
+    ALLOWED: ClassVar[dict[str, frozenset[str]]] = {
+        "due": frozenset(("kind", "cwd")),
+        "corpus": frozenset(("kind", "from", "to", "cwd")),
+        "record": frozenset(("kind", "report", "tickets", "n", "changed", "baseCommit", "cwd")),
+        "finish": frozenset(("kind", "outcome", "baseCommit", "cwd")),
+        "pr": frozenset(("kind", "url", "cwd")),
+        "status": frozenset(("cwd",)),
+    }
+    REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
+        "corpus": ("kind",),
+        "record": ("kind", "report"),
+        "finish": ("kind", "outcome"),
+        "pr": ("kind", "url"),
+    }
+    ENTRY_OPTIONS: ClassVar[dict[str, tuple[str, ...]]] = {"retro": ("tickets", "n"), "claudeMd": ("changed",)}
+    """The options of `record` that fill the extra fields of a log key's entries."""
+    ENTRY_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"retro": ("tickets",), "claudeMd": ("changed",)}
+    FINISH_OUTCOMES = ("no-change", "failed")
+    COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")
+
+    USAGE = """Usage: maint.py <command> [options]
+
+    due     [--kind K]                       is a maintenance session due? one JSON line per kind
+    corpus  --kind K [--from SHA] [--to SHA] the completed tickets of the window (--from: a count kind only)
+    record  --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH] [--base-commit SHA]
+                                             append the run to <workflowDir>/maint/log.json (in a maint/K-* worktree)
+                                             and mark the run delivered; retro needs --tickets, claude-md --changed
+    finish  --kind K --outcome no-change|failed [--base-commit SHA]
+                                             end the run in the local state only (the log is not touched)
+    pr      --kind K --url URL               remember the PR of the current run
+    status                                   last run, running launch and open PR of every kind
+
+      --kind K          retro or claude-md
+      --cwd DIR         a directory inside the repository (default: current)"""
+
+    def __init__(
+        self,
+        *,
+        env: Mapping[str, str],
+        run: ProcessRunner.Run,
+        gh_run: Callable[..., str],
+        now: Callable[[], datetime],
+        is_alive: Callable[[int], bool],
+        out: Callable[[str], None],
+        err: Callable[[str], None],
+        kinds: MaintKinds | None = None,
+    ) -> None:
+        self.env = env
+        self.run = run
+        self.gh_run = gh_run
+        self.now = now
+        self.is_alive = is_alive
+        self.out = out
+        self.err = err
+        self.kinds = kinds if kinds is not None else MaintKinds()
+        self.root = ""
+
+    def parse_args(self, argv: Sequence[str]) -> dict[str, Any]:
+        """Raises LaunchError with a usage message."""
+        opts: dict[str, Any] = {"command": None, "help": False}
+        seen: set[str] = set()
+        i = 0
+        while i < len(argv):
+            arg = argv[i]
+            if arg in ("--help", "-h"):
+                opts["help"] = True
+            elif arg in self.VALUE_OPTIONS:
+                i += 1
+                if i >= len(argv) or not argv[i] or argv[i].startswith("--"):
+                    raise LaunchError(f"{arg} needs a value")
+                seen.add(self.VALUE_OPTIONS[arg])
+                opts[self.VALUE_OPTIONS[arg]] = argv[i]
+            elif arg.startswith("-"):
+                raise LaunchError(f"unknown option {arg}")
+            elif opts["command"] is None:
+                opts["command"] = arg
+            else:
+                raise LaunchError(f"unexpected argument {arg!r}")
+            i += 1
+        if opts["help"]:
+            return opts
+        command = opts["command"]
+        if command not in self.COMMANDS:
+            raise LaunchError(f"unknown command {command!r}" if command else f"give a command ({', '.join(self.COMMANDS)})")
+        allowed = set(self.ALLOWED[command])
+        kind = opts.get("kind")
+        if kind is not None:
+            self._check_kind(kind)
+            if command == "record":
+                allowed &= {"kind", "report", "baseCommit", "cwd", *self.ENTRY_OPTIONS.get(self.kinds.log_key(kind), ())}
+            if command == "corpus" and self.kinds.spec(kind)["id"] != "number":
+                allowed -= {"from"}
+        for name in sorted(seen - allowed):
+            raise LaunchError(f"{command}{f' --kind {kind}' if kind and command in ('record', 'corpus') else ''}: {self.FLAGS[name]} does not apply")
+        for name in self.REQUIRED.get(command, ()):
+            if name not in opts:
+                raise LaunchError(f"{command} needs {self.FLAGS[name]}")
+        if command == "record":
+            for name in self.ENTRY_REQUIRED.get(self.kinds.log_key(kind), ()):
+                if name not in opts:
+                    raise LaunchError(f"record --kind {kind} needs {self.FLAGS[name]}")
+        self._check_values(command, opts)
+        return opts
+
+    def _check_kind(self, kind: str) -> None:
+        try:
+            self.kinds.spec(kind)
+        except MaintError as error:
+            raise LaunchError(str(error)) from None
+
+    def _check_values(self, command: str, opts: dict[str, Any]) -> None:
+        if "report" in opts and (os.path.isabs(opts["report"]) or ".." in re.split(r"[\\/]", opts["report"])):
+            raise LaunchError("--report must be a relative path inside the repo")
+        if "n" in opts:
+            if not re.fullmatch(r"[0-9]+", opts["n"]) or int(opts["n"]) < 1:
+                raise LaunchError(f"--n must be a positive integer, got {opts['n']!r}")
+            opts["n"] = int(opts["n"])
+        for name in ("tickets", "changed"):
+            if name in opts:
+                opts[name] = [item.strip() for item in opts[name].split(",") if item.strip()]
+                if not opts[name]:
+                    raise LaunchError(f"{self.FLAGS[name]} needs at least one value")
+        for name in ("baseCommit", "from", "to"):
+            if name in opts and not self.COMMIT.fullmatch(opts[name]):
+                raise LaunchError(f"{self.FLAGS[name]} must be a commit hash (7 to 40 hex characters), got {opts[name]!r}")
+        if command == "finish" and opts["outcome"] not in self.FINISH_OUTCOMES:
+            raise LaunchError(f"--outcome must be no-change or failed (record marks a run delivered), got {opts['outcome']!r}")
+        if "url" in opts and PrClient.parse_pr_url(opts["url"]) is None:
+            raise LaunchError(f"--url must be a pull request URL, got {opts['url']!r}")
+
+    def execute(self, opts: Mapping[str, Any]) -> int:
+        command = opts["command"]
+        cwd = opts.get("cwd") or os.getcwd()
+        self.root = TicketProject.find_root(cwd=cwd, run=self.run)
+        project = TicketProject(self.root, self.run)
+        notice = project.ensure_config() if command in ("record", "finish", "pr") else None
+        config = project.read_config()
+        for line in (notice, project.config_notice):
+            if line:
+                self.err(line)
+        base = BaseBranch(self.root, self.run, project.resolve_base(ticket={}, config=config))
+        state = MaintState(directory=GitCommonDir(self.root, self.run, MaintError).join("gated-dev", "maint"), now=self.now, is_alive=self.is_alive)
+        if command == "pr":
+            return self._pr(state, opts)
+        if command == "record":
+            return self._record(state, base, config, opts, cwd)
+        if command == "finish":
+            return self._finish(state, base, opts)
+        state.load()
+        log = self._base_log(base, config)
+        corpus = TicketCorpus(base, config["ticketsDir"])
+        due = DueCheck(kinds=self.kinds, config=config, log=log, state=state, corpus=corpus, now=self.now, pr_state=self._pr_state, err=self.err)
+        if command == "due":
+            return self._due(due, opts)
+        if command == "corpus":
+            return self._corpus(due, base, corpus, opts)
+        return self._status(due, log, state)
+
+    def _emit(self, payload: Mapping[str, Any]) -> None:
+        self.out(json.dumps(payload))
+
+    def _names(self, opts: Mapping[str, Any]) -> list[str]:
+        return [opts["kind"]] if opts.get("kind") else list(self.kinds.names())
+
+    def _base_log(self, base: BaseBranch, config: Mapping[str, Any]) -> MaintLog:
+        path = f"{config['workflowDir']}/{MaintLog.RELATIVE_PATH}"
+        return MaintLog(base.show(path), source=f"{base.ref}:{path}", kinds=self.kinds)
+
+    def _pr_state(self, url: str) -> str | None:
+        """The state `gh` reports for the PR at `url` (`OPEN`, `MERGED`, `CLOSED`), or None when it cannot say."""
+        try:
+            state = json.loads(self.gh_run("gh", ["pr", "view", url, "--json", "state"], cwd=self.root)).get("state")
+        except (RuntimeError, OSError, ValueError, AttributeError):
+            return None
+        return state if isinstance(state, str) else None
+
+    def _due(self, due: DueCheck, opts: Mapping[str, Any]) -> int:
+        for kind in self._names(opts):
+            self._emit(due.check(kind))
+        return 0
+
+    def _corpus(self, due: DueCheck, base: BaseBranch, corpus: TicketCorpus, opts: Mapping[str, Any]) -> int:
+        kind = opts["kind"]
+        window = due.window(kind)
+        end = base.resolve(opts.get("to"))
+        document: dict[str, Any] = {"kind": kind, "baseRef": base.ref}
+        if "from" in window:
+            start = base.resolve(opts["from"]) if "from" in opts else window["from"]
+            document.update({"from": start, "to": end, "tickets": corpus.tickets(from_commit=start, to=end)})
+        else:
+            since = window["since"]
+            document.update({"since": since, "to": end, "tickets": corpus.tickets(since=datetime.fromisoformat(since), to=end)})
+        self._emit(document)
+        return 0
+
+    def _status(self, due: DueCheck, log: MaintLog, state: MaintState) -> int:
+        for kind in self.kinds.names():
+            entry = state.kind(kind)
+            self._emit(
+                {
+                    "kind": kind,
+                    "enabled": bool(due.settings(kind)["enabled"]),
+                    "log": log.last(kind),
+                    "state": {"launch": entry["launch"], "finished": entry["finished"], "covered": entry["covered"], "prUrl": entry["prUrl"]},
+                    "running": due.running(kind) is not None,
+                    "staleLaunch": (state.stale_launch(kind) or {}).get("launchedAt"),
+                    "prOpen": due.pr_open(kind),
+                }
+            )
+        return 0
+
+    def _pr(self, state: MaintState, opts: Mapping[str, Any]) -> int:
+        with state.transaction():
+            state.set_pr(opts["kind"], opts["url"])
+            state.save()
+        self._emit({"command": "pr", "kind": opts["kind"], "prUrl": opts["url"]})
+        return 0
+
+    def _finish(self, state: MaintState, base: BaseBranch, opts: Mapping[str, Any]) -> int:
+        kind = opts["kind"]
+        with state.transaction():
+            running = state.running(kind)
+            commit = opts.get("baseCommit") or (running["baseCommit"] if running else base.head())
+            state.record_finish(kind, outcome=opts["outcome"], base_commit=commit)
+            state.save()
+        self._emit({"command": "finish", "kind": kind, "outcome": opts["outcome"], "baseCommit": commit})
+        return 0
+
+    def _record(self, state: MaintState, base: BaseBranch, config: Mapping[str, Any], opts: Mapping[str, Any], cwd: str) -> int:
+        kind = opts["kind"]
+        top = str(self.run("git", ["-C", cwd, "rev-parse", "--show-toplevel"]).stdout).strip()
+        branch = self._branch(cwd)
+        if not branch.startswith(f"maint/{kind}-"):
+            raise MaintError(f"record writes the log only inside a maintenance worktree (branch maint/{kind}-*), this one is on {branch or 'no branch'}")
+        path = Path(top) / config["workflowDir"] / MaintLog.RELATIVE_PATH
+        try:
+            text = path.read_text(encoding="utf-8") if path.exists() else None
+        except OSError as error:
+            raise MaintError(f"cannot read {path}: {error}") from error
+        log = MaintLog(text, source=str(path), kinds=self.kinds)
+        for key in opts.get("tickets", ()):
+            TicketProject.check_key(key, config)
+        with state.transaction():
+            launch = state.kind(kind)["launch"]
+            commit = opts.get("baseCommit") or (launch["baseCommit"] if launch and launch["branch"] == branch else base.head())
+            entry = self._entry(kind, log, opts, commit.lower())
+            log.append(kind, entry)
+            LockedStateFile(path, lock_path=path.with_name("log.lock"), error=MaintError, busy="").write(log.data)
+            state.record_finish(kind, outcome="delivered", base_commit=entry["baseCommit"])
+            state.save()
+        self._emit({"command": "record", "kind": kind, "outcome": "delivered", "log": str(path), "entry": entry})
+        return 0
+
+    def _entry(self, kind: str, log: MaintLog, opts: Mapping[str, Any], commit: str) -> dict[str, Any]:
+        """The log entry of a `record` call; the extra fields are those of the kind's log key."""
+        options = self.ENTRY_OPTIONS.get(self.kinds.log_key(kind), ())
+        entry: dict[str, Any] = {"n": opts.get("n") or log.next_number(kind)} if "n" in options else {}
+        entry.update({"at": LockedStateFile.iso(self.now()), "baseCommit": commit})
+        for name in options:
+            if name != "n" and name in opts:
+                entry[name] = list(opts[name])
+        entry["report"] = opts["report"]
+        return entry
+
+    def _branch(self, cwd: str) -> str:
+        try:
+            return str(self.run("git", ["-C", cwd, "symbolic-ref", "--short", "-q", "HEAD"]).stdout).strip()
+        except LaunchError:
+            return ""
+
+    @staticmethod
+    def _write(stream: Any) -> Callable[[str], None]:
+        def write(line: str) -> None:
+            stream.write(f"{line}\n")
+            stream.flush()
+
+        return write
+
+    @classmethod
+    def main(
+        cls,
+        argv: Sequence[str] | None = None,
+        *,
+        env: Mapping[str, str] | None = None,
+        run: ProcessRunner.Run = ProcessRunner.default_run,
+        gh_run: Callable[..., str] = PrClient.default_run,
+        now: Callable[[], datetime] = LockedStateFile._default_now,
+        is_alive: Callable[[int], bool] = LockedStateFile._default_is_alive,
+        out: Callable[[str], None] | None = None,
+        err: Callable[[str], None] | None = None,
+        kinds: MaintKinds | None = None,
+    ) -> int:
+        """Runs the CLI; returns the exit code."""
+        argv = sys.argv[1:] if argv is None else argv
+        out = out or cls._write(sys.stdout)
+        err = err or cls._write(sys.stderr)
+        cli = cls(env=os.environ if env is None else env, run=run, gh_run=gh_run, now=now, is_alive=is_alive, out=out, err=err, kinds=kinds)
+        try:
+            opts = cli.parse_args(argv)
+        except LaunchError as error:
+            out(json.dumps({"outcome": "usage", "message": str(error)}))
+            err(cls.USAGE)
+            return 2
+        if opts["help"]:
+            out(cls.USAGE)
+            return 0
+        try:
+            return cli.execute(opts)
+        except (MaintError, FlowError, LaunchError, OSError) as error:
+            out(json.dumps({"outcome": "error", "message": str(error)}))
+            return 1
+
+
+def main(argv: Sequence[str] | None = None, **kwargs: Any) -> int:
+    """Module-level entry point: runs `MaintCli.main`."""
+    return MaintCli.main(argv, **kwargs)
