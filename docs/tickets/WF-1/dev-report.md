@@ -32,3 +32,33 @@ Deviations from the plan: none. In the reviewer file the `WORKFLOW_DIR=` line fo
 Checks: `test_agent_guidance.py` green (37 passed); the plugin suite with `tests/test_flow_wait.py` deselected green (680 passed, as decided); `tests/test_flow_wait.py` on its own in a fresh clone of the ticket branch in the scratchpad green (61 passed); `ruff check .` clean.
 
 Deviations from the plan: none. Choices within the step: the intro of `SKILL.md` also points to `references/guidance.md`; the kickoff paragraph says that `Requires Python 3.14+` from `guidance.py` is not a stop there (the general rule says stop); the `pipeline-spec.md` §7 `warnings` example shows the `file` field (guidance only); `guidance.md` advises changing guidance by hand on the base branch, outside a ticket run, instead of saying such a ticket ends at H5 (a critical finding goes to a fix round first).
+
+## Task T5
+
+- Step 6: README, versions, descriptions - d8e0d00 (`README.md`: "Project guidance" subsection, `workflowDir` in the configuration example and text, `PROJECT_GUIDANCE` in the agents section, history entry "Project guidance layer (1.2.0, December 2026)"; plugin `1.1.1` to `1.2.0` in `plugin.json` and the catalog entry, `metadata.version` `1.2.0` to `1.3.0`; one sentence added to both identical descriptions)
+
+`origin/main` still has plugin 1.1.1 and metadata 1.2.0, so the planned numbers apply.
+
+## Steps done
+
+- Step 1: config key `workflowDir` - 2b3c60d
+- Step 2: guidance roles, file format and directory check - 3cfe64f
+- Step 3: scaffold, CLI and entry stub - 2a7dec5
+- Step 4: agent contract line and "Project guidance" section - 000ce58
+- Step 5: orchestrator and reference docs - 6d7827a
+- Step 6: README, versions, descriptions - d8e0d00
+
+## Verification
+
+- `claude plugin validate .` - passed
+- `jq . .claude-plugin/marketplace.json` - ok
+- `uv sync` - ok
+- `env -u TYPESAFE_API_KEY uv run pytest` with `plugins/gated-dev-simple-workflow/tests/test_flow_wait.py` deselected (as decided) - 1347 passed, 1 skipped
+- `tests/test_flow_wait.py` on its own in a fresh clone of the ticket branch (HEAD d8e0d00) in the scratchpad - 61 passed
+- `uv run ruff check .` - all checks passed
+
+Warning (skipped check): in the ticket worktree `tests/test_flow_wait.py` was not run; its `FlowWaitRepo` fake git returns a relative `.git`, which breaks in a linked worktree (16 failures, also on the base commit `fe2d27f`). It passes in a clone. List it under "Skipped checks" in the PR. The helper is not fixed in this PR.
+
+## Deviations from the plan
+
+None. The `test_flow_wait.py` handling follows the recorded decision.
