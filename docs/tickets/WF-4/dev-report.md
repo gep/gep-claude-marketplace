@@ -40,3 +40,39 @@ Deviations from the plan (choices left open by the plan, all within `SKILL.md`):
 - Section 10 lists H8 among the Abort sources.
 
 Verification of the task: the step's Check (`test_design_skill.py`, `test_run_record_skill.py`, `test_agent_guidance.py`, `test_launch_units.py`) passed (473 passed); the full plugin suite without `test_flow_wait.py` passed (957 passed); `uv run ruff check .` passed. `ruff format` is not applied: the repo's existing test files are not ruff-formatted and no `FORMAT_CMD` is set.
+
+## Task T5
+
+- Step 7 (reference docs: pipeline spec, modes, config, Jira): 3cf96ed
+- Step 8 (README and CLAUDE.md): 678bb55
+- Step 9 (version bump: plugin 1.3.0 to 1.4.0, marketplace metadata 1.4.0 to 1.5.0): b1e0733
+
+Deviations from the plan (small, all inside the planned files):
+
+- `pipeline-spec.md` also gets a short paragraph in the "Read-only stages" text on the designer scope check, a `design` row in the stage-per-mode table placed right after `spec`, and the `state.design` shape in the state block plus a sentence saying when it exists; `modes.md` also says (section 1) that design is an optional stage decided per ticket and adds no mode.
+- The step 9 README test checks that the README has a `### Design stage (<x.y.z>,` heading whose version is not newer than the plugin's, instead of requiring the exact current version, so the next bump does not break it. The versions themselves are checked equal between `plugin.json` and the catalog entry, with identical descriptions.
+- The README flowchart (not only the state diagram) shows the designer and H8, as the "Stop points" paragraph names the design choice.
+
+## Steps done
+
+- Step 1: 5589ce5
+- Step 2: abec6b2
+- Step 3: 5ce2a1a
+- Step 4: 0bade3c
+- Step 5: e03cc05
+- Step 6: 7b15cf5
+- Step 7: 3cf96ed
+- Step 8: 678bb55
+- Step 9: b1e0733
+
+## Verification
+
+1. `uv run pytest plugins/gated-dev-simple-workflow --ignore=plugins/gated-dev-simple-workflow/tests/test_flow_wait.py`: 984 passed.
+2. Known issue #41: `test_flow_wait.py` run alone in a fresh clone of the ticket branch in a temp dir outside the repo (HEAD b1e0733): 62 passed. Warning: it fails in a linked worktree because of the test helper bug (#41), so it is not part of check 1; list it under the PR's "Skipped checks" with #41.
+3. `uv run ruff check .`: All checks passed.
+4. `claude plugin validate .`: Validation passed.
+5. `jq . .claude-plugin/marketplace.json`: valid.
+
+## Deviations from the plan
+
+None of substance; the per-task deviation notes above (T1 to T5) list the small choices made inside the planned files.
