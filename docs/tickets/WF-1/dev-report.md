@@ -24,3 +24,11 @@ Deviations from the plan: none. `GuidanceScaffold` has an instance method `text(
 Checks: `test_agent_guidance.py`, `test_dev_agents.py` and `test_no_named_mcp.py` green (44 passed); `ruff check .` clean.
 
 Deviations from the plan: none. In the reviewer file the `WORKFLOW_DIR=` line follows the `PROJECT_GUIDANCE=` line; the `## Guidance not applied` allowance in `review.md` is placed after the three sections and before the `VERDICT` line.
+
+## Task T4
+
+- Step 5: orchestrator and reference docs - 6d7827a (new `skills/ticket/references/guidance.md`; `SKILL.md` sections 0 (default and validation of `workflowDir`), 2 (`guidance` warnings in the status), 3 step 6 (closing **Guidance** paragraph with the kickoff check, steps not renumbered), 4 (`PROJECT_GUIDANCE=` and `WORKFLOW_DIR=` prompt lines, **Project guidance** paragraph with the role mapping and the usable rule, `<workflowDir>` in the scope check), 8 (`WORKFLOW_DIR` diff check next to `riskPaths`) and 9b step 7 (by reference to section 8); `references/config.md` example and key row; `references/pipeline-spec.md` principle row, §5 paragraph and read-only sentence, `guidance` in the §7 `warnings` example; doc-contract tests in `tests/test_agent_guidance.py`)
+
+Checks: `test_agent_guidance.py` green (37 passed); the plugin suite with `tests/test_flow_wait.py` deselected green (680 passed, as decided); `tests/test_flow_wait.py` on its own in a fresh clone of the ticket branch in the scratchpad green (61 passed); `ruff check .` clean.
+
+Deviations from the plan: none. Choices within the step: the intro of `SKILL.md` also points to `references/guidance.md`; the kickoff paragraph says that `Requires Python 3.14+` from `guidance.py` is not a stop there (the general rule says stop); the `pipeline-spec.md` §7 `warnings` example shows the `file` field (guidance only); `guidance.md` advises changing guidance by hand on the base branch, outside a ticket run, instead of saying such a ticket ends at H5 (a critical finding goes to a fix round first).
