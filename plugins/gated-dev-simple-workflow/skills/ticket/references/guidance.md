@@ -1,0 +1,151 @@
+# Project guidance
+
+Every stage agent has two parts. The **fixed part** is the agent file this
+plugin ships (`agents/ticket-*.md`): the prompt contract, the stop points,
+the scope, the final line. It is the same in every project. The **project
+guidance** is a short committed file per role with this project's own rules
+(conventions, checks to run, things to avoid), which the agent reads on top
+of the fixed part. Guidance adds rules; it never changes the pipeline.
+
+## Location
+
+`<workflowDir>/guidance/<role>.md`, where `workflowDir` is a config key
+(default `docs/workflow`, [config.md](config.md)): a repo-relative directory
+that is committed with the code, so every clone and every ticket branch has
+the same guidance. It must not lie inside `.claude/gated-dev-simple-workflow/`
+(git-ignored) and not inside or equal to `ticketsDir`.
+
+A missing directory, a missing file or a file with nothing but whitespace
+means no guidance for that role. The orchestrator always reads the copy in
+the ticket worktree, so a ticket runs with the guidance of the branch it
+started from.
+
+| Agent | Role | File |
+| --- | --- | --- |
+| `ticket-spec` | `spec` | `<workflowDir>/guidance/spec.md` |
+| `ticket-planner` | `plan` | `<workflowDir>/guidance/plan.md` |
+| `ticket-dev-godzilla` | `dev` | `<workflowDir>/guidance/dev.md` |
+| `ticket-dev-workhorse` | `dev` | `<workflowDir>/guidance/dev.md` |
+| `ticket-dev-pawn` | `dev` | `<workflowDir>/guidance/dev.md` |
+| `ticket-reviewer` | `review` | `<workflowDir>/guidance/review.md` |
+
+Every dev mode (`implement`, `fix-review`, `fix-pr`) uses `dev.md`; the
+reviewer uses `review.md` in the review stage and in a PR feedback round.
+No other file is read: any other entry in `guidance/` is a format problem.
+
+## Format
+
+```markdown
+# Guidance: dev
+
+Rules for every dev tier. Text before the first rule is context for the agent.
+<!-- Comments like this one are free text too. -->
+
+- **G-dev-1** Run `make lint` in the changed package before each commit. (manual)
+- **G-dev-2** A new API handler gets a contract test next to it, in the same
+  commit as the handler. (retro-1: PROJ-12)
+- **G-dev-3** Regenerate generated clients with the project's generator, never
+  edit them by hand. (retro-2: PROJ-12, PROJ-17)
+
+## pawn
+
+- **G-dev-4** Copy the fixtures of the nearest existing test instead of writing new ones. (manual)
+```
+
+- **Title.** The first non-empty line is exactly `# Guidance: <role>`, with
+  the role of the file name. No other `# ` heading.
+- **Free text.** Anything between the title and the first rule: context the
+  agent reads with the rules. HTML comments are free text.
+- **Rules.** A rule is a list item that starts at column 0 with `- `, plus its
+  indented continuation lines. It starts with its id `**G-<role>-<n>**`
+  (the file's role, `<n>` a positive integer, unique in the file) and ends
+  with its origin in parentheses, on its last line:
+  - `(manual)`: written by a person;
+  - `(retro-<n>: KEY, KEY)`: came out of retrospective `<n>` over the named
+    tickets (one or more keys, comma-separated).
+  After the first rule or `## ` heading, every non-empty line is a rule, an
+  indented continuation line or an allowed heading; other text is a problem.
+- **Tier sections.** Only `dev.md` may have `## godzilla`, `## workhorse` and
+  `## pawn` sections. A dev agent follows the rules before the first `## `
+  heading and the rules under its own tier's heading. No other `## ` heading
+  is allowed, in any file.
+- **Limits.** At most 80 lines and 6000 characters per file (both included).
+  Guidance goes into every prompt of its role: keep it short and specific.
+
+## `guidance.py`
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check [--cwd DIR]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" init [--cwd DIR]
+```
+
+`--cwd DIR` is any directory inside a checkout (default: the current one).
+The files are read and written in that checkout (a linked worktree reads its
+own copy); `workflowDir` comes from the main checkout's config.
+
+`check` reads `<workflowDir>/guidance/` and prints one JSON line per problem,
+`{"file": "<workflowDir>/guidance/<name>", "line": <n or null>, "reason": "..."}`.
+The problems: missing title (none, or another role's), rule without id,
+rule without origin, duplicate id, over 80 lines, over 6000 characters,
+unexpected heading, text outside a rule, unknown file name, unreadable file.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | No problems, or no `guidance/` directory; no output. |
+| 1 | Problems; one JSON line each. |
+| 2 | Usage error (`{"outcome": "usage", ...}`) or another failure such as an invalid `workflowDir` or a directory outside a git repository (`{"outcome": "error", ...}`). |
+| 3 | `Requires Python 3.14+` (from `run.sh`). |
+
+`init` creates the missing files of the four roles, each with the title and
+one comment line that shows the rule format, and prints
+`{"created": "<workflowDir>/guidance/<role>.md"}` for each. It never changes
+an existing file. A freshly created file passes `check` and holds no rules.
+
+## How the orchestrator uses it
+
+1. **Kickoff** (SKILL.md section 3, step 6): when `<wt>/<workflowDir>/guidance/`
+   exists, it runs `guidance.py check --cwd <wt>`. Each problem becomes a
+   warning `{stage: "guidance", command: "guidance.py check", reason: "<file>: <reason>", file, at}`
+   in `state.warnings`. A failed check (exit 2, or no Python 3.14) becomes one
+   warning without a file, and no guidance is passed in that run. A problem is
+   never a stop: the run goes on without the flagged file. `--status` shows
+   the warnings, and the PR lists them under `## Skipped checks`.
+2. **Prompts** (SKILL.md section 4): a stage prompt gets the line
+   `PROJECT_GUIDANCE=<wt>/<workflowDir>/guidance/<role>.md` (absolute) when
+   that file is usable: it exists, holds more than whitespace, and no
+   `stage: "guidance"` warning of the run names it. Otherwise the line is
+   absent and the prompt is exactly as without guidance.
+
+Fix a flagged file on the base branch and run `check` again; the next
+ticket picks it up. A running ticket keeps the result
+of its kickoff check.
+
+## Precedence
+
+The fixed part, the ticket, the approved plan and `DECISIONS` win over a
+guidance rule that disagrees with them. A rule that would skip a check, answer
+a stop point, get around an approval gate, change the agent's final line or
+widen its scope is ignored, and the agent names it with its id under a
+`## Guidance not applied` heading at the end of its stage file (`spec.md`,
+`plan.md`, `dev-report.md`, or `review.md` before the `VERDICT` line).
+
+## Stage agents never write guidance
+
+Guidance is changed by people, on purpose, not as a side effect of a ticket:
+
+- the agents' fixed part says never to change the guidance file or anything
+  else in its directory;
+- after the spec, plan and review stages the scope check fails on any path
+  outside the ticket directory, `<workflowDir>` included (SKILL.md section 4);
+- before each review the orchestrator runs
+  `git -C <wt> diff --name-only <BASE_REF>...HEAD -- <workflowDir>`; when it
+  prints anything, the reviewer prompt gets `WORKFLOW_DIR=<workflowDir>` and
+  the reviewer names every changed path there as a `## Critical` finding
+  (SKILL.md section 8).
+
+Change guidance by hand on the base branch, outside a ticket run; inside a
+run such a change is a critical finding like any other (H5 lets the developer
+accept it).
+
+Nothing in the pipeline writes guidance automatically yet: rules with a
+`retro-<n>` origin are written by hand for now.

@@ -1,9 +1,10 @@
-"""The guidance contract of the six stage agents (PROJECT_GUIDANCE, Project guidance section)."""
+"""The guidance contract of the six stage agents and of the orchestrator docs (PROJECT_GUIDANCE, WORKFLOW_DIR, guidance.md)."""
 
 import re
 
 import pytest
 
+from gated_dev.guidance.guidance_file import GuidanceFile
 from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gd_testkit import GD
 
@@ -93,3 +94,66 @@ def test_reviewer_verdict_stays_the_last_line_of_review_md():
     task = _text("ticket-reviewer").split("## Your task")[1]
     assert "The last line of the file is `VERDICT: PASS`" in task
     assert task.index("`## Guidance not applied`") < task.index("The last line of the file")
+
+
+SKILL = GD / "skills" / "ticket" / "SKILL.md"
+REFERENCES = GD / "skills" / "ticket" / "references"
+
+
+def _doc(path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _subsection(text: str, heading: str) -> str:
+    match = re.search(rf"^### {re.escape(heading)}\n(.*?)(?=\n##|\Z)", text, re.DOTALL | re.MULTILINE)
+    assert match, heading
+    return match.group(1)
+
+
+def test_skill_passes_guidance_and_runs_the_check():
+    text = _doc(SKILL)
+    for needle in ("PROJECT_GUIDANCE=<abs path>", "WORKFLOW_DIR=", 'guidance.py" check --cwd', 'stage: "guidance"'):
+        assert needle in text, needle
+    assert "references/guidance.md" in text
+
+
+def test_skill_scope_check_names_the_workflow_dir():
+    assert "workflowDir" in _subsection(_doc(SKILL), "Scope check")
+
+
+def test_skill_names_the_workflow_dir_default():
+    assert "`workflowDir` `docs/workflow`" in _doc(SKILL)
+
+
+def test_guidance_reference_role_table_matches_the_roles():
+    rows = re.findall(r"^\| `(ticket-[a-z-]+)` \| `([a-z]+)` \|", _doc(REFERENCES / "guidance.md"), re.MULTILINE)
+    assert dict(rows) == GuidanceRoles.AGENTS
+    assert len(rows) == len(GuidanceRoles.AGENTS)
+
+
+def test_guidance_reference_names_the_limits():
+    text = _doc(REFERENCES / "guidance.md")
+    assert f"{GuidanceFile.MAX_LINES} lines" in text
+    assert f"{GuidanceFile.MAX_CHARS} characters" in text
+
+
+def test_guidance_reference_example_passes_the_check():
+    text = _doc(REFERENCES / "guidance.md")
+    examples = re.findall(r"^```markdown\n(# Guidance: (\w+)\n.*?)^```$", text, re.DOTALL | re.MULTILINE)
+    assert examples
+    for example, role in examples:
+        guidance = GuidanceFile(f"{role}.md", role, example)
+        assert guidance.problems() == [], [problem.json() for problem in guidance.problems()]
+        assert "(manual)" in example or "(retro-" in example
+    assert any(role == "dev" and "## pawn" in example and "(retro-" in example for example, role in examples)
+
+
+def test_config_reference_has_the_workflow_dir_row():
+    assert re.search(r"^\| `workflowDir` \| `docs/workflow` \|", _doc(REFERENCES / "config.md"), re.MULTILINE)
+
+
+def test_pipeline_spec_mentions_the_guidance_layer():
+    text = _doc(REFERENCES / "pipeline-spec.md")
+    assert "PROJECT_GUIDANCE" in text
+    assert "workflowDir" in text
+    assert "guidance" in re.search(r'"warnings": \[\{ "stage": "([^"]*)"', text).group(1)

@@ -27,6 +27,7 @@ every mode, unless plan auto-approval is turned on (`autoApprovePlan` or
 | Plan approval always required | No product code is written and no gated action is attempted before the plan is approved (H2): by the developer, or by auto-approval when the developer turned it on (`autoApprovePlan`, `--auto-approve`; off by default). Auto-approval falls back to asking when the plan lists gated operations, and is recorded in `decisions.md` and the PR. |
 | Important decisions always escalated | At any stage, including after the plan is approved (§4). |
 | Gates are separate | Approval gates are enforced by a `PreToolUse` hook (for example the `destructive-guard` plugin), not by prompt text. The pipeline treats a gate prompt or denial as a checkpoint and never works around it. It runs the same with or without a gate. |
+| Project guidance on top of fixed agents | Each stage agent has a fixed part (its shipped agent file) and optional project guidance: a committed file per role under `workflowDir` ([guidance.md](guidance.md)). Guidance adds rules; the fixed part, the ticket, the approved plan and the recorded decisions win over it, and a rule that would skip a check, answer an interaction point, get around a gate, change the final line or widen the scope is ignored and named. Stage agents never write guidance. |
 | One ticket per session | Parallel tickets run in separate sessions, each in its own worktree. |
 
 ## 3. Human interaction points
@@ -121,7 +122,8 @@ The mode can be raised during the run, never lowered
 | addressing_review | orchestrator, dev (`MODE=fix-pr`), reviewer (`REVIEW_SINCE`) | PR reviews and comments | `pr-feedback-<n>.md`, `PR-Fix: <id>` commits, push, replies | back to `done` |
 | merged | orchestrator | the PR, or the merge commit (auto-merge) | notification | worktree removed (branch kept) |
 
-Read-only stages may change only the ticket directory; the orchestrator checks
+Read-only stages may change only the ticket directory (`<workflowDir>`, the
+project guidance, is outside it like any other path); the orchestrator checks
 `git status --porcelain` after them (scope check → H7). Review fix rounds run
 the dev agent with `MODE=fix-review` (critical and important only, commits
 with `Review-Fix: <n>`; tier per §5b). Minor findings go into the PR. The reviewer runs on a
@@ -129,6 +131,16 @@ stronger model when the diff touches `riskPaths`; in light mode that diff
 raises the run to medium, so the review runs; so does auto-merge (R5), so
 nothing reaches the base branch without a review. Acceptance criteria are read
 from `spec.md` when it exists, otherwise from `plan.md`.
+
+Project guidance ([guidance.md](guidance.md)): at kickoff the orchestrator
+runs `guidance.py check` on the worktree's `<workflowDir>/guidance/` when it
+exists; each problem is a `guidance` warning (never a stop), and a flagged
+file is not used in the run. Every stage prompt then carries
+`PROJECT_GUIDANCE=<abs path>` when the file of the stage's role (`spec`,
+`plan`, `dev` for every dev tier and mode, `review`) is usable; otherwise the
+line is absent. The reviewer prompt carries `WORKFLOW_DIR=<workflowDir>` when
+the branch changes files there, and the reviewer names each such path as a
+critical finding.
 
 With a `tracker` (details in `jira.md`), the orchestrator runs these steps at
 the stage boundaries. Each posts a `Pipeline:` comment; a failed call is a
@@ -249,7 +261,7 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "devTierReason": "planner: 6 steps, one schema change already decided",
   "devTierHistory": [{ "from": "pawn", "to": "workhorse", "reason": "tier too low: step 3 needs a choice", "stage": "dev", "at": "ISO-8601" }],
   "decisions": [{ "stage": "plan", "question": "...", "answer": "...", "at": "ISO-8601" }],
-  "warnings": [{ "stage": "dev | dev-tier", "command": "...", "reason": "...", "at": "ISO-8601" }],
+  "warnings": [{ "stage": "dev | dev-tier | guidance", "command": "...", "reason": "...", "file": "docs/workflow/guidance/plan.md (guidance only)", "at": "ISO-8601" }],
   "prUrl": null,
   "autoMerge": false,
   "autoMergeSource": "--auto-merge | config | null",
