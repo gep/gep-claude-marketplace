@@ -895,3 +895,20 @@ def test_launch_tab_puts_the_prompt_command_into_the_orca_terminal_and_the_apple
     [script] = calls
     assert script[0] == "osascript"
     assert f"write text {LaunchNaming.apple_script_string(expected)}" in "\n".join(script[2::2])
+
+
+def test_exclude_resolves_a_relative_common_dir_against_the_root(tmp_path, monkeypatch):
+    """Issue #41: a relative `--git-common-dir` answer is read against `root`, not the working directory."""
+    root = project(tmp_path / "repo")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / ".git").write_text("gitdir: /x\n")  # a linked worktree: `.git` is a file
+    monkeypatch.chdir(elsewhere)
+    TicketProject(root, lambda file, argv: CompletedRun(".git\n", "")).ensure_config()
+    assert (root / ".git" / "info" / "exclude").read_text().splitlines() == ["/.claude/gated-dev-simple-workflow/"]
+    assert sorted(x.name for x in elsewhere.iterdir()) == [".git"]
+
+
+def test_exclude_refuses_an_empty_common_dir(tmp_path):
+    with pytest.raises(LaunchError, match="no common dir"):
+        TicketProject(project(tmp_path), lambda file, argv: CompletedRun("", "")).ensure_config()
