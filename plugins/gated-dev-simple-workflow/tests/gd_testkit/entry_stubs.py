@@ -16,6 +16,7 @@ class EntryStubs:
         (GD / "scripts" / "watch_pr.py", "watch_pr"),
         (GD / "scripts" / "flow.py", "flow"),
         (GD / "scripts" / "guidance.py", "guidance"),
+        (GD / "scripts" / "run_record.py", "run_record"),
         (GD / "hooks" / "notify.py", "notify"),
     ]
     TOO_OLD = re.compile(

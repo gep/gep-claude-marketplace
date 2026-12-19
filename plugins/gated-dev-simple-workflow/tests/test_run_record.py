@@ -1,6 +1,7 @@
 """The run record (gated_dev.run_record): the RunRecord reader, writer and CLI."""
 
 import json
+import subprocess
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -8,9 +9,12 @@ import pytest
 from gated_dev.process_runner import ProcessRunner
 from gated_dev.run_record.review_history import ReviewHistory
 from gated_dev.run_record.run_record import RunRecord
+from gated_dev.run_record.run_record_cli import RunRecordCli
 from gated_dev.run_record.run_record_error import RunRecordError
 from gated_dev.run_record.run_record_writer import RunRecordWriter
 from gd_testkit import GD
+from gd_testkit.entrypoints import Entrypoints
+from gd_testkit.isolated_env import IsolatedEnv
 from gd_testkit.run_record_repo import RunRecordRepo
 
 
@@ -454,3 +458,73 @@ def test_a_directory_outside_a_repository_raises_run_record_error(tmp_path):
     outside = RunRecordWriter(tmp_path / "state.json", run=ProcessRunner.default_run, plugin_json=PLUGIN_JSON, now=lambda: FIRST, home=None)
     with pytest.raises(RunRecordError):
         outside.build()
+
+
+# --- The command line ---
+
+
+def cli(*argv: str) -> tuple[int, list[str], list[str]]:
+    out: list[str] = []
+    err: list[str] = []
+    code = RunRecordCli.main(list(argv), out=out.append, err=err.append)
+    return code, out, err
+
+
+def test_help_prints_the_usage_and_exits_0():
+    code, out, _ = cli("--help")
+    assert code == 0
+    assert out[0].startswith("Usage: run_record.py ")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [[], ["bogus"], ["write"], ["write", "--state"], ["write", "--state", "--help-not"], ["write", "--state", "x", "--other"], ["write", "extra"]],
+)
+def test_usage_errors_exit_2_with_the_usage_on_stderr(argv):
+    code, out, err = cli(*argv)
+    assert code == 2
+    assert json.loads(out[0])["outcome"] == "usage"
+    assert err and err[0].startswith("Usage: run_record.py ")
+
+
+def test_a_missing_state_file_is_an_error_line(tmp_path):
+    code, out, _ = cli("write", "--state", str(tmp_path / "state.json"))
+    assert code == 2
+    assert json.loads(out[0])["outcome"] == "error"
+
+
+def test_a_state_that_is_not_an_object_is_an_error_line(repo):
+    repo.state_path.write_text("[]")
+    code, out, _ = cli("write", "--state", str(repo.state_path))
+    assert code == 2
+    assert json.loads(out[0]) == {"outcome": "error", "message": "state.json: not a JSON object"}
+
+
+def test_the_command_prints_one_json_line_with_the_repo_relative_file(repo):
+    repo.write_state()
+    code, out, _ = cli("write", "--state", str(repo.state_path))
+    assert (code, json.loads(out[0])) == (0, {"outcome": "written", "file": "docs/tickets/PROJ-1/run.json"})
+    code, out, _ = cli("write", "--state", str(repo.state_path))
+    assert (code, json.loads(out[0])) == (0, {"outcome": "unchanged", "file": "docs/tickets/PROJ-1/run.json"})
+
+
+def test_run_sh_writes_run_json_and_a_second_run_changes_nothing(repo):
+    repo.write_state()
+    repo.commit_review(ROUND_ONE)
+    command = ["bash", str(GD / "scripts" / "run.sh"), str(GD / "scripts" / "run_record.py"), "write", "--state", str(repo.state_path)]
+    env = IsolatedEnv.clean(Entrypoints.env())
+
+    def run() -> subprocess.CompletedProcess:
+        return subprocess.run(command, capture_output=True, text=True, env=env, cwd=repo.root, check=False)
+
+    first = run()
+    assert first.returncode == 0, first.stderr
+    assert json.loads(first.stdout) == {"outcome": "written", "file": "docs/tickets/PROJ-1/run.json"}
+    record = json.loads(repo.run_json().read_text())
+    assert record["version"] == 1
+    assert tuple(record) == RunRecord.KEYS
+    before = repo.run_json().read_bytes()
+    second = run()
+    assert second.returncode == 0, second.stderr
+    assert json.loads(second.stdout)["outcome"] == "unchanged"
+    assert repo.run_json().read_bytes() == before
