@@ -32,3 +32,17 @@ Deviations from the plan:
 - `MaintCli.main` is a classmethod like `FlowCli.main` and takes an optional `kinds`. `record` takes the entry's `baseCommit` from `--base-commit`, else the launch whose branch is the current one, else the head of `origin/<base>`; `finish` uses the running launch's commit, else the head. `record` for `claude-md` requires `--changed`. `record` and `finish` and `pr` run `ensure_config`; `due`, `corpus` and `status` do not.
 - `LockedStateFile.write` writes the log (atomic) without taking a lock; the working-tree log has no lock file.
 - The helper class of the CLI tests (`Harness`) lives in `test_maint_cli.py` (one helper per test file), not in the testkit.
+
+## Task T4
+
+- Step 7, session command with a prompt other than `/ticket`: `90f5a4f`. `TerminalCommands.build_shell_command` and `TicketLauncher.launch_tab` take `prompt` (one slash command, `/` + `[a-z][a-z0-9-]*`); an unsafe prompt or a prompt with `/ticket` arguments raises `LaunchError`; without `prompt` every command is unchanged. Check: `test_launch_units`, `test_launch_cli` pass (436 tests).
+- Step 8, `launch.py --maint KIND`: `7ee5da7`. `MaintLauncher` and the `--maint` option of `LaunchCli` (parse, usage text, dispatch, `describe_maint`). Check: `test_maint_launch` (24 tests), `test_launch_cli`, `test_launch_units`, `test_one_class_per_file`, `test_no_named_mcp` pass (466 tests); `ruff check .` is clean. The whole plugin suite (without `test_flow_wait.py`, #41) passes: 1132 tests.
+
+Deviations from the plan:
+
+- The launch result also has `mode` (`orca-worktree` or `git-worktree`); a dry run on a registered Orca repo shows the worktree as `<new Orca worktree maint-<kind>-<id>>`, the session command with that placeholder in its `cd`, and the planned `orca worktree create` as `worktreeCommand` (printed as `creates:`).
+- The free id also skips an id whose worktree directory `<root>/.claude/worktrees/maint-<kind>-<id>` exists (a leftover directory without a branch), not only an existing branch.
+- `MaintLauncher` has its own `_pr_state` (the same `gh pr view <url> --json state` rule as `MaintCli._pr_state`) instead of sharing one, because `maint_cli.py` is not among the planned files of step 8. `DueCheck.blocked` is reached through a `DueCheck` built with an empty log, since `blocked` reads only the state and the PR.
+- When opening the tab fails after the worktree was created, the error says the worktree is left in place; no launch is recorded.
+- `LaunchCli.parse_args` adds the `maint` key to its options only when `--maint` is given, so the pinned option dict of `test_parse_args_keys_or_all_flags_errors` stays as it is. `LaunchCli.main` takes the optional `gh_run`, `now` and `is_alive` it passes to `MaintLauncher`.
+- A `stale` launch (older than 48 hours, unfinished) does not block; the launch result's `note` mentions it.
