@@ -16,7 +16,7 @@ from gd_testkit import GD
 
 SKILL = GD / "skills" / "ticket-retro" / "SKILL.md"
 AGENT = GD / "agents" / "ticket-retrospective.md"
-DOCS = [SKILL]
+DOCS = [SKILL, GD / "skills" / "ticket" / "SKILL.md", GD / "skills" / "ticket-flow" / "SKILL.md"]
 # A full command (`.../scripts/maint.py" due ...`); a bare `maint.py due` in prose is a name, not a command.
 SPAN = re.compile(r"(maint|guidance|launch)\.py\"\s+([^`\n]*)")
 PLACEHOLDER = re.compile(r"<[^<>]*>")
@@ -34,14 +34,14 @@ SAMPLES = {
 
 
 def invocations(script: str) -> list[tuple[str, list[str]]]:
-    """Every command of `script` in `DOCS` as (file name, argv), placeholders replaced."""
+    """Every command of `script` in `DOCS` as (skill name, argv), placeholders replaced."""
     found = []
     for doc in DOCS:
         for match in SPAN.finditer(doc.read_text(encoding="utf-8")):
             if match.group(1) != script:
                 continue
             argv = shlex.split(SHELL_END.sub("", PLACEHOLDER.sub(MARK, match.group(2))))
-            found.append((doc.name, [_value(argv, i) for i in range(len(argv))]))
+            found.append((doc.parent.name, [_value(argv, i) for i in range(len(argv))]))
     return found
 
 
@@ -91,7 +91,7 @@ def test_launch_maint_commands_parse(doc, argv):
 
 
 def test_the_skill_uses_every_command_it_needs():
-    commands = {argv[0] for doc, argv in invocations("maint") if doc == SKILL.name}
+    commands = {argv[0] for doc, argv in invocations("maint") if doc == SKILL.parent.name}
     assert commands == set(MaintCli.COMMANDS)
     assert any("--retro" in argv for _, argv in invocations("guidance"))
     assert any(argv[:2] == ["--maint", "retro"] for _, argv in invocations("launch"))
