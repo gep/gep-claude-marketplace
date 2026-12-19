@@ -62,3 +62,20 @@ Warning (skipped check): in the ticket worktree `tests/test_flow_wait.py` was no
 ## Deviations from the plan
 
 None. The `test_flow_wait.py` handling follows the recorded decision.
+
+## Review fixes round 1
+
+Fixed (only `## Important`; `## Critical` was empty, the three minor findings are left alone):
+
+- `plugins/gated-dev-simple-workflow/scripts/gated_dev/launch/ticket_project.py:238` (`workflowDir` that contains `ticketsDir` was accepted) - f2c45a0. `_read_workflow_dir` now also rejects `ticketsDir` inside `workflowDir` (`tickets[: len(parts)] == parts`); the error reads `workflowDir and ticketsDir must not contain each other (or be equal)`. `test_read_config_workflow_dir` covers `docs` (default `ticketsDir`), `./wf/` with `ticketsDir` `wf/x/tickets`, the equal and inside cases and a valid sibling `docs/wf`. The rule is worded as "the two directories must not contain each other" in `config.md`, `guidance.md`, SKILL.md section 0 and the README (configuration and design decisions).
+
+Verification:
+
+- `claude plugin validate .` - passed
+- `jq . .claude-plugin/marketplace.json` - ok
+- `uv sync` - ok
+- `env -u TYPESAFE_API_KEY uv run pytest` with `plugins/gated-dev-simple-workflow/tests/test_flow_wait.py` deselected (as decided) - 1347 passed, 1 skipped
+- `tests/test_flow_wait.py` on its own in a fresh clone of the ticket branch (HEAD f2c45a0) in the scratchpad - 61 passed
+- `uv run ruff check .` - all checks passed
+
+The skipped-check warning of the first verification still applies (`test_flow_wait.py` not run in the worktree, issue #41).
