@@ -27,7 +27,8 @@ def _section(text: str, heading: str) -> str:
 
 
 def test_agent_files_are_the_guidance_agents():
-    assert sorted(path.stem for path in AGENTS.glob("*.md")) == NAMES
+    # The retrospective agent is not a guidance role: it writes guidance, it does not read it as PROJECT_GUIDANCE.
+    assert sorted(path.stem for path in AGENTS.glob("*.md")) == sorted([*NAMES, "ticket-retrospective"])
 
 
 @pytest.mark.parametrize("name", NAMES)
