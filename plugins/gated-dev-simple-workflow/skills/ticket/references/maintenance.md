@@ -2,14 +2,15 @@
 
 The shared base of the project maintenance sessions: the retrospective over
 finished tickets and the review of the project's CLAUDE.md. This file covers
-what both kinds need and nothing of either kind's own logic: a deterministic
-**due check**, the **ticket corpus** of a window, a committed **log** and a
-local **state** of past runs, the **launcher** that opens a session in its own
-worktree, and the config keys. There is no scheduler: nothing here runs by
-itself. The deterministic part is `scripts/maint.py` and
-`scripts/gated_dev/maint/`; the launch is `launch.py --maint KIND`. Stage
-agents and `/ticket` never read this file. Settings: the `retro` and `claudeMd`
-keys in [config.md](config.md#maintenance).
+what both kinds need (a deterministic **due check**, the **ticket corpus** of a
+window, a committed **log** and a local **state** of past runs, the
+**launcher** that opens a session in its own worktree, and the config keys)
+and, in [The CLAUDE.md review](#the-claudemd-review), what the `claude-md` kind
+does; the retrospective's own logic is not shipped yet. Nothing here runs by
+itself: [Scheduling](#scheduling) says what starts a session. The
+deterministic part is `scripts/maint.py` and `scripts/gated_dev/maint/`; the
+launch is `launch.py --maint KIND`. The stage agents never read this file.
+Settings: the `retro` and `claudeMd` keys in [config.md](config.md#maintenance).
 
 ## Kinds
 
@@ -21,8 +22,9 @@ command changes one table.
 | `retro` | `/ticket-retro` | `models.retro` (`opus`) | `retro` | `retro` | next number of the log (`maint/retro-3`) | tickets completed since the last run |
 | `claude-md` | `/claude-md-review` | `models.claudeMd` (`sonnet`) | `claudeMd` | `claudeMd` | UTC date (`maint/claude-md-2026-11-22`) | the last `everyDays` days, or since the last run when that is longer |
 
-The two commands arrive with later releases; this release ships the base they
-run on. An unknown kind is a usage error.
+`/claude-md-review` ships with the CLAUDE.md review; `/ticket-retro` arrives
+with a later release, so the `retro` kind has the base and no command yet. An
+unknown kind is a usage error.
 
 ## The committed log
 
@@ -36,7 +38,7 @@ records what each delivered run covered:
     { "n": 1, "at": "2026-11-22T09:00:00Z", "baseCommit": "4f1c2ab", "tickets": ["PROJ-1", "PROJ-2"], "report": "retro/retro-1.md" }
   ],
   "claudeMd": [
-    { "at": "2026-11-22T09:30:00Z", "baseCommit": "4f1c2ab", "changed": ["CLAUDE.md"], "report": "claude-md/2026-11-22.md" }
+    { "at": "2026-11-22T09:30:00Z", "baseCommit": "4f1c2ab", "changed": ["CLAUDE.md"], "report": "docs/workflow/claude-md/2026-11-22.md" }
   ]
 }
 ```
@@ -143,12 +145,13 @@ unknown command, unknown kind, missing or inapplicable option, bad value).
 | --- | --- | --- |
 | `due [--kind K]` | The due check; one line per kind, or the one named. | `kind`, `due`, `reason`, `enabled`, `running`, `prOpen`; `retro` adds `tickets`, `every`, `since`; `claude-md` adds `lastAt`, `ageDays`, `everyDays`; `staleLaunch` when a launch is stale. |
 | `corpus --kind K [--from SHA] [--to SHA]` | The tickets of the window. | One document, see above. |
-| `record --kind K --report PATH [--tickets K1,K2] [--n N] [--changed P1,P2] [--base-commit SHA]` | Appends the run to the log in the current worktree and marks it `delivered` in the state. `retro` needs `--tickets`, `claude-md` needs `--changed`; `n` defaults to the last `n` plus one; `--report` is relative and inside the repo. `baseCommit` is `--base-commit`, else the running launch's, else the head of `origin/<base>`. Refuses outside a `maint/<kind>-*` branch. | `command`, `kind`, `outcome`, `log` (the file), `entry`. |
+| `record --kind K --report PATH [--tickets K1,K2] [--n N] [--changed P1,P2 \| --report-only] [--base-commit SHA]` | Appends the run to the log in the current worktree and marks it `delivered` in the state. `retro` needs `--tickets`, `claude-md` needs `--changed` or, for a review that changed no CLAUDE.md, `--report-only` (the entry gets `changed: []`; the two exclude each other and `--report-only` is for `claude-md` only); `n` defaults to the last `n` plus one; `--report` is relative and inside the repo. `baseCommit` is `--base-commit`, else the running launch's, else the head of `origin/<base>`. Refuses outside a `maint/<kind>-*` branch. | `command`, `kind`, `outcome`, `log` (the file), `entry`. |
 | `finish --kind K --outcome no-change\|failed [--base-commit SHA]` | Ends a run in the local state only; the log is never touched. `delivered` is only set by `record`. | `command`, `kind`, `outcome`, `baseCommit`. |
 | `pr --kind K --url URL` | Remembers the PR of the current run (the entry must be committed before the PR exists, so `record` cannot take the URL). | `command`, `kind`, `prUrl`. |
+| `check-claude-md [--report PATH] [--budget N] [--base-commit SHA]` | The deterministic check of a CLAUDE.md review, see [The CLAUDE.md review](#the-claudemd-review). Exit 0 for `ok`, 1 for `rejected` or an error. | One document: `outcome` (`ok`, `rejected`), `baseRef`, `baseCommit`, `budget`, `targets`, `missingTargets`, `changed`, `changedTargets`, `problems` (`file`, `reason`, `detail`), `report` (`path`, `missingSections`) and `prBody`. |
 | `status` | One line per kind. | `kind`, `enabled`, `log` (last entry), `state` (`launch`, `finished`, `covered`, `prUrl`), `running`, `staleLaunch`, `prOpen`. |
 
-`due`, `corpus` and `status` write nothing, not even the config file;
+`due`, `corpus`, `status` and `check-claude-md` write nothing, not even the config file;
 `record`, `finish` and `pr` first complete the config like the launcher does.
 
 ## Launch
@@ -194,17 +197,121 @@ failed or abandoned session leaves its worktree and branch for the developer;
 its launch stops blocking after 48 hours, or earlier with
 `maint.py finish --kind K --outcome failed`.
 
+## The CLAUDE.md review
+
+`/claude-md-review [--status] [--force] [--dry-run]` reviews the project's
+CLAUDE.md files in a session of its own (the `claude-md` kind). The agent
+`claude-md-steward` compares the tickets and commits of the window with the
+files and corrects them only with evidence; `maint.py check-claude-md` then
+checks the result deterministically, and the skill delivers it. Most weeks end
+with no change.
+
+**Targets.** By default every tracked file named `CLAUDE.md` in the tree the
+review started from: the root one, those in subdirectories and
+`.claude/CLAUDE.md`. `claudeMd.files` replaces that with a list of paths or
+globs (`apps/**/CLAUDE.md`, matched with `PurePosixPath.full_match`); an entry
+that matches nothing is reported as a missing target, never an error. In both
+cases these are never targets: `CLAUDE.local.md` in any directory, anything
+under `<ticketsDir>/`, `<workflowDir>/` or `.claude/worktrees/`, and the
+directory of any other registered worktree below the main checkout. An empty
+target list is not an error: the report says the project has no CLAUDE.md and
+points to `/init`, and the agent never creates one.
+
+**Protected text.** Two kinds of text are never edited: the lines from
+`<!-- gated-dev: keep -->` to `<!-- gated-dev: end -->` (an unterminated block
+runs to the end of the file), and a section whose ATX heading contains
+`(binding)` (everything up to the next heading of the same or a higher level).
+Lines inside fenced code blocks are never markers or headings. Setext headings
+(underlined with `===` or `---`) are not recognised as `(binding)` headings, so
+use ATX headings for protected sections. Whole blocks are compared byte for
+byte, in order; a deleted marker or a renamed heading counts as a change. The
+agent proposes edits to protected text under `## Proposed, not applied`
+instead.
+
+**The check** (`maint.py check-claude-md`, read-only) compares the working
+tree of the review worktree with the merge base of `HEAD` and `origin/<base>`
+(`--base-commit SHA` overrides it; the skill passes the commit the review
+started from), so commits that land on the base while the session runs are not
+taken for the agent's edits. Only the targets, the report and
+`<workflowDir>/maint/log.json` may change. Each problem has a reason:
+
+| Reason | Meaning |
+| --- | --- |
+| `not-a-target` | A file other than a target, the report or the log changed (a new CLAUDE.md, `CLAUDE.local.md`, a ticket or workflow file, product code). |
+| `deleted-target` | A target no longer exists. |
+| `keep-block-changed` | Text between the keep markers changed. |
+| `binding-section-changed` | A `(binding)` section changed. |
+| `over-budget` | A target grew by more than the budget (net added lines; 40 by default, `--budget N`). |
+| `report-missing` | The report file does not exist. |
+| `report-sections` | The report lacks one of its five sections. |
+
+**The report** is `<workflowDir>/claude-md/<id>.md`, where `<id>` is the branch
+suffix after `maint/claude-md-` (the UTC date, or `<date>-2` for a second run on
+the same day). Sections, in this order: `## Window`, `## Findings` (kind,
+evidence, action taken or why not), `## Changes` (per file), `## Proposed, not
+applied` and `## Notes for the retrospective` (rules for the stage agents, which
+do not belong in CLAUDE.md); an empty one says `_None._`. The log entry's
+`report` is this repo-relative path, and the PR body is the `## Findings` and
+`## Changes` sections. Only repository facts go into a CLAUDE.md; stage
+instructions go to the notes.
+
+**Flow.** In the maintenance worktree the skill reads the corpus and
+`check-claude-md` (targets, base commit), runs the agent, and runs the check.
+A rejected check gives the agent one more pass with the problems as feedback; a
+second rejection is **report only**: every changed file is restored from the
+base commit, a line saying so goes to `## Proposed, not applied`, and the report
+is delivered alone (`record --report-only`, `changed: []`). The check's
+`changedTargets`, not the agent's `CHANGED:` line, decides what is delivered.
+
+**Delivery.**
+
+- No changed target: nothing is committed or pushed; the report is moved to the
+  scratchpad, `finish --outcome no-change` ends the run in the local state and
+  the log is untouched. The run still counts for the due check (`covered`), so
+  the next review is due `everyDays` days later.
+- `claudeMd.delivery: "pr"` (default): `record`, one commit
+  (`docs(claude-md): weekly review <date>`: targets, report, log), a plain push
+  of `maint/claude-md-<id>`, a PR against the base branch and `maint.py pr`.
+- `claudeMd.delivery: "merge"` (opt-in): one `--no-ff` merge commit
+  (`Maint-Merge: claude-md-<id>`) pushed to the base branch with a plain,
+  fast-forward-only push. A conflict, a base that changed a target meanwhile, a
+  rejected push, a protected branch or a gate denial falls back to a PR; nothing
+  is resolved, retried or forced.
+
+**Headless runs** (no Orca or iTerm2, as in a cloud task or a CI cron job):
+`launch.py --maint` cannot open a tab, so `/claude-md-review --force` creates
+the worktree itself (`git worktree add --no-track -b maint/claude-md-<id>
+<root>/.claude/worktrees/maint-claude-md-<id> origin/<base>`) and reviews in the
+same session; the checkout it started in is never switched. No launch is
+recorded in the local state there.
+
+**Dry run** (`--dry-run`): launches nothing, creates no worktree, runs no
+`git fetch`, writes the report to the scratchpad, edits no file and never calls
+`record`, `finish`, `pr`, `git commit`, `git push` or `gh`; it prints the
+findings and warns when `git status --porcelain` changed. `--status` prints the
+`claude-md` lines of `status` and `due`. `--force` skips the due check (and so
+runs with `claudeMd.enabled: false` too), but not the refusal of a review that
+is running or whose PR is open.
+
 ## Scheduling
 
-Nothing in the plugin schedules a session. The options:
+Nothing in the plugin runs a session by itself. The options:
 
-1. **Default: a local due check** when `/ticket` or `/ticket-flow` starts, which
-   runs `maint.py due` and, for a kind with `"due": true`, offers or runs
-   `launch.py --maint KIND`. Later releases wire this into the skills; this
-   release ships the commands it calls.
-2. **A cloud schedule** that runs `maint.py due` in a clone and launches on
-   `due: true`.
-3. **A CI cron job** that does the same.
+1. **Default: a local due check** at the start of `/ticket` (kickoff, section 3a)
+   and of `/ticket-flow` (a real start, not `--status`, `--skip`, `--retry` or
+   `--dry-run`). For the `claude-md` kind it runs `maint.py due` and, with
+   `"due": true`, `launch.py --maint claude-md`, prints one line
+   (`CLAUDE.md review: launched <worktree>`, `not due (<reason>)` or
+   `skipped (<error>)`) and goes on: a failure is only a warning, never a stop.
+   It needs Orca or iTerm2 to open the tab; elsewhere it is skipped with that
+   line. The retrospective is not wired in yet.
+2. **A cloud scheduled task** that runs `/claude-md-review --force` once a week
+   in a clone, with `claudeMd.enabled: false` in the config so that the local
+   check of option 1 never also launches it. The session needs permission to
+   push a branch and open a PR (or, with `delivery: "merge"`, to push the base
+   branch).
+3. **A CI cron job** that runs the same command in the same way, with the same
+   permissions.
 
-Options 2 and 3 are documented only: they need a runner that can open a session
-(Orca or iTerm2 are local), so the project provides that part itself.
+Options 2 and 3 are documented only: the project provides the runner and its
+credentials.

@@ -322,3 +322,51 @@ def test_trigger_scripts_run_through_run_sh(path):
             for span in SPAN.findall(line):
                 if 'scripts/maint.py"' in span or 'scripts/launch.py"' in span:
                     assert span.startswith('bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" '), span
+
+
+# --- the documentation ------------------------------------------------------------
+
+REFERENCES = GD / "skills" / "ticket" / "references"
+README = GD / "README.md"
+ROOT_CLAUDE = GD.parent.parent / "CLAUDE.md"
+
+
+def test_maintenance_reference_documents_the_review():
+    text = _text(REFERENCES / "maintenance.md")
+    assert "The two commands arrive with later releases" not in text
+    assert '"report": "docs/workflow/claude-md/2026-11-22.md"' in text
+    assert "## The CLAUDE.md review" in text
+    section = _section(text, "The CLAUDE.md review")
+    for reason in ("not-a-target", "deleted-target", "keep-block-changed", "binding-section-changed", "over-budget", "report-missing", "report-sections"):
+        assert f"`{reason}`" in section, reason
+    for needle in ("--report-only", "Setext", "/claude-md-review --force", "Maint-Merge: claude-md-<id>", "`--dry-run`", "Headless runs"):
+        assert needle in section, needle
+    assert "| `check-claude-md " in text
+    scheduling = _section(text, "Scheduling")
+    assert "section 3a" in scheduling
+    assert "cloud scheduled task" in scheduling and "CI cron job" in scheduling
+    assert "push a branch and open a PR" in scheduling
+
+
+def test_config_reference_says_the_review_uses_its_keys():
+    text = _text(REFERENCES / "config.md")
+    assert "Stored only by this release" not in text
+    for needle in ("`claudeMd.delivery`", "`claudeMd.files`", "`apps/**/CLAUDE.md`", "`/claude-md-review --force`", "`CLAUDE.local.md`"):
+        assert needle in text, needle
+
+
+def test_readme_documents_the_review():
+    text = _text(README)
+    assert "| `/claude-md-review` skill, `claude-md-steward` agent |" in text
+    section = _section(text.replace("### CLAUDE.md review\n", "## CLAUDE.md review\n", 1), "CLAUDE.md review")
+    for needle in ("<!-- gated-dev: keep -->", "(binding)", "`--dry-run`", "`--status`", "`claudeMd.delivery: \"pr\"`", "cloud scheduled task", "CI\n  cron job", "report only"):
+        assert needle in section, needle
+    assert "### CLAUDE.md review (1.5.0, December 2026)" in text
+    assert "`gated-dev-simple-workflow:claude-md-steward`" in text
+
+
+def test_root_claude_md_lists_the_review():
+    text = _text(ROOT_CLAUDE)
+    assert "`claude-md-review` skill" in text
+    assert "`claude-md-steward`" in text
+    assert "`check-claude-md`" in text
