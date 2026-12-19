@@ -34,8 +34,8 @@ class Repo:
         (d / "ticket.md").write_text(f"{head}\n# {title}\n\nBody.\n" if title else f"{head}\nno title\n")
 
     def git(self, file, argv):
-        if argv[-1] == "--git-common-dir":
-            return CompletedRun(".git\n", "")
+        if argv[-1] == "--git-common-dir":  # absolute, as `rev-parse --path-format=absolute` answers
+            return CompletedRun(f"{self.tmp / '.git'}\n", "")
         if "for-each-ref" in argv:
             prefixes = [a for a in argv if a.startswith("refs/")]
             hits = [b for b in self.branches if any(f"refs/heads/{b}".startswith(p) or f"refs/remotes/{b}".startswith(p) for p in prefixes)]

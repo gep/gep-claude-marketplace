@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from gated_dev.completed_run import CompletedRun
 from gated_dev.launch.launch_cli import LaunchCli
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.orca_worktrees import OrcaWorktrees
@@ -802,3 +803,20 @@ def test_auto_approve_is_an_allowed_ticket_arg_and_reaches_the_command():
     assert TerminalCommands.build_shell_command(cwd="/x", key="K-1", args=["--auto-approve"]) == (
         """cd '/x' && TICKET_FLOW_KEY=K-1 claude --name "K-1" "/ticket K-1 --auto-approve\""""
     )
+
+
+def test_exclude_resolves_a_relative_common_dir_against_the_root(tmp_path, monkeypatch):
+    """Issue #41: a relative `--git-common-dir` answer is read against `root`, not the working directory."""
+    root = project(tmp_path / "repo")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / ".git").write_text("gitdir: /x\n")  # a linked worktree: `.git` is a file
+    monkeypatch.chdir(elsewhere)
+    TicketProject(root, lambda file, argv: CompletedRun(".git\n", "")).ensure_config()
+    assert (root / ".git" / "info" / "exclude").read_text().splitlines() == ["/.claude/gated-dev-simple-workflow/"]
+    assert sorted(x.name for x in elsewhere.iterdir()) == [".git"]
+
+
+def test_exclude_refuses_an_empty_common_dir(tmp_path):
+    with pytest.raises(LaunchError, match="no common dir"):
+        TicketProject(project(tmp_path), lambda file, argv: CompletedRun("", "")).ensure_config()
