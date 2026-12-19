@@ -17,3 +17,11 @@ Verification of the task: `uv run pytest plugins/gated-dev-simple-workflow --ign
 Deviations from the plan: none of substance. Small extras that follow from the steps: in `test_guidance.py` the unknown-file-name case used `design.md`, which is now a valid role file, so it uses `ideas.md`; the README paragraph on project guidance and the `guidance.md` sentence on `init` now say five files/roles; the docstring of `test_agent_guidance.py` says seven agents.
 
 Verification of the task: full suite without `test_flow_wait.py` gave 920 passed; `uv run ruff check plugins/gated-dev-simple-workflow` passed. `test_flow_wait.py` (known issue #41) passed with 62 tests in a fresh clone of the ticket branch outside the repo.
+
+## Task T3
+
+- Step 5 (spec, planner, dev and reviewer agents use the design): e03cc05
+
+Deviations from the plan: none of substance. `DESIGN_CONCEPT=` sits right after `MODE_PIPELINE=` in the dev agents and the reviewer (where `MODE_PIPELINE=` comes after `DECISIONS:`) and right after it in the planner (before `DECISIONS:`); in every agent it comes before `PROJECT_GUIDANCE=`, so the existing order test holds. The dev agents and the reviewer read `design.md` in their first `## Your task` paragraph/line; the reviewer check says a departure is an `## Important` finding unless the plan or the dev report records it as a decision.
+
+Verification of the task: full suite without `test_flow_wait.py` passed (see the commit run); `uv run ruff check plugins/gated-dev-simple-workflow` passed.
