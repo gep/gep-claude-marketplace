@@ -1,6 +1,6 @@
 """Command line of the maintenance sessions (retrospective, CLAUDE.md review).
 
-    maint.py due [--kind K]
+    maint.py due [--kind K] [--fetch]
     maint.py corpus --kind K [--from SHA] [--to SHA]
     maint.py record --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH] [--base-commit SHA]
     maint.py finish --kind K --outcome no-change|failed [--base-commit SHA]
@@ -53,9 +53,10 @@ class MaintCli:
         "--url": "url",
         "--cwd": "cwd",
     }
-    FLAGS: ClassVar[dict[str, str]] = {name: flag for flag, name in VALUE_OPTIONS.items()}
+    BOOLEAN_OPTIONS: ClassVar[dict[str, str]] = {"--fetch": "fetch"}
+    FLAGS: ClassVar[dict[str, str]] = {name: flag for flag, name in {**VALUE_OPTIONS, **BOOLEAN_OPTIONS}.items()}
     ALLOWED: ClassVar[dict[str, frozenset[str]]] = {
-        "due": frozenset(("kind", "cwd")),
+        "due": frozenset(("kind", "fetch", "cwd")),
         "corpus": frozenset(("kind", "from", "to", "cwd")),
         "record": frozenset(("kind", "report", "tickets", "n", "changed", "baseCommit", "cwd")),
         "finish": frozenset(("kind", "outcome", "baseCommit", "cwd")),
@@ -76,7 +77,7 @@ class MaintCli:
 
     USAGE = """Usage: maint.py <command> [options]
 
-    due     [--kind K]                       is a maintenance session due? one JSON line per kind
+    due     [--kind K] [--fetch]             is a maintenance session due? one JSON line per kind
     corpus  --kind K [--from SHA] [--to SHA] the completed tickets of the window (--from: a count kind only)
     record  --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH] [--base-commit SHA]
                                              append the run to <workflowDir>/maint/log.json (in a maint/K-* worktree)
@@ -87,6 +88,7 @@ class MaintCli:
     status                                   last run, running launch and open PR of every kind
 
       --kind K          retro or claude-md
+      --fetch           (due) run git fetch origin <base> first; a failure only warns on stderr
       --cwd DIR         a directory inside the repository (default: current)"""
 
     def __init__(
@@ -126,6 +128,9 @@ class MaintCli:
                     raise LaunchError(f"{arg} needs a value")
                 seen.add(self.VALUE_OPTIONS[arg])
                 opts[self.VALUE_OPTIONS[arg]] = argv[i]
+            elif arg in self.BOOLEAN_OPTIONS:
+                seen.add(self.BOOLEAN_OPTIONS[arg])
+                opts[self.BOOLEAN_OPTIONS[arg]] = True
             elif arg.startswith("-"):
                 raise LaunchError(f"unknown option {arg}")
             elif opts["command"] is None:
@@ -202,6 +207,8 @@ class MaintCli:
             return self._record(state, base, config, opts, cwd)
         if command == "finish":
             return self._finish(state, base, opts)
+        if command == "due" and opts.get("fetch"):
+            self._fetch(base)
         state.load()
         log = self._base_log(base, config)
         corpus = TicketCorpus(base, config["ticketsDir"])
@@ -211,6 +218,13 @@ class MaintCli:
         if command == "corpus":
             return self._corpus(due, base, corpus, opts)
         return self._status(due, log, state)
+
+    def _fetch(self, base: BaseBranch) -> None:
+        """Brings `origin/<base>` up to date; a failure is one warning and the check goes on with the local copy."""
+        try:
+            self.run("git", ["-C", self.root, "fetch", "origin", base.name])
+        except LaunchError as error:
+            self.err(f"warning: git fetch origin {base.name} failed ({' '.join(str(error).split())}); using the local copy of {base.ref}")
 
     def _emit(self, payload: Mapping[str, Any]) -> None:
         self.out(json.dumps(payload))

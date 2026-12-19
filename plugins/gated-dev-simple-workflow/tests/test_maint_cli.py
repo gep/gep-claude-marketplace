@@ -327,6 +327,65 @@ def test_a_missing_origin_branch_names_the_fetch_command(tmp_path):
     assert "git fetch origin main" in docs[0]["message"]
 
 
+# --- due --fetch --------------------------------------------------------------------
+
+
+def push_from_second_clone(h: Harness, key: str) -> None:
+    """Pushes a ticket to the bare origin from a second clone, so the local `origin/main` stays behind."""
+    clone = h.repo.tmp.resolve() / "second-clone"
+    if not clone.exists():
+        h.repo.git("clone", "-q", str(h.repo.tmp / "origin.git"), str(clone))
+    directory = clone / "docs" / "tickets" / key
+    directory.mkdir(parents=True)
+    (directory / "ticket.md").write_text(f"# ticket.md of {key}\n")
+    (directory / "run.json").write_text(json.dumps({"version": 1, "ticket": key}) + "\n")
+    h.repo.git("-C", str(clone), "add", "-A")
+    h.repo.git("-C", str(clone), "commit", "-q", "-m", f"docs: add {key}")
+    h.repo.git("-C", str(clone), "push", "-q", "origin", "HEAD:main")
+
+
+def test_due_fetch_sees_the_ticket_that_only_the_remote_has(h):
+    h.tickets(9)
+    push_from_second_clone(h, "PROJ-10")
+    code, docs, _ = h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))
+    assert (code, docs[0]["due"], docs[0]["tickets"]) == (0, False, 9)
+    code, docs, out = h.run("due", "--kind", "retro", "--fetch", "--cwd", str(h.repo.root))
+    assert (code, len(out), docs[0]["due"], docs[0]["tickets"]) == (0, 1, True, 10)
+    assert h.err == []
+
+
+def test_due_without_fetch_does_not_touch_the_remote_tracking_ref(h):
+    h.tickets(9)
+    push_from_second_clone(h, "PROJ-10")
+    before = h.repo.head()
+    h.run("due", "--cwd", str(h.repo.root))
+    assert h.repo.head() == before
+
+
+def test_a_failing_fetch_warns_and_checks_the_local_copy(h):
+    h.tickets(10)
+    h.repo.git("remote", "set-url", "origin", str(h.repo.tmp / "nowhere.git"))
+    code, docs, out = h.run("due", "--kind", "retro", "--fetch", "--cwd", str(h.repo.root))
+    assert (code, len(out), docs[0]["due"], docs[0]["tickets"]) == (0, 1, True, 10)
+    assert len(h.err) == 1
+    assert h.err[0].startswith("warning: git fetch origin main failed (")
+    assert h.err[0].endswith("); using the local copy of origin/main")
+
+
+@pytest.mark.parametrize("command", ["corpus", "status", "finish", "pr", "record"])
+def test_fetch_applies_only_to_due(h, command):
+    extra = {
+        "corpus": ["--kind", "retro"],
+        "finish": ["--kind", "retro", "--outcome", "failed"],
+        "pr": ["--kind", "retro", "--url", PR],
+        "record": ["--kind", "retro", "--tickets", "PROJ-1", "--report", "retro/retro-1.md"],
+    }.get(command, [])
+    code, docs, _ = h.run(command, *extra, "--fetch")
+    assert code == 2
+    assert docs[0]["outcome"] == "usage"
+    assert "--fetch does not apply" in docs[0]["message"]
+
+
 # --- usage ---------------------------------------------------------------------------
 
 REPORT = ["--report", "retro/retro-1.md"]
