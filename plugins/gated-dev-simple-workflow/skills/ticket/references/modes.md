@@ -15,7 +15,10 @@ the stage table are in [pipeline-spec.md](pipeline-spec.md).
 | `light` | plan → dev | `sonnet` | Small, well-specified changes in one area (copy, config, docs, a contained bug fix) |
 
 Kickoff and complete (push, PR, PR watch, merge cleanup) run in every mode.
-The stage set of a mode is fixed; a project cannot configure it. Modes are
+The stage set of a mode is fixed; a project cannot configure it. The one
+optional stage, design (SKILL.md section 5a), sits between spec and plan in any
+mode and is decided per ticket, not per mode; the `design` config key
+([config.md](config.md#design)) steers that decision. Modes are
 ordered `light` < `medium` < `heavy`; "heavier" and "raise" refer to this
 order.
 
@@ -24,15 +27,16 @@ What each mode changes, and nothing else:
 | | heavy | medium | light |
 | --- | --- | --- | --- |
 | Spec stage, `spec.md` | yes | no | no |
+| Design stage, `design.md` (optional) | when the rules of SKILL.md section 5a say so: after the spec (its `## Design` section) | when the rules say so, at kickoff | as medium: a light run that needs a design is raised to medium (R6) |
 | Planner reads | `spec.md` | `ticket.md` | `ticket.md` |
 | Acceptance criteria live in | `spec.md` | `plan.md` (§7) | `plan.md` (§7) |
 | H1 (spec question) | yes | no; the planner's `NEEDS_DECISION` (`stage: plan`, asked as H3) takes its role | as medium |
 | Review stage (section 8 of SKILL.md), H5 | yes | yes | no, unless raised (§5, §8) |
 | Reviewer in a PR feedback round (SKILL.md 9b) | yes | yes | no, unless raised (§8) |
-| Initial `stage` in `state.json` | `spec` | `plan` | `plan` |
-| Files committed at plan approval | `ticket.md`, `spec.md`, `plan.md`, `decisions.md` | `ticket.md`, `plan.md`, `decisions.md` | as medium |
+| Initial `stage` in `state.json` | `spec` | `design` when a design is needed at kickoff, else `plan` | as medium |
+| Files committed at plan approval | `ticket.md`, `spec.md`, `design.md` and `design/` (when they exist), `plan.md`, `decisions.md` | `ticket.md`, `design.md` and `design/` (when they exist), `plan.md`, `decisions.md` | as medium |
 
-Every stage prompt to the planner, dev agent and reviewer carries the line
+Every stage prompt to the designer, planner, dev agent and reviewer carries the line
 `MODE_PIPELINE=heavy|medium|light`. The name differs on purpose from the dev
 agent's `MODE=implement|fix-review|fix-pr`, which is unrelated.
 
@@ -53,7 +57,7 @@ In every mode:
 - Stage agents stay file-based and tracker-free. Tracker steps
   ([jira.md](jira.md)) run at the same events; an event of a stage that does
   not run in the mode (`spec-done` outside heavy, `review-done` in light) does
-  not happen.
+  not happen; `design-done` happens only when a design ran.
 - Each stage agent gets its `model` from `models` explicitly, whatever the
   session model is.
 
@@ -122,11 +126,13 @@ raises:
 | R3 | The developer asks at H2 in free text ("use heavy", "add a review") | `developer` | any upward | To `heavy`: as R1 (other change requests in the same text go to the planner under `FEEDBACK:`). To `medium` without other change requests: nothing re-runs, H2 is asked again showing the new mode; with change requests: re-plan as usual. |
 | R4 | After dev in light mode, the diff touches `riskPaths` (the check SKILL.md section 8 uses to pick the reviewer model) | `riskPaths` | `light` → `medium` | The review stage runs, on `models.reviewRisk`. |
 | R5 | After dev in light mode, or before the merge of SKILL.md section 9e, the run has auto-merge on (`autoMerge`, `--auto-merge`) | `autoMerge` | `light` → `medium` | The review stage runs (reviewer model by the `riskPaths` check): nothing is merged into the base branch without a review. |
+| R6 | A light run needs a design (front matter `design: true`, `design.when: always`, the kickoff judgement, or the post-plan fallback of SKILL.md section 6) | `design` | `light` → `medium` | The design stage runs (stage `design`), then the review stage is added; nothing else re-runs. |
 
 Rules for every raise:
 
-1. A raise to `heavy` is possible only before H2 is approved (R1, R3). After
-   approval only R4 and R5 exist.
+1. A raise to `heavy` is possible only before H2 is approved (R1, R3). R6
+   happens before the plan is approved too (at kickoff, or between the plan
+   and H2). After approval only R4 and R5 exist.
 2. A request to lower the mode (at H2, or a planner line naming a lighter or
    the same mode) is not applied: the orchestrator says that a mode is never
    lowered and goes on with the current mode. A developer who wants a
@@ -183,7 +189,7 @@ When it is asked:
    right after step 6, means a restarted session resumes into the first
    stage with nothing of kickoff left undone.
 2. After a raise (§5 rule 4). The stage to re-enter is set before the
-   question: `spec` for a raise to heavy, `awaiting_plan_approval` for R2 and
+   question: `spec` for a raise to heavy, `design` for R6, `awaiting_plan_approval` for R2 and
    R3 to medium, `review` for R4 after dev, `addressing_review` for R4 in a
    PR feedback round (§8).
 3. On `--resume` in a session weaker than the recorded mode's, unless a
@@ -220,6 +226,15 @@ raise to heavy: <one-line reason>
 In heavy mode it is always `keep`. A line that names the current or a lighter
 mode counts as `keep` (§5 rule 2). A missing section or another line counts
 as `keep`, and H2 says that the planner gave no valid mode line.
+
+An optional second line is `design needed: <one-line reason>`. The planner
+writes it only when no `design.md` exists and the plan changes what a user sees
+(screens, components, on-screen text, user flow) in a way the ticket does not
+already settle. It is not a mode line: the orchestrator may then run the design
+stage once, raising a light run to medium (R6), and plan again with the chosen
+concept (SKILL.md section 6, the post-plan fallback). With a `design.md`, a front
+matter `design:` key, `design.when` other than `auto` or an earlier design
+decision in `state.json`, the line is ignored.
 
 ## 8. Light mode and review
 
@@ -270,7 +285,7 @@ Written at kickoff step 6 and kept by every writer:
 | --- | --- |
 | `mode` | Current mode: `heavy`, `medium` or `light`. |
 | `modeReason` | One line: why the run has its current mode (the decision of §4, or the reason of the last raise). |
-| `modeHistory` | Raises in order, `[]` at kickoff. `from`, `to`: modes. `by`: `planner`, `developer`, `riskPaths` or `autoMerge`. `stage`: the `stage` the run enters for the raise (§6, point 2). `reason`: one line. `at`: ISO-8601. |
+| `modeHistory` | Raises in order, `[]` at kickoff. `from`, `to`: modes. `by`: `planner`, `design`, `developer`, `riskPaths` or `autoMerge`. `stage`: the `stage` the run enters for the raise (§6, point 2). `reason`: one line. `at`: ISO-8601. |
 
 A `state.json` without `mode` (a run started before modes existed) counts as
 `heavy`, the full pipeline it was started with.

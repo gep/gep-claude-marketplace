@@ -24,6 +24,7 @@ started from.
 | Agent | Role | File |
 | --- | --- | --- |
 | `ticket-spec` | `spec` | `<workflowDir>/guidance/spec.md` |
+| `ticket-designer` | `design` | `<workflowDir>/guidance/design.md` |
 | `ticket-planner` | `plan` | `<workflowDir>/guidance/plan.md` |
 | `ticket-dev-godzilla` | `dev` | `<workflowDir>/guidance/dev.md` |
 | `ticket-dev-workhorse` | `dev` | `<workflowDir>/guidance/dev.md` |
@@ -97,7 +98,7 @@ unexpected heading, text outside a rule, unknown file name, unreadable file.
 | 2 | Usage error (`{"outcome": "usage", ...}`) or another failure such as an invalid `workflowDir` or a directory outside a git repository (`{"outcome": "error", ...}`). |
 | 3 | `Requires Python 3.14+` (from `run.sh`). |
 
-`init` creates the missing files of the four roles, each with the title and
+`init` creates the missing files of the five roles, each with the title and
 one comment line that shows the rule format, and prints
 `{"created": "<workflowDir>/guidance/<role>.md"}` for each. It never changes
 an existing file. A freshly created file passes `check` and holds no rules.

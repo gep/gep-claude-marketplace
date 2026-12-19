@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from gated_dev.launch.design_config import DesignConfig
 from gated_dev.launch.launch_cli import LaunchCli
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.orca_worktrees import OrcaWorktrees
@@ -301,6 +302,7 @@ def test_config_template_lists_every_key_with_the_defaults(tmp_path):
     assert set(template) == TicketProject.CONFIG_KEYS
     assert TicketProject(project(tmp_path / "t", config=template)).read_config() == TicketProject(project(tmp_path / "e", config={})).read_config()
     assert template["models"] == TicketProject.MODEL_DEFAULTS
+    assert template["design"] == DesignConfig.DEFAULTS
     assert template["modes"] == TicketProject.MODE_DEFAULTS
     skill = (Path(__file__).parents[1] / "skills" / "ticket" / "SKILL.md").read_text()
     [line] = [x for x in skill.splitlines() if "Default `riskPaths`:" in x]
@@ -316,11 +318,12 @@ def test_ensure_config_fills_missing_keys_without_changing_set_values_or_meaning
         "baseBranch": None,
         "tracker": {"type": "jira"},
         "flow": {"max": 2},
+        "design": {"when": "never"},
     }
     p = TicketProject(project(tmp_path, config=config))
     before = p.read_config()
     notice = p.ensure_config()
-    for key in ("autoMerge", "models.devPawn", "modes.heavy", "modes.light.session"):
+    for key in ("autoMerge", "models.devPawn", "models.design", "modes.heavy", "modes.light.session", "design.paths", "design.mockups"):
         assert re.search(rf"[ ]{re.escape(key)}(,|$)", notice)
     written = json.loads(p.config_file()[0].read_text(encoding="utf-8"))
     assert set(written) == TicketProject.CONFIG_KEYS
@@ -328,6 +331,7 @@ def test_ensure_config_fills_missing_keys_without_changing_set_values_or_meaning
     assert {k: written[k] for k in ("riskPaths", "baseBranch", "tracker", "flow")} == {
         k: config[k] for k in ("riskPaths", "baseBranch", "tracker", "flow")
     }
+    assert written["design"] == {**DesignConfig.DEFAULTS, "when": "never"}
     assert p.read_config() == before
     assert p.ensure_config() is None
 
@@ -782,6 +786,61 @@ def test_read_config_models_defaults_and_overrides(tmp_path):
 def test_read_config_models_invalid(tmp_path, models, message):
     with pytest.raises(LaunchError, match=message):
         TicketProject(project(tmp_path, config={"models": models})).read_config()
+
+
+def test_read_config_design_defaults_and_overrides(tmp_path):
+    defaults = {"when": "auto", "paths": [], "rules": [], "systemDocs": [], "mockups": True, "autoApprove": False}
+    assert TicketProject(project(tmp_path / "none")).read_config()["design"] == defaults
+    assert TicketProject(project(tmp_path / "null", config={"design": None})).read_config()["design"] == defaults
+    assert TicketProject(project(tmp_path / "empty", config={"design": {}})).read_config()["design"] == defaults
+    given = {"when": "always", "paths": ["apps/web/**"], "mockups": False}
+    assert TicketProject(project(tmp_path / "set", config={"design": given})).read_config()["design"] == {**defaults, **given}
+    assert DesignConfig.DEFAULTS == defaults
+    assert DesignConfig.WHEN == ("always", "never", "auto")
+
+
+def test_read_config_design_returns_fresh_lists(tmp_path):
+    first = TicketProject(project(tmp_path / "a")).read_config()["design"]
+    first["paths"].append("x")
+    assert DesignConfig.DEFAULTS["paths"] == []
+    assert TicketProject(project(tmp_path / "b")).read_config()["design"]["paths"] == []
+
+
+def test_read_config_design_model_default_and_override(tmp_path):
+    assert TicketProject.MODEL_DEFAULTS["design"] == "opus"
+    assert "design" in TicketProject.CONFIG_KEYS
+    assert TicketProject(project(tmp_path / "none")).read_config()["models"]["design"] == "opus"
+    models = TicketProject(project(tmp_path / "set", config={"models": {"design": "sonnet"}})).read_config()["models"]
+    assert models["design"] == "sonnet"
+
+
+@pytest.mark.parametrize(
+    ("design", "message"),
+    [
+        ("always", "design must be an object"),
+        ([], "design must be an object"),
+        ({"when": "sometimes"}, "design.when must be one of always, never, auto"),
+        ({"when": 1}, "design.when must be one of always, never, auto"),
+        ({"paths": "apps/**"}, "design.paths must be a list of non-empty strings"),
+        ({"rules": "x"}, "design.rules must be a list of non-empty strings"),
+        ({"systemDocs": {}}, "design.systemDocs must be a list of non-empty strings"),
+        ({"paths": ["ok", ""]}, "design.paths must be a list of non-empty strings"),
+        ({"rules": [1]}, "design.rules must be a list of non-empty strings"),
+        ({"systemDocs": [None]}, "design.systemDocs must be a list of non-empty strings"),
+        ({"mockups": "yes"}, "design.mockups must be true or false"),
+        ({"mockups": 1}, "design.mockups must be true or false"),
+        ({"autoApprove": "no"}, "design.autoApprove must be true or false"),
+        ({"colour": "red"}, 'design has unknown key "colour"'),
+    ],
+)
+def test_read_config_design_invalid(tmp_path, design, message):
+    with pytest.raises(LaunchError, match=message):
+        TicketProject(project(tmp_path, config={"design": design})).read_config()
+
+
+def test_read_config_design_invalid_model(tmp_path):
+    with pytest.raises(LaunchError, match="models.design must be opus, sonnet, haiku or a claude-"):
+        TicketProject(project(tmp_path, config={"models": {"design": "gpt"}})).read_config()
 
 
 def test_read_config_models_dev_is_replaced(tmp_path):

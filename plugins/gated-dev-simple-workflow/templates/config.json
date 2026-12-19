@@ -18,6 +18,7 @@
   "devTier": "auto",
   "models": {
     "spec": "sonnet",
+    "design": "opus",
     "plan": "opus",
     "review": "sonnet",
     "reviewRisk": "opus",
@@ -37,6 +38,14 @@
     "light": { "session": "sonnet" }
   },
   "modeRules": [],
+  "design": {
+    "when": "auto",
+    "paths": [],
+    "rules": [],
+    "systemDocs": [],
+    "mockups": true,
+    "autoApprove": false
+  },
   "tracker": null,
   "flow": null
 }

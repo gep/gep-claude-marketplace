@@ -7,11 +7,12 @@ from typing import ClassVar
 class GuidanceRoles:
     """The guidance file of one stage agent: which role it reads and where that file is."""
 
-    ROLES = ("spec", "plan", "dev", "review")
+    ROLES = ("spec", "design", "plan", "dev", "review")
     TIERS = ("godzilla", "workhorse", "pawn")
     DIRECTORY = "guidance"
     AGENTS: ClassVar[dict[str, str]] = {
         "ticket-spec": "spec",
+        "ticket-designer": "design",
         "ticket-planner": "plan",
         "ticket-dev-godzilla": "dev",
         "ticket-dev-workhorse": "dev",
