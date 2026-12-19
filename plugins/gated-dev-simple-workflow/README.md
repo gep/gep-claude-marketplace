@@ -426,6 +426,7 @@ invalid file or an unknown key stops the run with a message. Example:
 ```json
 {
   "ticketsDir": "docs/tickets",
+  "workflowDir": "docs/workflow",
   "keyPattern": "^[A-Z]+-\\d+$",
   "baseBranch": "develop",
   "setupCommand": "npm ci",
@@ -447,6 +448,11 @@ Modes (see [Modes](#modes)) use three more keys: `mode` (`auto` by default, or
 a fixed mode), `modes` (`{"light": {"session": "sonnet"}}`, session model per
 mode; `opus`, `sonnet` or a `claude-...` id, never `haiku`) and `modeRules`
 (a list of extra rules for the mode decision).
+
+`workflowDir` (`docs/workflow` by default) is the committed directory that holds
+the [project guidance](#project-guidance) for the stage agents. It must be a
+relative path inside the repo, not inside `.claude/gated-dev-simple-workflow/`,
+and it and `ticketsDir` must not contain each other or be equal.
 
 Regex backslashes are doubled in JSON (`\\d`, not `\d`). Every key, its
 default and the ticket file format: `skills/ticket/references/config.md`.
@@ -485,6 +491,35 @@ the stage agents get, or widen what the approved plan allows. A failing step
 is recorded as a warning and the run goes on (except at `intake`). With a
 [tracker](#jira), the rules run after the tracker step at each event and may
 not define `intake`. Details: `skills/ticket/SKILL.md` section 0a.
+
+### Project guidance
+
+Every stage agent has a fixed part (its agent file in this plugin) and, on
+top of it, optional guidance of your project: a short committed file per
+role in `<workflowDir>/guidance/` (`workflowDir`: see
+[Configuration](#configuration)), with rules such as "run `make lint` before
+each commit". The four files are `spec.md`, `plan.md`, `dev.md` (all three
+dev tiers; `dev.md` may add `## godzilla`, `## workhorse` and `## pawn`
+sections) and `review.md`. A missing or empty file means no guidance for that
+role.
+
+```bash
+bash <plugin>/scripts/run.sh <plugin>/scripts/guidance.py init     # create the missing files with the title and a format hint
+bash <plugin>/scripts/run.sh <plugin>/scripts/guidance.py check    # one JSON line per format problem, exit 1 if any
+```
+
+Both take `--cwd DIR` (any directory inside a checkout, default the current
+one). At kickoff `/ticket` runs `check` in the ticket worktree. A broken file
+is never a stop: each problem becomes a warning (shown by `--status` and
+listed in the PR under `## Skipped checks`) and the agent of that role runs
+without the file. A valid file is passed to its agent as `PROJECT_GUIDANCE=`.
+The fixed part, the ticket, the approved plan and the recorded decisions win
+over a rule; a rule that would skip a check, answer a stop point, get around
+an approval gate, change the agent's final line or widen its scope is ignored
+and named under `## Guidance not applied`. Stage agents never write guidance:
+a changed path under `workflowDir` fails the scope check or, in the branch, is
+a critical review finding. Format, limits and the orchestrator side:
+[`skills/ticket/references/guidance.md`](skills/ticket/references/guidance.md).
 
 ## Jira
 
@@ -607,7 +642,9 @@ latitude:
 | `workhorse` | `sonnet` | high | The normal case: the plan as written, small local choices. |
 | `pawn` | `haiku` | medium | Mechanical steps the plan spells out (copy, config, docs, renames, a test for a known case). |
 
-Each ends with `RESULT: OK <file>` or a `NEEDS_DECISION` block. A prompt or
+Each ends with `RESULT: OK <file>` or a `NEEDS_DECISION` block. Each also
+reads the project's guidance file for its role when the prompt has a
+`PROJECT_GUIDANCE=` line (see [Project guidance](#project-guidance)). A prompt or
 denial from an approval gate (for example the `destructive-guard` plugin) is
 treated as a checkpoint, never worked around.
 
@@ -1060,6 +1097,41 @@ dry-runs its calls, and `## Gated operations` keeps only the `Command` and
 `dryRunGate` key is gone from the template; since earlier versions wrote it
 into every local config file, an old file that still has it is accepted and
 the key ignored.
+
+### Project guidance layer (1.2.0, December 2026)
+
+Projects needed to tell the stage agents their own conventions without
+forking the plugin. Decisions:
+
+- **Two parts per agent.** The shipped agent file is the fixed part (contract,
+  stop points, scope, final line); the project's file is a second part read on
+  top of it. The same identical "Project guidance" section sits in all six
+  agents, and a test pins it.
+- **No copies in `.claude/agents/`.** A project-level copy of an agent would
+  freeze the fixed part at the version it was copied from and miss every
+  later plugin fix; a guidance file only adds rules.
+- **`workflowDir` is committed.** It defaults to `docs/workflow` and may not
+  lie inside `.claude/gated-dev-simple-workflow/` (local and git-ignored), and
+  it and `ticketsDir` must not contain each other: guidance has to be the same
+  in every clone and on every ticket branch, and the ticket directories belong
+  to the stages, so none of them may lie under `workflowDir`.
+- **The worktree copy.** The orchestrator reads and passes the guidance of the
+  ticket worktree, so a ticket runs with the guidance of the branch it was
+  started from.
+- **Warnings, not stops.** A malformed file is reported as a `guidance`
+  warning at kickoff (and listed under `## Skipped checks`); the agent of that
+  role runs without it. Guidance is optional, so a typo must not block a run.
+- **Precedence.** The fixed part, the ticket, the plan and `DECISIONS` win;
+  rules that would skip a check, answer a stop point, get around a gate,
+  change the final line or widen the scope are ignored and named under
+  `## Guidance not applied`. Guidance can add rules, never weaken a stop.
+- **Stage agents never write there.** The scope check fails on a change under
+  `workflowDir`. The reviewer cannot read the local config, so the orchestrator
+  passes `WORKFLOW_DIR=` to it, only when the branch changes that directory,
+  and the reviewer names each such path as a critical finding.
+- **Nothing writes guidance automatically yet.** The rule ids and the origin
+  `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
+  every rule is written by hand.
 
 ## Requirements
 

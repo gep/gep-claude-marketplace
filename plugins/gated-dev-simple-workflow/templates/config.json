@@ -1,5 +1,6 @@
 {
   "ticketsDir": "docs/tickets",
+  "workflowDir": "docs/workflow",
   "keyPattern": null,
   "baseBranch": null,
   "setupCommand": null,

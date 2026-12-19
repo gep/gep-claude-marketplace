@@ -23,6 +23,10 @@ class Entrypoints:
         return cls._script(GD / "scripts" / "launch.py")
 
     @classmethod
+    def guidance(cls) -> list[str]:
+        return cls._script(GD / "scripts" / "guidance.py")
+
+    @classmethod
     def watch_pr(cls, fast: bool = False) -> list[str]:
         """The watcher command line; `fast` makes every poll interval elapse at once (see fast_sleep.py)."""
         script = GD / "scripts" / "watch_pr.py"
