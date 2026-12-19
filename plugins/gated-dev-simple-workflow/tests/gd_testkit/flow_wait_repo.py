@@ -47,8 +47,8 @@ class FlowWaitRepo:
         del self.branches[key]
 
     def git(self, file, argv):
-        if argv[-1] == "--git-common-dir":
-            return CompletedRun(".git\n", "")
+        if argv[-1] == "--git-common-dir":  # absolute, as `rev-parse --path-format=absolute` answers
+            return CompletedRun(f"{self.tmp / '.git'}\n", "")
         blocks = [f"worktree {self.tmp}\nbranch refs/heads/main"]
         blocks += [f"worktree {self.tmp / f'wt-{k}'}\n" + ("detached" if k in self.detached else f"branch refs/heads/{b}") for k, b in self.branches.items()]
         return CompletedRun("\n\n".join(blocks) + "\n", "")

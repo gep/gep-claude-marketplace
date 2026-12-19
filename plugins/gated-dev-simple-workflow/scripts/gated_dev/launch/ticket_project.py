@@ -137,9 +137,14 @@ class TicketProject:
         return f"added missing keys with their defaults to {file}: {', '.join(fill.added)}"
 
     def _exclude(self, line: str) -> None:
-        """Appends `line` to the repository's `info/exclude` unless it is there."""
+        """Appends `line` to the repository's `info/exclude` unless it is there.
+
+        A relative common dir (a git without `--path-format`) is resolved against `root`, never the working directory.
+        """
         common = str(self.run("git", ["-C", str(self.root), "rev-parse", "--path-format=absolute", "--git-common-dir"]).stdout).strip()
-        exclude = Path(common) / "info" / "exclude"
+        if common == "":
+            raise LaunchError(f"{self.root}: git printed no common dir")
+        exclude = Path(self.root) / common / "info" / "exclude"
         text = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
         if line in text.splitlines():
             return
