@@ -253,3 +253,72 @@ def test_cleanup_never_forces_or_deletes_a_branch():
     assert "status --porcelain" in cleanup
     assert "Never pass `--force` or `--delete-branch`" in cleanup
     assert 'hooks/notify.py" "CLAUDE.md review"' in cleanup
+
+
+# --- the triggers in /ticket and /ticket-flow -------------------------------------
+
+TICKET_SKILL = GD / "skills" / "ticket" / "SKILL.md"
+FLOW_SKILL = GD / "skills" / "ticket-flow" / "SKILL.md"
+DUE_COMMAND = 'scripts/maint.py" due --kind claude-md --cwd <root>'
+LAUNCH_COMMAND = 'scripts/launch.py" --maint claude-md --cwd <root>'
+
+
+def _ticket_trigger() -> str:
+    return _section(_text(TICKET_SKILL), "3a. CLAUDE.md review check")
+
+
+def _flow_trigger() -> str:
+    start = _section(_text(FLOW_SKILL), "1. Start")
+    return _paragraph(start, "   CLAUDE.md review check, closing step 5.")
+
+
+@pytest.mark.parametrize("trigger", [_ticket_trigger, _flow_trigger], ids=["ticket", "ticket-flow"])
+def test_trigger_runs_both_commands_prints_one_line_and_only_warns(trigger):
+    text = trigger()
+    assert DUE_COMMAND in text
+    assert LAUNCH_COMMAND in text
+    assert '"due": true' in text
+    assert "CLAUDE.md review: launched <worktree>" in text
+    assert "CLAUDE.md review: not due (<reason>)" in text
+    assert "CLAUDE.md review: skipped (<error>)" in text
+    assert "warning" in text
+    assert "never stops" in text
+    assert "never asks the developer" in text
+    assert "gate" in text
+
+
+def test_ticket_trigger_is_kickoff_only_and_recorded_as_a_warning():
+    text = _ticket_trigger()
+    assert "only for a new run" in text
+    for flag in ("`--resume`", "`--status`", "`--address-review`"):
+        assert flag in text, flag
+    assert '`{stage: "maint", command: "<command>", reason, at}`' in text
+    assert "`state.warnings`" in text
+    assert "exactly one line" in text
+
+
+def test_flow_trigger_runs_only_on_a_real_start():
+    text = _flow_trigger()
+    for flag in ("`--status`", "`--skip`", "`--retry`", "`--dry-run`"):
+        assert flag in text, flag
+    assert "takes no flow slot" in text
+    assert "CLAUDE.md review session" in _text(FLOW_SKILL)
+
+
+def test_ticket_kickoff_step_9_references_section_3a():
+    kickoff = _section(_text(TICKET_SKILL), "3. Kickoff")
+    step = next(line for line in kickoff.splitlines() if line.startswith("9. "))
+    assert step.endswith("then the CLAUDE.md review check (section 3a).")
+
+
+def test_ticket_skill_lists_maint_among_its_scripts():
+    assert "`scripts/maint.py`" in _text(TICKET_SKILL)
+
+
+@pytest.mark.parametrize("path", [TICKET_SKILL, FLOW_SKILL], ids=["ticket", "ticket-flow"])
+def test_trigger_scripts_run_through_run_sh(path):
+    for line in _text(path).splitlines():
+        if 'scripts/maint.py"' in line or 'scripts/launch.py" --maint' in line:
+            for span in SPAN.findall(line):
+                if 'scripts/maint.py"' in span or 'scripts/launch.py"' in span:
+                    assert span.startswith('bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" '), span
