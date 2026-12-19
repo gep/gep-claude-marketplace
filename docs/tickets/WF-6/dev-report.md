@@ -38,3 +38,40 @@ Deviations from the plan: none in approach. Local choices:
 - Merge delivery also falls back to a PR when the base moved since `baseCommit` and changed one of the changed targets, so a person reviews the combined file; a rejected push is not retried (any push failure falls back to a PR).
 - Headless (`plain` host) with `--force` reads `maint.py status` first and stops while a review runs or its PR is open, as the launcher would.
 - The skill test parses every `maint.py" <command>` span with `MaintCli.parse_args` (an instance method, so the test builds a `MaintCli` with dummy callables).
+
+## Task T4
+
+- Step 7: triggers in `/ticket` (new section 3a, step 9 of kickoff, `scripts/maint.py` and `scripts/launch.py` in the script list) and `/ticket-flow` (closing paragraph of section 1 step 5, Authorisation rule), tests in `test_claude_md_review_skill.py`: 1c3cc56
+- Step 8: documentation (`maintenance.md`, `config.md`, plugin `README.md`, root `CLAUDE.md`), tests in `test_claude_md_review_skill.py`: e4c0c51
+- Step 9: release `gated-dev-simple-workflow` 1.5.0 and marketplace metadata 1.6.0: 4862525
+
+Deviations from the plan: none in approach. Local choices: the trigger text in `/ticket` section 3a says that a missing Python 3.14 is only a warning there, and the "Rules that hold everywhere" line about `Requires Python 3.14+` names that exception; the `/ticket-flow` paragraph is not a numbered step, so no step is renumbered; the README agent table gets a `claude-md-steward` row and the skill row of "What ships" is combined with the agent.
+
+## Steps done
+
+- Step 1: protected text and report parser: 10cdb43
+- Step 2: target resolver: 3a67e1d
+- Step 3: the deterministic check: 2187dc7
+- Step 4: `maint.py check-claude-md` and `record --report-only`: 40c3e5f
+- Step 5: agent `claude-md-steward`: ad72399
+- Step 6: skill `/claude-md-review`: 1d3d9d3
+- Step 7: triggers in `/ticket` and `/ticket-flow`: 1c3cc56
+- Step 8: documentation: e4c0c51
+- Step 9: release 1.5.0, marketplace 1.6.0: 4862525
+
+## Verification
+
+Run from the worktree root, on commit 4862525:
+
+- `uv sync`: ok.
+- `env -u TYPESAFE_API_KEY uv run pytest`: 1988 passed, 1 skipped, 16 failed. All 16 failures are in `plugins/gated-dev-simple-workflow/tests/test_flow_wait.py` (known issue #41, linked worktree: `[Errno 20] Not a directory: '.git/info'`); no other test fails. (The 64 deselected tests of the full run are the live tests, which the project's pytest configuration turns off by default.)
+- `env -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow --deselect plugins/gated-dev-simple-workflow/tests/test_flow_wait.py` (before the release commit): 1276 passed, 61 deselected.
+- `test_flow_wait.py` alone in a fresh clone of the ticket branch in a temp directory outside the repository (scratchpad, `git clone` of the worktree at 4862525, `uv sync`): 61 passed. Warning: recorded under the PR's Skipped checks with #41; the helper is not fixed here.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: validation passed.
+- `jq . .claude-plugin/marketplace.json`: ok; versions 1.5.0 (plugin), 1.5.0 (catalog entry), 1.6.0 (`metadata.version`); the two descriptions are equal.
+- `grep -n "later release" .../maintenance.md`: one hit, which says only `/ticket-retro` arrives later; `/claude-md-review` is documented as shipped.
+
+## Deviations from the plan
+
+None.
