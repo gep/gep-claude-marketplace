@@ -14,6 +14,7 @@ What ships:
 | Stage agents | `ticket-spec`, `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
+| Run record (`scripts/run_record.py`) | Writes the committed `run.json` of a finished run; later tools read it through `RunRecord`. |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -399,7 +400,15 @@ ticket worktree. Every stage works on files next to it:
 | `dev-report.md` | dev agent | by the dev agent |
 | `review.md` | reviewer | after each review round |
 | `pr-feedback-<n>.md` | orchestrator (PR follow-up round `n`) | at the start of the round |
+| `run.json` | orchestrator (run record) | in the complete stage and after each PR feedback round |
 | `state.json` | orchestrator | never (ignored through `.git/info/exclude`) |
+
+`run.json` is the small, committed record of a finished run: mode and how it
+changed, dev tiers, review rounds with their finding counts and verdicts,
+decision counts per stage, skipped checks, PR feedback rounds and the guidance
+version. It holds no absolute path, host or user name and no decision texts.
+The orchestrator writes it with `scripts/run_record.py` before the push; a
+re-run that changes nothing makes no commit.
 
 `state.json` records the stage, which `--status` prints and `--resume`
 re-enters from its start: `spec` → `plan` → `awaiting_plan_approval` → `dev`
@@ -1132,6 +1141,30 @@ forking the plugin. Decisions:
 - **Nothing writes guidance automatically yet.** The rule ids and the origin
   `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
   every rule is written by hand.
+
+### Run record (1.3.0, December 2026)
+
+`state.json` is ignored and disappears with the worktree, so nothing was left
+of a finished run for a later retrospective. Decisions:
+
+- **A deterministic writer, not a subagent.** `scripts/run_record.py write`
+  builds `run.json` from `state.json`, the git history and the plugin manifest;
+  the same inputs always give the same file, and only the orchestrator writes
+  it (the scope check and the reviewer treat any other change as a failure).
+- **Counts come from git.** Review rounds are the commits of `review.md` in
+  `<baseRef>..HEAD`; the finding counts and verdict of each round are read from
+  that version of the file, so a later edit does not change them.
+- **No texts, no paths.** Decision questions and answers, the worktree, the
+  host, the watch and the tracker never enter the record, and every string is
+  scrubbed of the worktree path, the home directory and any other absolute
+  path.
+- **`completedAt` stays when nothing else changed.** The writer compares the
+  parsed data and leaves an equal file untouched, so a resume or a formatter
+  makes no empty commit.
+- **One reader.** `RunRecord` validates the version and every key; it is the
+  only way later tools read the file.
+- **A writer failure is a warning.** It is recorded as a `run-record` warning
+  and the run goes on without a record, like a failed guidance check.
 
 ## Requirements
 

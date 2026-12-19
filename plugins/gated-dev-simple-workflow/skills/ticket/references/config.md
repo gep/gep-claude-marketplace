@@ -215,4 +215,5 @@ into the ticket worktree, and it is committed there with the spec and plan.
 | `decisions.md` | orchestrator | at plan approval, then on every append |
 | `dev-report.md` | dev agent | by the dev agent |
 | `review.md` | reviewer | after each review round |
+| `run.json` | orchestrator (run record) | in the complete stage and after each PR feedback round |
 | `state.json` | orchestrator | never (ignored through `.git/info/exclude`) |

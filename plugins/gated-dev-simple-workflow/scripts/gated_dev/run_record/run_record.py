@@ -1,0 +1,236 @@
+"""The reader of run.json: the only way later tools read a run record."""
+
+import copy
+import json
+
+from gated_dev.run_record.run_record_error import RunRecordError
+
+
+class RunRecord:
+    """A validated run.json. The constructor parses the text and raises RunRecordError; it never returns partial data."""
+
+    VERSION = 1
+    KEYS = (
+        "version",
+        "ticket",
+        "title",
+        "baseBranch",
+        "startedAt",
+        "completedAt",
+        "mode",
+        "modeHistory",
+        "planAutoApproved",
+        "delivery",
+        "devTier",
+        "tasks",
+        "devTierHistory",
+        "reviewRounds",
+        "findings",
+        "decisions",
+        "warnings",
+        "prFeedbackRounds",
+        "guidance",
+        "pluginVersion",
+    )
+    MODES = ("heavy", "medium", "light")
+    DELIVERIES = ("pr", "merge")
+    VERDICTS = ("PASS", "CHANGES_REQUIRED")
+    COUNT_KEYS = ("critical", "important", "minor")
+
+    def __init__(self, text: str) -> None:
+        try:
+            data = json.loads(text)
+        except ValueError as e:
+            raise RunRecordError(f"invalid JSON: {e}") from e
+        if not isinstance(data, dict):
+            raise RunRecordError("not a JSON object")
+        if "version" not in data:
+            raise RunRecordError("missing version")
+        version = data["version"]
+        if type(version) is not int or version != self.VERSION:
+            raise RunRecordError(f"unknown version {json.dumps(version)}; this plugin reads version {self.VERSION}")
+        for key in self.KEYS:
+            if key not in data:
+                raise RunRecordError(f"missing key {key}")
+        for key in data:
+            if key not in self.KEYS:
+                raise RunRecordError(f"unknown key {key}")
+        self._check(data)
+        self._data = {key: copy.deepcopy(data[key]) for key in self.KEYS}
+
+    def data(self) -> dict:
+        """A deep copy of the record, in the order of KEYS."""
+        return copy.deepcopy(self._data)
+
+    @property
+    def version(self) -> int:
+        return self._data["version"]
+
+    @property
+    def ticket(self) -> str:
+        return self._data["ticket"]
+
+    @property
+    def title(self) -> str:
+        return self._data["title"]
+
+    @property
+    def base_branch(self) -> str:
+        return self._data["baseBranch"]
+
+    @property
+    def started_at(self) -> str | None:
+        return self._data["startedAt"]
+
+    @property
+    def completed_at(self) -> str:
+        return self._data["completedAt"]
+
+    @property
+    def mode(self) -> str:
+        return self._data["mode"]
+
+    @property
+    def mode_history(self) -> list[dict]:
+        return copy.deepcopy(self._data["modeHistory"])
+
+    @property
+    def plan_auto_approved(self) -> bool:
+        return self._data["planAutoApproved"]
+
+    @property
+    def delivery(self) -> str:
+        return self._data["delivery"]
+
+    @property
+    def dev_tier(self) -> str | None:
+        return self._data["devTier"]
+
+    @property
+    def tasks(self) -> list[dict]:
+        return copy.deepcopy(self._data["tasks"])
+
+    @property
+    def dev_tier_history(self) -> list[dict]:
+        return copy.deepcopy(self._data["devTierHistory"])
+
+    @property
+    def review_rounds(self) -> int:
+        return self._data["reviewRounds"]
+
+    @property
+    def findings(self) -> list[dict]:
+        return copy.deepcopy(self._data["findings"])
+
+    @property
+    def decisions(self) -> dict:
+        return copy.deepcopy(self._data["decisions"])
+
+    @property
+    def warnings(self) -> list[dict]:
+        return copy.deepcopy(self._data["warnings"])
+
+    @property
+    def pr_feedback_rounds(self) -> int:
+        return self._data["prFeedbackRounds"]
+
+    @property
+    def guidance(self) -> dict:
+        return copy.deepcopy(self._data["guidance"])
+
+    @property
+    def plugin_version(self) -> str:
+        return self._data["pluginVersion"]
+
+    def _check(self, data: dict) -> None:
+        self._string("ticket", data["ticket"])
+        self._string("title", data["title"])
+        self._string("baseBranch", data["baseBranch"])
+        self._string("startedAt", data["startedAt"], nullable=True)
+        self._string("completedAt", data["completedAt"])
+        self._choice("mode", data["mode"], self.MODES)
+        self._string_objects("modeHistory", data["modeHistory"])
+        self._boolean("planAutoApproved", data["planAutoApproved"])
+        self._choice("delivery", data["delivery"], self.DELIVERIES)
+        self._string("devTier", data["devTier"], nullable=True)
+        self._tasks(data["tasks"])
+        self._string_objects("devTierHistory", data["devTierHistory"])
+        self._count("reviewRounds", data["reviewRounds"])
+        self._findings(data["findings"])
+        self._decisions(data["decisions"])
+        self._string_objects("warnings", data["warnings"])
+        self._count("prFeedbackRounds", data["prFeedbackRounds"])
+        self._guidance(data["guidance"])
+        self._string("pluginVersion", data["pluginVersion"])
+
+    def _fail(self, path: str, expected: str) -> None:
+        raise RunRecordError(f"{path}: expected {expected}")
+
+    def _string(self, path: str, value: object, nullable: bool = False) -> None:
+        if value is None and nullable:
+            return
+        if not isinstance(value, str):
+            self._fail(path, "string or null" if nullable else "string")
+
+    def _boolean(self, path: str, value: object) -> None:
+        if not isinstance(value, bool):
+            self._fail(path, "boolean")
+
+    def _count(self, path: str, value: object) -> None:
+        if type(value) is not int or value < 0:
+            self._fail(path, "non-negative integer")
+
+    def _choice(self, path: str, value: object, allowed: tuple[str, ...]) -> None:
+        if not isinstance(value, str) or value not in allowed:
+            self._fail(path, " or ".join(allowed))
+
+    def _list(self, path: str, value: object) -> list:
+        if not isinstance(value, list):
+            self._fail(path, "list")
+        return value
+
+    def _object(self, path: str, value: object, keys: tuple[str, ...] | None = None) -> dict:
+        """An object; with `keys` it has exactly these keys."""
+        if not isinstance(value, dict):
+            self._fail(path, "object")
+        if keys is not None:
+            for key in keys:
+                if key not in value:
+                    raise RunRecordError(f"{path}: missing key {key}")
+            for key in value:
+                if key not in keys:
+                    raise RunRecordError(f"{path}: unknown key {key}")
+        return value
+
+    def _string_objects(self, path: str, value: object) -> None:
+        for i, entry in enumerate(self._list(path, value)):
+            for key, item in self._object(f"{path}[{i}]", entry).items():
+                self._string(f"{path}[{i}].{key}", item)
+
+    def _tasks(self, value: object) -> None:
+        for i, entry in enumerate(self._list("tasks", value)):
+            fields = self._object(f"tasks[{i}]", entry, ("task", "tier"))
+            self._string(f"tasks[{i}].task", fields["task"])
+            self._string(f"tasks[{i}].tier", fields["tier"])
+
+    def _findings(self, value: object) -> None:
+        for i, entry in enumerate(self._list("findings", value)):
+            path = f"findings[{i}]"
+            fields = self._object(path, entry, ("round", *self.COUNT_KEYS, "verdict"))
+            for key in ("round", *self.COUNT_KEYS):
+                self._count(f"{path}.{key}", fields[key])
+            if fields["verdict"] is not None and fields["verdict"] not in self.VERDICTS:
+                self._fail(f"{path}.verdict", " or ".join(self.VERDICTS) + " or null")
+
+    def _decisions(self, value: object) -> None:
+        fields = self._object("decisions", value, ("count", "byStage"))
+        self._count("decisions.count", fields["count"])
+        by_stage = self._object("decisions.byStage", fields["byStage"])
+        for stage, n in by_stage.items():
+            self._count(f"decisions.byStage.{stage}", n)
+
+    def _guidance(self, value: object) -> None:
+        fields = self._object("guidance", value, ("commit", "files"))
+        self._string("guidance.commit", fields["commit"], nullable=True)
+        for i, name in enumerate(self._list("guidance.files", fields["files"])):
+            self._string(f"guidance.files[{i}]", name)
