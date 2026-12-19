@@ -93,6 +93,7 @@ Read `TICKET_DIR/spec.md` if it exists, `TICKET_DIR/plan.md`, `TICKET_DIR/dev-re
 - schema changes are additive only, unless `DECISIONS` approves otherwise,
 - the project's conventions in `CLAUDE.md` and `PROJECT_RULES`,
 - with `WORKFLOW_DIR=<dir>`: every changed path under `<dir>` is a `## Critical` finding; stage agents never write there.
+- `TICKET_DIR/run.json` is written only by the orchestrator (commits `docs(<KEY>): add run record` or `docs(<KEY>): update run record`); any other change to it is a `## Critical` finding.
 
 Write `TICKET_DIR/review.md` (overwrite it if it exists) with exactly these sections (plus, only when a guidance rule was not applied, `## Guidance not applied` after them, before the `VERDICT` line):
 

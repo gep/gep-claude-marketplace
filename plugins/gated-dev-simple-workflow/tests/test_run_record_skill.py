@@ -1,0 +1,147 @@
+"""The run record contract in the orchestrator skill and the reviewer agent (SKILL.md sections 3, 4, 9, 9a, 9b, 9e)."""
+
+import re
+
+from gd_testkit import GD
+
+SKILL = GD / "skills" / "ticket" / "SKILL.md"
+REVIEWER = GD / "agents" / "ticket-reviewer.md"
+WRITE_COMMAND = 'scripts/run_record.py" write --state'
+
+
+def _text(path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _section(text: str, heading: str) -> str:
+    match = re.search(rf"^## {re.escape(heading)}[^\n]*\n(.*?)(?=\n## |\Z)", text, re.DOTALL | re.MULTILINE)
+    assert match, heading
+    return match.group(1)
+
+
+def _subsection(text: str, heading: str) -> str:
+    match = re.search(rf"^### {re.escape(heading)}\n(.*?)(?=\n##|\Z)", text, re.DOTALL | re.MULTILINE)
+    assert match, heading
+    return match.group(1)
+
+
+def _step(section: str, number: int) -> str:
+    match = re.search(rf"^{number}\. (.*?)(?=\n\d+\. |\Z)", section, re.DOTALL | re.MULTILINE)
+    assert match, number
+    return match.group(0)
+
+
+def test_rules_everywhere_keep_the_new_state_keys_and_name_the_script():
+    rules = _text(SKILL).split("Rules that hold everywhere:")[1].split("## 0. Configuration")[0]
+    for needle in ("`startedAt`", "`guidanceCommit`", "`guidanceFiles`", "`scripts/run_record.py`"):
+        assert needle in rules, needle
+
+
+def test_kickoff_writes_started_at_and_the_guidance_commit():
+    step = _step(_section(_text(SKILL), "3. Kickoff"), 6)
+    for needle in ("`startedAt`", "`guidanceCommit`", "`guidanceFiles: []`", "log -1 --format=%H -- <workflowDir>/guidance/"):
+        assert needle in step, needle
+
+
+def test_prompt_guidance_appends_the_file_to_guidance_files():
+    text = _subsection(_section(_text(SKILL), "4. Stage prompt and result handling"), "Prompt")
+    guidance = text.split("**Project guidance**")[1].split("**Dev tier.**")[0]
+    assert "state.guidanceFiles" in guidance
+    assert "<role>.md" in guidance
+
+
+def test_scope_check_makes_run_json_the_orchestrators_file():
+    scope = _subsection(_section(_text(SKILL), "4. Stage prompt and result handling"), "Scope check")
+    assert "run.json" in scope
+    assert "section 9a" in scope
+
+
+def _complete() -> str:
+    return _section(_text(SKILL), "9a. Complete")
+
+
+def test_run_record_step_sits_between_verification_and_the_clean_tree_check():
+    text = _complete()
+    verification = text.index("1. Run the `## Verification`")
+    write = text.index(WRITE_COMMAND)
+    commit = text.index("docs(<KEY>): add run record")
+    clean = text.index("The tree must be clean")
+    push = text.index("git -C <wt> push -u origin")
+    assert verification < write < commit < clean < push
+
+
+def test_run_record_step_is_step_two_and_the_later_steps_are_renumbered():
+    text = _complete()
+    assert _step(text, 2).startswith("2. **Run record.**")
+    assert _step(text, 3).startswith("3. The tree must be clean")
+    assert _step(text, 4).startswith("4. Write the PR body")
+    assert _step(text, 5).startswith("5. Open the PR")
+    assert _step(text, 6).startswith("6. Set `stage:")
+    assert "\n7. " not in text
+
+
+def test_run_record_step_rules():
+    step = _step(_complete(), 2)
+    for needle in (
+        "`unchanged`",
+        "git -C <wt> status --porcelain -- <file>",
+        "docs(<KEY>): update run record",
+        "Requires Python 3.14+",
+        'stage: "run-record"',
+        "`state.warnings`",
+        "not a stop",
+    ):
+        assert needle in step, needle
+
+
+def test_both_delivery_paths_carry_the_run_record_commit():
+    step = _step(_complete(), 3)
+    assert "go to section 9e now; steps 4 to 6 do not run" in step
+    assert "push -u origin" in step
+
+
+def test_spec_and_plan_bullet_links_run_json():
+    body = _step(_complete(), 4)
+    bullet = next(line for line in body.splitlines() if line.startswith("   - `## Spec & plan`"))
+    assert "run.json" in bullet
+
+
+def test_address_review_writes_the_record_before_the_push():
+    text = _section(_text(SKILL), "9b. Address PR review (`--address-review`)")
+    assert "docs(<KEY>): update run record" in text
+    assert text.index("docs(<KEY>): update run record") < text.index("push with a plain")
+    step5 = _step(text, 5)
+    assert "run record" in step5
+
+
+def test_resume_of_stage_complete_makes_no_empty_commit():
+    text = _section(_text(SKILL), "9. Resume")
+    assert "run record" in text
+    assert "no empty commit" in text
+
+
+def test_auto_merge_fallback_continues_at_the_run_record_step():
+    text = _section(_text(SKILL), "9e. Auto-merge into the base branch")
+    assert "continue at section 9a step 2 (run record, push and PR;" in text
+    assert "entered from section 9a step 3" in text
+    assert "the PR title of section 9a step 5" in text
+
+
+def test_section_references_point_at_the_renumbered_steps():
+    text = _text(SKILL)
+    holder = _step(_complete(), 4)
+    assert "Spec & plan" in holder
+    pr_body_row = next(line for line in text.splitlines() if line.startswith("| `pr-body` |"))
+    assert "section 9a step 4" in pr_body_row
+    assert "section 9a step 3" not in pr_body_row
+    assert "section 9a, step 1" in text
+    for match in re.finditer(r"section 9a,? step (\d+)", text):
+        assert 1 <= int(match.group(1)) <= 6, match.group(0)
+
+
+def test_reviewer_names_run_json_as_orchestrator_only():
+    task = _text(REVIEWER).split("## Your task")[1]
+    line = next(line for line in task.splitlines() if "run.json" in line)
+    assert "orchestrator" in line
+    assert "docs(<KEY>): add run record" in line
+    assert "`## Critical` finding" in line
