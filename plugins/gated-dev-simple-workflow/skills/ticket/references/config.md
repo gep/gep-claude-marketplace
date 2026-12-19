@@ -188,9 +188,9 @@ the flow state, so a continued flow keeps it.
 
 Settings of the maintenance sessions (the retrospective and the CLAUDE.md
 review), which `scripts/maint.py` checks and `launch.py --maint KIND` opens;
-rules, log and state: [maintenance.md](maintenance.md). This release validates
-and stores the keys; the sessions that use `autoApply`, `delivery` and `files`
-arrive with later releases.
+rules, log and state: [maintenance.md](maintenance.md). The retrospective
+(`/ticket-retro`) uses `retro` and `models.retro`; `delivery` and `files` of
+`claudeMd` are only stored: the CLAUDE.md review arrives with a later release.
 
 ```json
 "retro": { "enabled": true, "every": 10, "autoApply": true },
@@ -200,12 +200,12 @@ arrive with later releases.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due. A boolean. |
+| `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due, so for `retro` neither trigger (`/ticket` after a merge, `/ticket-flow` at start and when a slot frees) launches a session; `/ticket-retro --force` still runs it. A boolean. |
 | `retro.every` | `10` | The retrospective is due when at least this many tickets (`run.json` records) came into the base branch since the last run. A positive integer. |
-| `retro.autoApply` | `true` | `true`: the retrospective applies its rule changes itself. A boolean; it is only stored by this release. |
+| `retro.autoApply` | `true` | Delivery of the retrospective. `true`: one `--no-ff` merge commit (`Maint-Merge: retro-<n>`) on the base branch, no PR (a conflict or a rejected push falls back to a PR). `false`: always a PR. A boolean. |
 | `claudeMd.everyDays` | `7` | The CLAUDE.md review is due when the last run is at least this many days old (or there is none). A positive integer. |
-| `claudeMd.delivery` | `pr` | How the review delivers its change: `pr` or `merge`. Stored only by this release. |
-| `claudeMd.files` | `null` | `null`, or a list of non-empty repo-relative paths (no absolute path, no `..`) the review covers. Stored only by this release. |
+| `claudeMd.delivery` | `pr` | How the review delivers its change: `pr` or `merge`. Stored only; the review is not shipped yet. |
+| `claudeMd.files` | `null` | `null`, or a list of non-empty repo-relative paths (no absolute path, no `..`) the review covers. Stored only; the review is not shipped yet. |
 | `models.retro` / `models.claudeMd` | `opus` / `sonnet` | Session model the launcher starts for the kind: `opus`, `sonnet` or a `claude-...` id; `haiku` is rejected. |
 
 A section that is not an object, an unknown sub-key, a wrong type or a value

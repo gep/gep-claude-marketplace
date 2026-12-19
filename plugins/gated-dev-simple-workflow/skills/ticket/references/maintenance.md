@@ -2,14 +2,15 @@
 
 The shared base of the project maintenance sessions: the retrospective over
 finished tickets and the review of the project's CLAUDE.md. This file covers
-what both kinds need and nothing of either kind's own logic: a deterministic
-**due check**, the **ticket corpus** of a window, a committed **log** and a
-local **state** of past runs, the **launcher** that opens a session in its own
-worktree, and the config keys. There is no scheduler: nothing here runs by
-itself. The deterministic part is `scripts/maint.py` and
-`scripts/gated_dev/maint/`; the launch is `launch.py --maint KIND`. Stage
-agents and `/ticket` never read this file. Settings: the `retro` and `claudeMd`
-keys in [config.md](config.md#maintenance).
+what both kinds need: a deterministic **due check**, the **ticket corpus** of a
+window, a committed **log** and a local **state** of past runs, the
+**launcher** that opens a session in its own worktree, and the config keys;
+then [the retrospective session](#retrospective-session), the one kind that
+ships its own logic. There is no scheduler: the due check runs when `/ticket`
+or `/ticket-flow` calls it (see [Scheduling](#scheduling)). The deterministic
+part is `scripts/maint.py` and `scripts/gated_dev/maint/`; the launch is
+`launch.py --maint KIND`. Stage agents never read this file. Settings: the
+`retro` and `claudeMd` keys in [config.md](config.md#maintenance).
 
 ## Kinds
 
@@ -21,8 +22,9 @@ command changes one table.
 | `retro` | `/ticket-retro` | `models.retro` (`opus`) | `retro` | `retro` | next number of the log (`maint/retro-3`) | tickets completed since the last run |
 | `claude-md` | `/claude-md-review` | `models.claudeMd` (`sonnet`) | `claudeMd` | `claudeMd` | UTC date (`maint/claude-md-2026-11-22`) | the last `everyDays` days, or since the last run when that is longer |
 
-The two commands arrive with later releases; this release ships the base they
-run on. An unknown kind is a usage error.
+`/ticket-retro` ships (see [the retrospective session](#retrospective-session));
+`/claude-md-review` arrives with a later release and runs on the same base. An
+unknown kind is a usage error.
 
 ## The committed log
 
@@ -33,7 +35,7 @@ records what each delivered run covered:
 {
   "version": 1,
   "retro": [
-    { "n": 1, "at": "2026-11-22T09:00:00Z", "baseCommit": "4f1c2ab", "tickets": ["PROJ-1", "PROJ-2"], "report": "retro/retro-1.md" }
+    { "n": 1, "at": "2026-11-22T09:00:00Z", "baseCommit": "4f1c2ab", "tickets": ["PROJ-1", "PROJ-2"], "report": "docs/workflow/retro/retro-1.md" }
   ],
   "claudeMd": [
     { "at": "2026-11-22T09:30:00Z", "baseCommit": "4f1c2ab", "changed": ["CLAUDE.md"], "report": "claude-md/2026-11-22.md" }
@@ -109,6 +111,8 @@ committed and shared by every worktree of the clone, next to the lock file
    `baseCommit` and the state's `covered.baseCommit`; with neither, the whole
    history counts. A start commit that git does not know is an error, never a
    silent full count.
+   With `--fetch` the check first runs `git fetch origin <base>`, so a ticket
+   merged on the remote since the last fetch counts (see the command table).
 4. `claude-md`: due when there is no run, or the last run is at least
    `claudeMd.everyDays` days old. The last run is the later of the log's last
    `at` and the state's `covered.finishedAt`, so a `no-change` run counts.
@@ -141,7 +145,7 @@ unknown command, unknown kind, missing or inapplicable option, bad value).
 
 | Command | Does | Output |
 | --- | --- | --- |
-| `due [--kind K]` | The due check; one line per kind, or the one named. | `kind`, `due`, `reason`, `enabled`, `running`, `prOpen`; `retro` adds `tickets`, `every`, `since`; `claude-md` adds `lastAt`, `ageDays`, `everyDays`; `staleLaunch` when a launch is stale. |
+| `due [--kind K] [--fetch]` | The due check; one line per kind, or the one named. `--fetch` (`due` only; any other command with it is a usage error) runs `git fetch origin <base>` first, so a PR merged on the remote counts; a failed fetch prints one `warning:` line on stderr and the check goes on with the local copy. | `kind`, `due`, `reason`, `enabled`, `running`, `prOpen`; `retro` adds `tickets`, `every`, `since`; `claude-md` adds `lastAt`, `ageDays`, `everyDays`; `staleLaunch` when a launch is stale. |
 | `corpus --kind K [--from SHA] [--to SHA]` | The tickets of the window. | One document, see above. |
 | `record --kind K --report PATH [--tickets K1,K2] [--n N] [--changed P1,P2] [--base-commit SHA]` | Appends the run to the log in the current worktree and marks it `delivered` in the state. `retro` needs `--tickets`, `claude-md` needs `--changed`; `n` defaults to the last `n` plus one; `--report` is relative and inside the repo. `baseCommit` is `--base-commit`, else the running launch's, else the head of `origin/<base>`. Refuses outside a `maint/<kind>-*` branch. | `command`, `kind`, `outcome`, `log` (the file), `entry`. |
 | `finish --kind K --outcome no-change\|failed [--base-commit SHA]` | Ends a run in the local state only; the log is never touched. `delivered` is only set by `record`. | `command`, `kind`, `outcome`, `baseCommit`. |
@@ -198,13 +202,71 @@ its launch stops blocking after 48 hours, or earlier with
 
 Nothing in the plugin schedules a session. The options:
 
-1. **Default: a local due check** when `/ticket` or `/ticket-flow` starts, which
-   runs `maint.py due` and, for a kind with `"due": true`, offers or runs
-   `launch.py --maint KIND`. Later releases wire this into the skills; this
-   release ships the commands it calls.
+1. **Default: a local due check** that runs `maint.py due --kind retro --fetch`
+   and, on `"due": true`, `launch.py --maint retro`. It is wired for `retro`:
+   `/ticket` runs it after a ticket merged (SKILL.md section 9d, step 4) and
+   `/ticket-flow` at its start and whenever a slot frees after a merge. It
+   never adds a stop point: any failure (a non-zero exit, output that is not
+   JSON, no Python 3.14, a launch refusal) is one warning line and the skill
+   carries on as without it. `retro.enabled: false` makes `due` say not due, so
+   neither trigger launches anything. The CLAUDE.md review is not wired yet.
 2. **A cloud schedule** that runs `maint.py due` in a clone and launches on
    `due: true`.
 3. **A CI cron job** that does the same.
 
 Options 2 and 3 are documented only: they need a runner that can open a session
 (Orca or iTerm2 are local), so the project provides that part itself.
+
+## Retrospective session
+
+`/ticket-retro [--status] [--force] [--dry-run]` (skill `ticket-retro`) runs one
+retrospective over the tickets finished since the last one. Started by hand in
+the main checkout it does not work there: unless `--force` is given it runs
+`maint.py due --kind retro --fetch`, and when due (or forced) it opens the
+session with `launch.py --maint retro`; the work happens in the new tab, in a
+worktree on `maint/retro-<n>`. `--force` runs it when it is not due, also with
+`retro.enabled: false`; it never overrides a refusal (a running launch, an open
+PR of the last run).
+
+The session:
+
+1. **Input.** `maint.py corpus --kind retro --to <baseCommit>` into the
+   scratchpad. No tickets: `maint.py finish --kind retro --outcome no-change`
+   and close. Worktrees of aborted runs add their ticket directories as weaker
+   evidence.
+2. **Agent.** `ticket-retrospective` (model `models.retro`) reads the window
+   from git, writes `<workflowDir>/retro/retro-<n>.md` (sections `Window`,
+   `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Notes for the
+   CLAUDE.md review`, `Not changed`) and edits only the files in
+   `<workflowDir>/guidance/`. `(manual)` rules are never edited; changes to
+   them are proposals in the report.
+3. **Check.** `guidance.py check --retro --corpus FILE --report PATH` compares
+   the worktree with its merge base on `origin/<base>` and fails on a change
+   outside the report, the log and the guidance files, an edited or removed
+   `(manual)` rule, a new or changed rule without this run's origin
+   `(retro-<n>: KEY, KEY)`, with fewer than two distinct keys, with a key
+   outside the corpus or with forbidden wording (skipping a check, answering a
+   stop point, getting around the gate, changing the final line, widening the
+   scope, lowering a mode, removing a check, naming a model; the list catches
+   obvious wording only). One retry with the output; then **Deliver the report
+   only** or **Abort**.
+4. **Record and commit.** `maint.py record --kind retro`, then one commit
+   `docs(retro): retrospective <n>` with the report, the log and the guidance
+   files, by explicit paths.
+5. **Delivery**, by `retro.autoApply`. `true` (default): one `--no-ff` merge
+   commit on the base branch with the trailer `Maint-Merge: retro-<n>`, as in
+   `/ticket` auto-merge, no PR. A merge conflict, a guidance problem in the
+   merge result or a push rejected three times because the base moved falls
+   back to a PR without a question; any other push failure asks **Open a PR
+   instead** or **Abort**. `false`: a PR (`maint.py pr` remembers it, so the next
+   due check waits for it); no PR watch.
+6. **Close.** A notification, then the worktree is removed when clean (the
+   branch is kept).
+
+`--dry-run` shows what a run would propose and changes nothing: it opens no
+session, fetches nothing, records and commits nothing. It works on a copy of
+`<workflowDir>` in the scratchpad and prints the report path and a `diff -ru`
+of the proposed guidance. An undelivered run leaves its worktree and branch;
+`/ticket-retro` run again in that worktree resumes (the commit and the log
+entry are not repeated). To undo a delivered change, `git revert -m 1 <merge
+commit>` (or `git revert <commit>` for a PR merged as a single commit).

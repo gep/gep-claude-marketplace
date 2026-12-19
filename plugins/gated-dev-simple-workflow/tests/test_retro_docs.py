@@ -1,0 +1,64 @@
+"""The documentation of the retrospective and the release metadata of the plugin."""
+
+import re
+
+from gd_testkit import GD
+
+REPO = GD.parents[1]
+README = (GD / "README.md").read_text(encoding="utf-8")
+REFERENCES = GD / "skills" / "ticket" / "references"
+MAINTENANCE = (REFERENCES / "maintenance.md").read_text(encoding="utf-8")
+GUIDANCE = (REFERENCES / "guidance.md").read_text(encoding="utf-8")
+CONFIG = (REFERENCES / "config.md").read_text(encoding="utf-8")
+CLAUDE_MD = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
+DOCS = {"README.md": README, "maintenance.md": MAINTENANCE, "guidance.md": GUIDANCE, "config.md": CONFIG}
+
+
+def test_the_readme_documents_the_retrospective():
+    for needle in ("/ticket-retro", "git revert", "retro.enabled", "retro.autoApply", "--dry-run", "--force"):
+        assert needle in README, needle
+    assert "| `gated-dev-simple-workflow:ticket-retrospective` |" in README
+    assert "### Retrospective" in README
+    assert "### Retrospective (1.5.0, December 2026)" in README
+
+
+def test_the_readme_no_longer_says_the_maintenance_sessions_have_no_logic():
+    assert "none of their own\nlogic" not in README
+    assert "later kinds" not in README.lower()
+
+
+def test_guidance_reference_describes_how_the_retrospective_writes_guidance():
+    assert "Nothing in the pipeline writes guidance automatically yet" not in GUIDANCE
+    assert "--retro" in GUIDANCE
+    assert "--corpus" in GUIDANCE
+    assert "--report" in GUIDANCE
+    assert "Stage agents never write guidance" in GUIDANCE
+
+
+def test_config_reference_says_what_auto_apply_does():
+    row = next(line for line in CONFIG.splitlines() if line.startswith("| `retro.autoApply`"))
+    assert "only stored" not in row
+    assert "merge commit" in row
+    assert "PR" in row
+    assert "neither trigger" in CONFIG
+
+
+def test_maintenance_reference_documents_the_retrospective_session():
+    assert "--fetch" in MAINTENANCE
+    assert "Maint-Merge" in MAINTENANCE
+    assert "docs/workflow/retro/retro-1.md" in MAINTENANCE
+    assert "`/ticket-retro`" in MAINTENANCE
+    assert "arrive with later releases" not in MAINTENANCE
+    assert "Later releases wire this into the skills" not in MAINTENANCE
+
+
+def test_claude_md_lists_the_retrospective():
+    assert "ticket-retro" in CLAUDE_MD
+    assert "ticket-retrospective" in CLAUDE_MD
+    assert "retro-<n>.md" in CLAUDE_MD
+
+
+def test_docs_use_neutral_ticket_keys():
+    for name, text in DOCS.items():
+        for key in re.findall(r"\b[A-Z]{2,}-\d+\b", text):
+            assert key.rsplit("-", 1)[0] in {"PROJ", "EXP", "UTF", "ISO", "SHA"}, (name, key)

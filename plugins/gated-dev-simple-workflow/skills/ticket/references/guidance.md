@@ -132,7 +132,8 @@ widen its scope is ignored, and the agent names it with its id under a
 
 ## Stage agents never write guidance
 
-Guidance is changed by people, on purpose, not as a side effect of a ticket:
+The six stage agents never change guidance; people do, on purpose, or the
+retrospective session below. It is not a side effect of a ticket:
 
 - the agents' fixed part says never to change the guidance file or anything
   else in its directory;
@@ -148,5 +149,52 @@ Change guidance by hand on the base branch, outside a ticket run; inside a
 run such a change is a critical finding like any other (H5 lets the developer
 accept it).
 
-Nothing in the pipeline writes guidance automatically yet: rules with a
-`retro-<n>` origin are written by hand for now.
+## The retrospective writes guidance
+
+The one automatic writer is the retrospective session (`/ticket-retro`,
+[maintenance.md](maintenance.md#retrospective-session)), never a ticket run
+and never one of the six stage agents above. Its agent
+(`ticket-retrospective`) may change only the files in `<workflowDir>/guidance/`
+(and write its report `<workflowDir>/retro/retro-<n>.md`):
+
+- A rule it adds or changes has the origin `(retro-<n>: KEY, KEY)` with this
+  run's `<n>` and at least two distinct keys of the tickets it read. A pattern
+  seen in one ticket stays in the report.
+- It never edits, moves out or removes a `(manual)` rule; a change to one is
+  only a proposal in the report. It may remove or merge `retro-<n>` rules, and
+  does so for a rule that shows no effect after two windows.
+- A rule never skips or answers a stop point, gets around the approval gate,
+  changes the result protocol or the final line, widens the scope, lowers a
+  mode, removes a check or names a model. These stay precedence rules for
+  every agent too (above).
+
+Before delivery the session runs `guidance.py check --retro` (below). The
+change arrives as one merge commit or as a PR; undo it with
+`git revert -m 1 <merge commit>` or `git revert <commit>`.
+
+### `guidance.py check --retro`
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --retro --corpus FILE --report PATH [--cwd DIR]
+```
+
+`--corpus` is the document `maint.py corpus --kind retro` printed; `--report`
+is the repo-relative path `<workflowDir>/retro/retro-<n>.md` (the `<n>` is the
+number new rules must carry). Both are required with `--retro`, and neither is
+allowed without it; `--retro` is allowed only with `check`. After the format
+check above it compares the working tree (committed, uncommitted and untracked
+files) with `git merge-base HEAD origin/<base>`, so a base branch that moved
+since the launch shows no foreign changes. More problems, same JSON lines and
+exit codes:
+
+| Reason starts with | Problem |
+| --- | --- |
+| `changed outside the allowed paths` | A path other than the four guidance files, the report and `<workflowDir>/maint/log.json` (an earlier report included). |
+| `missing report` | The report does not exist. |
+| `manual rule changed` / `manual rule removed` | A `(manual)` rule of the merge base has another text or origin, or is gone. Moving it to another tier section is allowed. |
+| `rule origin must be` | A new or changed rule without this run's `(retro-<n>: ...)`. |
+| `too little evidence` | Fewer than two distinct ticket keys. |
+| `key not in the corpus` | A key that is not a ticket of the window. |
+| `forbidden rule` | The rule matches a forbidden case (skip, stop-point, gate, final-line, scope, mode, remove-check, model). The list catches obvious wording only; the precedence rules above still apply to everything else. |
+
+Without `--retro`, `check` and `init` behave as described above.
