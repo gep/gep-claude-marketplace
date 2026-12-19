@@ -36,3 +36,12 @@
   - The merge commit's last `-m` paragraph holds both trailer lines (`Maint-Merge: retro-<n>` and the attribution), so git reads both as trailers; the plan listed them as separate `-m` paragraphs.
   - After **Deliver the report only** the commit gets the paragraph `Guidance changes not delivered: guidance.py check --retro failed twice.`; the guidance changes stay uncommitted and the worktree is kept.
 - Plugin suite (`env -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow --deselect .../test_flow_wait.py`): 1302 passed. Warning: `tests/test_flow_wait.py` run on its own in this linked worktree: 16 failed, 45 passed, the known issue #41 (fixed on `main` by PR #43, not on this base); the file is untouched by this task and is left for the final verification.
+
+## Task T5
+
+- Step 8, triggers in `/ticket` and `/ticket-flow`: 6fa40f2. `skills/ticket/SKILL.md` section 9d: new step 4 "Retrospective trigger" after the notification, the worktree removal is now step 5 (the "(step 4)" references and the `merged` event row of the Event table updated). `skills/ticket-flow/SKILL.md`: new step 6 in section 1 (the old steps 6 and 7 are now 7 and 8; the references in `--dry-run` and in the `slot-free` bullet follow) and a call of that step in the `slot-free` bullet when a listed ticket has the status `merged`. 14 tests in `tests/test_retro_triggers.py`; `tests/test_retro_skill.py` now parses the commands of both skills too (`DOCS`; the span helper labels a command by its skill directory name, not the file name, because every skill file is `SKILL.md`).
+- Checks: `-k "retro or flow_skill or run_record_skill or agent_guidance or one_class or no_named or run_sh"` (284 passed); `ruff check .` clean; `claude plugin validate .` passes.
+- Deviations from the plan (choices left open):
+  - The flow trigger text is written once, in section 1 step 6; the `slot-free` bullet points to it instead of repeating the commands.
+  - With `--dry-run` the flow runs only the `due` command (still with `--fetch`, which only updates the remote-tracking ref) and prints what would launch.
+  - A gate prompt on a trigger call is answered by the developer as always; only a denied call (never retried or worked around) becomes the warning line.
