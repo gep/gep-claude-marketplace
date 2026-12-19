@@ -2,13 +2,15 @@
 
     maint.py due [--kind K]
     maint.py corpus --kind K [--from SHA] [--to SHA]
-    maint.py record --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH] [--base-commit SHA]
+    maint.py record --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH | --report-only] [--base-commit SHA]
     maint.py finish --kind K --outcome no-change|failed [--base-commit SHA]
     maint.py pr --kind K --url URL
     maint.py status
+    maint.py check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
 
 Every command prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the others one
 document. Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
+`check-claude-md` exits 1 with `{"outcome": "rejected"}` when the review's change breaks a rule; it writes nothing.
 """
 
 import json
@@ -26,6 +28,8 @@ from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
 from gated_dev.locked_state_file import LockedStateFile
 from gated_dev.maint.base_branch import BaseBranch
+from gated_dev.maint.claude_md_check import ClaudeMdCheck
+from gated_dev.maint.claude_md_targets import ClaudeMdTargets
 from gated_dev.maint.due_check import DueCheck
 from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.maint_kinds import MaintKinds
@@ -39,7 +43,7 @@ from gated_dev.watch.pr_client import PrClient
 class MaintCli:
     """Parses the arguments and runs one maintenance command."""
 
-    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status")
+    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md")
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
         "--kind": "kind",
         "--from": "from",
@@ -51,16 +55,19 @@ class MaintCli:
         "--base-commit": "baseCommit",
         "--outcome": "outcome",
         "--url": "url",
+        "--budget": "budget",
         "--cwd": "cwd",
     }
-    FLAGS: ClassVar[dict[str, str]] = {name: flag for flag, name in VALUE_OPTIONS.items()}
+    BOOLEAN_OPTIONS: ClassVar[dict[str, str]] = {"--report-only": "reportOnly"}
+    FLAGS: ClassVar[dict[str, str]] = {name: flag for flag, name in {**VALUE_OPTIONS, **BOOLEAN_OPTIONS}.items()}
     ALLOWED: ClassVar[dict[str, frozenset[str]]] = {
         "due": frozenset(("kind", "cwd")),
         "corpus": frozenset(("kind", "from", "to", "cwd")),
-        "record": frozenset(("kind", "report", "tickets", "n", "changed", "baseCommit", "cwd")),
+        "record": frozenset(("kind", "report", "tickets", "n", "changed", "reportOnly", "baseCommit", "cwd")),
         "finish": frozenset(("kind", "outcome", "baseCommit", "cwd")),
         "pr": frozenset(("kind", "url", "cwd")),
         "status": frozenset(("cwd",)),
+        "check-claude-md": frozenset(("report", "budget", "baseCommit", "cwd")),
     }
     REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
         "corpus": ("kind",),
@@ -71,6 +78,8 @@ class MaintCli:
     ENTRY_OPTIONS: ClassVar[dict[str, tuple[str, ...]]] = {"retro": ("tickets", "n"), "claudeMd": ("changed",)}
     """The options of `record` that fill the extra fields of a log key's entries."""
     ENTRY_REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {"retro": ("tickets",), "claudeMd": ("changed",)}
+    ENTRY_FLAGS: ClassVar[dict[str, tuple[str, ...]]] = {"claudeMd": ("reportOnly",)}
+    """The flags of `record` a log key takes; `reportOnly` stands in for `changed` and records `changed: []`."""
     FINISH_OUTCOMES = ("no-change", "failed")
     COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")
 
@@ -78,15 +87,20 @@ class MaintCli:
 
     due     [--kind K]                       is a maintenance session due? one JSON line per kind
     corpus  --kind K [--from SHA] [--to SHA] the completed tickets of the window (--from: a count kind only)
-    record  --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH] [--base-commit SHA]
+    record  --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH | --report-only] [--base-commit SHA]
                                              append the run to <workflowDir>/maint/log.json (in a maint/K-* worktree)
                                              and mark the run delivered; retro needs --tickets, claude-md --changed
+                                             or --report-only (no CLAUDE.md changed: the entry gets changed: [])
     finish  --kind K --outcome no-change|failed [--base-commit SHA]
                                              end the run in the local state only (the log is not touched)
     pr      --kind K --url URL               remember the PR of the current run
     status                                   last run, running launch and open PR of every kind
+    check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
+                                             check the CLAUDE.md review's change in this worktree against the merge
+                                             base with origin/<base> (or --base-commit); exit 1 when rejected
 
       --kind K          retro or claude-md
+      --budget N        lines a target may grow by, net (default 40)
       --cwd DIR         a directory inside the repository (default: current)"""
 
     def __init__(
@@ -120,6 +134,9 @@ class MaintCli:
             arg = argv[i]
             if arg in ("--help", "-h"):
                 opts["help"] = True
+            elif arg in self.BOOLEAN_OPTIONS:
+                seen.add(self.BOOLEAN_OPTIONS[arg])
+                opts[self.BOOLEAN_OPTIONS[arg]] = True
             elif arg in self.VALUE_OPTIONS:
                 i += 1
                 if i >= len(argv) or not argv[i] or argv[i].startswith("--"):
@@ -143,7 +160,8 @@ class MaintCli:
         if kind is not None:
             self._check_kind(kind)
             if command == "record":
-                allowed &= {"kind", "report", "baseCommit", "cwd", *self.ENTRY_OPTIONS.get(self.kinds.log_key(kind), ())}
+                key = self.kinds.log_key(kind)
+                allowed &= {"kind", "report", "baseCommit", "cwd", *self.ENTRY_OPTIONS.get(key, ()), *self.ENTRY_FLAGS.get(key, ())}
             if command == "corpus" and self.kinds.spec(kind)["id"] != "number":
                 allowed -= {"from"}
         for name in sorted(seen - allowed):
@@ -151,7 +169,10 @@ class MaintCli:
         for name in self.REQUIRED.get(command, ()):
             if name not in opts:
                 raise LaunchError(f"{command} needs {self.FLAGS[name]}")
-        if command == "record":
+        if command == "record" and opts.get("reportOnly"):
+            if "changed" in opts:
+                raise LaunchError("record: --report-only and --changed exclude each other")
+        elif command == "record":
             for name in self.ENTRY_REQUIRED.get(self.kinds.log_key(kind), ()):
                 if name not in opts:
                     raise LaunchError(f"record --kind {kind} needs {self.FLAGS[name]}")
@@ -171,6 +192,10 @@ class MaintCli:
             if not re.fullmatch(r"[0-9]+", opts["n"]) or int(opts["n"]) < 1:
                 raise LaunchError(f"--n must be a positive integer, got {opts['n']!r}")
             opts["n"] = int(opts["n"])
+        if "budget" in opts:
+            if not re.fullmatch(r"[0-9]+", opts["budget"]):
+                raise LaunchError(f"--budget must be a non-negative integer, got {opts['budget']!r}")
+            opts["budget"] = int(opts["budget"])
         for name in ("tickets", "changed"):
             if name in opts:
                 opts[name] = [item.strip() for item in opts[name].split(",") if item.strip()]
@@ -195,6 +220,8 @@ class MaintCli:
             if line:
                 self.err(line)
         base = BaseBranch(self.root, self.run, project.resolve_base(ticket={}, config=config))
+        if command == "check-claude-md":
+            return self._check_claude_md(base, config, opts, cwd)
         state = MaintState(directory=GitCommonDir(self.root, self.run, MaintError).join("gated-dev", "maint"), now=self.now, is_alive=self.is_alive)
         if command == "pr":
             return self._pr(state, opts)
@@ -282,6 +309,37 @@ class MaintCli:
         self._emit({"command": "finish", "kind": kind, "outcome": opts["outcome"], "baseCommit": commit})
         return 0
 
+    def _check_claude_md(self, base: BaseBranch, config: Mapping[str, Any], opts: Mapping[str, Any], cwd: str) -> int:
+        """Runs `ClaudeMdCheck` in the worktree of `cwd` against the merge base with `origin/<base>`; reads only, writes nothing."""
+        top = str(self.run("git", ["-C", cwd, "rev-parse", "--show-toplevel"]).stdout).strip()
+        head = base.head()
+        if "baseCommit" in opts:
+            commit = base.resolve(opts["baseCommit"])
+        else:
+            try:
+                commit = str(self.run("git", ["-C", top, "merge-base", "HEAD", head]).stdout).strip()
+            except LaunchError:
+                raise MaintError(f"HEAD of {top} has no common commit with {base.ref}; give --base-commit") from None
+        found = ClaudeMdTargets(top, self.run, config, base).resolve(commit)
+        budget = opts.get("budget", ClaudeMdCheck.BUDGET)
+        log_path = f"{config['workflowDir'].strip('/')}/{MaintLog.RELATIVE_PATH}"
+        result = ClaudeMdCheck(
+            worktree=top, run=self.run, base_commit=commit, targets=found["targets"], log_path=log_path, report=opts.get("report"), budget=budget
+        ).run()
+        self._emit(
+            {
+                "command": "check-claude-md",
+                "outcome": result["outcome"],
+                "baseRef": base.ref,
+                "baseCommit": commit,
+                "budget": budget,
+                "targets": found["targets"],
+                "missingTargets": found["missing"],
+                **{name: result[name] for name in ("changed", "changedTargets", "problems", "report", "prBody")},
+            }
+        )
+        return 0 if result["outcome"] == "ok" else 1
+
     def _record(self, state: MaintState, base: BaseBranch, config: Mapping[str, Any], opts: Mapping[str, Any], cwd: str) -> int:
         kind = opts["kind"]
         top = str(self.run("git", ["-C", cwd, "rev-parse", "--show-toplevel"]).stdout).strip()
@@ -315,6 +373,8 @@ class MaintCli:
         for name in options:
             if name != "n" and name in opts:
                 entry[name] = list(opts[name])
+        if opts.get("reportOnly"):
+            entry["changed"] = []
         entry["report"] = opts["report"]
         return entry
 
