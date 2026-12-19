@@ -14,6 +14,8 @@ What ships:
 | Stage agents | `ticket-spec`, `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
+| Run record (`scripts/run_record.py`) | Writes the committed `run.json` of a finished run; later tools read it through `RunRecord`. |
+| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs; `launch.py --maint KIND` opens a session in its own worktree. See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -399,7 +401,15 @@ ticket worktree. Every stage works on files next to it:
 | `dev-report.md` | dev agent | by the dev agent |
 | `review.md` | reviewer | after each review round |
 | `pr-feedback-<n>.md` | orchestrator (PR follow-up round `n`) | at the start of the round |
+| `run.json` | orchestrator (run record) | in the complete stage and after each PR feedback round |
 | `state.json` | orchestrator | never (ignored through `.git/info/exclude`) |
+
+`run.json` is the small, committed record of a finished run: mode and how it
+changed, dev tiers, review rounds with their finding counts and verdicts,
+decision counts per stage, skipped checks, PR feedback rounds and the guidance
+version. It holds no absolute path, host or user name and no decision texts.
+The orchestrator writes it with `scripts/run_record.py` before the push; a
+re-run that changes nothing makes no commit.
 
 `state.json` records the stage, which `--status` prints and `--resume`
 re-enters from its start: `spec` → `plan` → `awaiting_plan_approval` → `dev`
@@ -453,6 +463,12 @@ mode; `opus`, `sonnet` or a `claude-...` id, never `haiku`) and `modeRules`
 the [project guidance](#project-guidance) for the stage agents. It must be a
 relative path inside the repo, not inside `.claude/gated-dev-simple-workflow/`,
 and it and `ticketsDir` must not contain each other or be equal.
+
+The maintenance sessions use `retro` (`{"enabled": true, "every": 10, "autoApply": true}`),
+`claudeMd` (`{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}`),
+`models.retro` (`opus`) and `models.claudeMd` (`sonnet`; `haiku` is refused for
+both models); see [Maintenance sessions](#maintenance-sessions). An existing
+config gets these keys, sub-keys included, with their defaults.
 
 Regex backslashes are doubled in JSON (`\\d`, not `\d`). Every key, its
 default and the ticket file format: `skills/ticket/references/config.md`.
@@ -607,6 +623,32 @@ resumes included ([Plan auto-approval](#plan-auto-approval)); `--auto-merge`
 likewise passes `--auto-merge` ([Auto-merge](#auto-merge-no-pr)). `--resume`
 only resumes: a key without a run is refused instead of starting a new run
 (`/ticket-flow` relaunches this way). Outside Orca and iTerm2 only `--dry-run` works.
+
+### Maintenance sessions
+
+Two later kinds of session work on the project as a whole instead of one
+ticket: a retrospective over the finished tickets (`retro`, command
+`/ticket-retro`) and a review of the project's CLAUDE.md (`claude-md`, command
+`/claude-md-review`). This release ships what both need and none of their own
+logic: `scripts/maint.py` (a deterministic due check, the tickets of a window,
+a committed log and a local state of past runs) and the launcher option:
+
+```bash
+bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py due                        # one JSON line per kind
+bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py corpus --kind retro        # the tickets of the window
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint retro --dry-run   # worktree, branch, model, command
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint claude-md
+```
+
+`--maint KIND` opens a new tab with the kind's command in a new worktree on
+`maint/<kind>-<id>` (the next retro number, or the date) created from
+`origin/<base>`, with `TICKET_FLOW_KEY=maint-<kind>` and the model of
+`models.retro` or `models.claudeMd`. It is refused while a launch of the kind
+is running or its PR is open, and takes no ticket key, `--all`, `--mode`,
+`--resume`, `--auto-approve` or `--auto-merge`. Nothing runs by itself: the
+due check is for the skills, a cloud schedule or a CI cron job to call. The
+log, the state, the due rules, every command and the scheduling options are in
+`skills/ticket/references/maintenance.md`.
 
 ### Notifications
 
@@ -1132,6 +1174,78 @@ forking the plugin. Decisions:
 - **Nothing writes guidance automatically yet.** The rule ids and the origin
   `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
   every rule is written by hand.
+
+### Run record (1.3.0, December 2026)
+
+`state.json` is ignored and disappears with the worktree, so nothing was left
+of a finished run for a later retrospective. Decisions:
+
+- **A deterministic writer, not a subagent.** `scripts/run_record.py write`
+  builds `run.json` from `state.json`, the git history and the plugin manifest;
+  the same inputs always give the same file, and only the orchestrator writes
+  it (the scope check and the reviewer treat any other change as a failure).
+- **Counts come from git.** Review rounds are the commits of `review.md` in
+  `<baseRef>..HEAD`; the finding counts and verdict of each round are read from
+  that version of the file, so a later edit does not change them.
+- **No texts, no paths.** Decision questions and answers, the worktree, the
+  host, the watch and the tracker never enter the record, and every string is
+  scrubbed of the worktree path, the home directory and any other absolute
+  path.
+- **`completedAt` stays when nothing else changed.** The writer compares the
+  parsed data and leaves an equal file untouched, so a resume or a formatter
+  makes no empty commit.
+- **One reader.** `RunRecord` validates the version and every key; it is the
+  only way later tools read the file.
+- **A writer failure is a warning.** It is recorded as a `run-record` warning
+  and the run goes on without a record, like a failed guidance check.
+
+### Maintenance base (1.4.0, December 2026)
+
+The retrospective and the CLAUDE.md review run on a schedule that is not a
+ticket run: "every 10 finished tickets" and "once a week". Both need the same
+four things, so this release builds them once. Decisions:
+
+- **A deterministic due check, not a model counting.** `maint.py due` answers
+  from git and two small files, the same way every time, and prints the numbers
+  behind the answer. A kind that is disabled, running or waiting on an open PR
+  is never due.
+- **A committed log plus a local state.** The log (`<workflowDir>/maint/log.json`)
+  is what each delivered run covered and is shared through git; the state (in the
+  git common dir, atomic writes under a pid lock) is what this clone launched,
+  finished and opened, which no other clone should see. The due windows start
+  from whichever is later. The lock and atomic write code of `/ticket-flow` was
+  extracted into `LockedStateFile` and shared instead of copied.
+- **Everything is read from `origin/<base>`.** The corpus and the log are git
+  objects of the base branch, so the answer is the same from any worktree and
+  branch, and it is as new as the last `git fetch`. "Completed ticket" means a
+  `run.json` added there (see the run record above); later edits do not count a
+  ticket twice.
+- **One table of kinds.** `MaintKinds` holds each kind's command, config key,
+  model key, id rule and defaults, so a later kind or command changes one place;
+  tests add a `demo` kind through the constructor, so none is shipped.
+- **Answered decisions.** The retrospective applies its changes itself
+  (`retro.autoApply` is `true` by default; a project can set it to `false`); the
+  CLAUDE.md review delivers a PR (`claudeMd.delivery` is `pr`; `merge` is opt-in);
+  the default scheduling is the local due check when `/ticket` or `/ticket-flow`
+  starts, and a cloud schedule or CI cron job are documented options only.
+- **Interpretations** the base makes (documented in `maintenance.md`):
+  1. `due`, `corpus` and `status` read the log from `origin/<base>`; `record`
+     reads and writes it in the current worktree.
+  2. The state keeps `launch`, `finished` and `covered`; windows start from
+     `covered`, so a `failed` run does not move them.
+  3. The PR URL reaches the state through `maint.py pr`, because the log entry
+     is committed before the PR exists.
+  4. No test kind ships; tests pass a table with one.
+  5. `models.retro` and `models.claudeMd` are session models, so `haiku` is
+     refused like for `modes.*.session`.
+  6. `record` works only on a branch `maint/<kind>-*`.
+  7. `launch.py --maint` refuses while a launch runs or its PR is open, but not
+     when the kind is merely not due: a manual launch stays possible.
+  8. `retro.autoApply` defaults to `true`, as decided, not to the `false` of the
+     first proposal.
+- **A failed `gh` does not block.** A PR whose state cannot be read counts as not
+  open and gives a warning on stderr, so a missing `gh` never keeps a kind
+  blocked.
 
 ## Requirements
 

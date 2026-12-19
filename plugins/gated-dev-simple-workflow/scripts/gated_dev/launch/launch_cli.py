@@ -3,18 +3,25 @@
     launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] KEY...
     launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] --all
     launch.py --ensure-config [--dry-run] [--cwd DIR]
+    launch.py --maint KIND [--dry-run] [--[no-]remote-control] [--cwd DIR]
 """
 
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.ticket_launcher import TicketLauncher
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
+from gated_dev.locked_state_file import LockedStateFile
+from gated_dev.maint.maint_error import MaintError
+from gated_dev.maint.maint_kinds import MaintKinds
+from gated_dev.maint.maint_launcher import MaintLauncher
 from gated_dev.process_runner import ProcessRunner
+from gated_dev.watch.pr_client import PrClient
 
 
 class LaunchCli:
@@ -26,6 +33,7 @@ class LaunchCli:
 
     USAGE = """Usage: launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] [--resume] (KEY... | --all)
            launch.py --ensure-config [--dry-run] [--cwd DIR]
+           launch.py --maint KIND [--dry-run] [--[no-]remote-control] [--cwd DIR]
 
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
@@ -47,6 +55,11 @@ class LaunchCli:
       --resume          only resume: a key without a run is refused instead of starting a new run
       --ensure-config   open nothing: create the config file, or add the keys it lacks with
                         their defaults, and check it (with --dry-run only check it)
+      --maint KIND      open no ticket: start a maintenance session of KIND (retro or claude-md)
+                        in a new worktree on maint/<KIND>-<id> from origin/<base>, running the
+                        kind's command on models.retro or models.claudeMd; refused while a session
+                        of KIND is running or its PR is open. Takes only --dry-run,
+                        --[no-]remote-control and --cwd
       --cwd DIR         a directory inside the repository (default: current)"""
 
     @staticmethod
@@ -83,11 +96,25 @@ class LaunchCli:
                 if i >= len(argv) or argv[i] not in LaunchCli.MODES:
                     raise LaunchError("--mode needs heavy, medium or light")
                 opts["mode"] = argv[i]
+            elif a == "--maint":
+                i += 1
+                if i >= len(argv) or not argv[i] or argv[i].startswith("-"):
+                    raise LaunchError("--maint needs a kind (retro or claude-md)")
+                try:
+                    MaintKinds().spec(argv[i])
+                except MaintError as error:
+                    raise LaunchError(f"--maint: {error}") from None
+                opts["maint"] = argv[i]
             elif a.startswith("-"):
                 raise LaunchError(f"unknown option {a}")
             else:
                 opts["keys"].append(a)
             i += 1
+        # "maint" is in the options only when --maint is given.
+        if opts.get("maint") is not None and not opts["help"]:
+            if opts["keys"] or opts["all"] or opts["mode"] or opts["resumeOnly"] or opts["autoApprove"] or opts["autoMerge"] or opts["ensureConfig"]:
+                raise LaunchError("--maint takes only --dry-run, --[no-]remote-control and --cwd (no ticket keys, --all, --mode, --resume, --auto-approve, --auto-merge or --ensure-config)")
+            return opts
         if opts["ensureConfig"] and not opts["help"]:
             if [a for a in argv if a not in ("--ensure-config", "--dry-run", "-n", "--cwd", opts["cwd"])]:
                 raise LaunchError("--ensure-config takes only --cwd and --dry-run")
@@ -140,6 +167,25 @@ class LaunchCli:
 
 
     @staticmethod
+    def describe_maint(r: Mapping) -> str:
+        """The text form of a `MaintLauncher.launch` result."""
+        lines = [f"{r['flowKey']}: {r['mode']}{' (opened)' if r['launched'] else ''}"]
+        rows = [
+            ("host", r["host"] or "none (dry run only)"),
+            ("base", f"{r['base']} at {r['baseCommit'][:7]}"),
+            ("branch", r["branch"]),
+            ("worktree", r["worktree"]),
+            ("title", r["title"]),
+            ("model", r["model"]),
+            ("command", r["command"]),
+            ("creates", r.get("worktreeCommand")),
+            ("note", r["note"]),
+        ]
+        lines.extend(f"  {label + ':':<10}{value}" for label, value in rows if value)
+        return "\n".join(lines)
+
+
+    @staticmethod
     def _write(stream: Any) -> Callable[[str], None]:
         def write(line: str) -> None:
             stream.write(f"{line}\n")
@@ -157,8 +203,11 @@ class LaunchCli:
         run: ProcessRunner.Run = ProcessRunner.default_run,
         out: Callable[[str], None] | None = None,
         err: Callable[[str], None] | None = None,
+        gh_run: Callable[..., str] = PrClient.default_run,
+        now: Callable[[], datetime] = LockedStateFile._default_now,
+        is_alive: Callable[[int], bool] = LockedStateFile._default_is_alive,
     ) -> int:
-        """Runs the CLI; returns the exit code."""
+        """Runs the CLI; returns the exit code. `gh_run`, `now` and `is_alive` serve `--maint` only."""
         argv = sys.argv[1:] if argv is None else argv
         env = os.environ if env is None else env
         out = out or LaunchCli._write(sys.stdout)
@@ -184,6 +233,15 @@ class LaunchCli:
                 err(line)
         if opts["ensureConfig"]:
             return 0
+        remote_control = config["remoteControl"] if opts["remoteControl"] is None else opts["remoteControl"]
+        if opts.get("maint"):
+            launcher = MaintLauncher(root=root, config=config, env=env, run=run, gh_run=gh_run, now=now, is_alive=is_alive, log=err)
+            try:
+                out(LaunchCli.describe_maint(launcher.launch(opts["maint"], remote_control=remote_control, dry_run=opts["dryRun"])))
+            except (LaunchError, MaintError, OSError) as error:
+                err(f"maint {opts['maint']}: {error}")
+                return 1
+            return 0
         keys = opts["keys"]
         if opts["all"]:
             keys = []
@@ -203,7 +261,7 @@ class LaunchCli:
                     root=root,
                     key=key,
                     config=config,
-                    remote_control=config["remoteControl"] if opts["remoteControl"] is None else opts["remoteControl"],
+                    remote_control=remote_control,
                     dry_run=opts["dryRun"],
                     ticket_mode=opts["mode"],
                     auto_approve=opts["autoApprove"],
