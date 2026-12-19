@@ -4,7 +4,7 @@ import json
 import os
 import re
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from gated_dev.launch.config_fill import ConfigFill
@@ -17,10 +17,11 @@ from gated_dev.ticket_file import TicketFile
 class TicketProject:
     """Config, ticket files and runs of the repository at `root`."""
 
+    DEFAULT_WORKFLOW_DIR = "docs/workflow"
     DEFAULT_KEY_PATTERN = "^[A-Za-z][A-Za-z0-9._-]*$"
     CONFIG_KEYS = frozenset(
         (
-            "ticketsDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
+            "ticketsDir", "workflowDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
             "orchestratorRules", "tracker", "flow", "autoApprovePlan", "autoMerge", "autoResolveConflicts", "mode", "modes",
             "modeRules", "devTier", "remoteControl",
         )
@@ -167,6 +168,7 @@ class TicketProject:
         tickets_dir = LaunchNaming._first(raw.get("ticketsDir"), "docs/tickets")
         if not isinstance(tickets_dir, str) or not tickets_dir or TicketProject._outside_repo(tickets_dir):
             raise LaunchError(f"{file}: ticketsDir must be a relative path inside the repo")
+        workflow_dir = TicketProject._read_workflow_dir(raw.get("workflowDir"), tickets_dir, file)
         tracker = TicketProject._read_tracker(raw.get("tracker"), file)
         remote_control = LaunchNaming._first(raw.get("remoteControl"), True)
         if not isinstance(remote_control, bool):
@@ -205,6 +207,7 @@ class TicketProject:
         models = TicketProject._read_models(raw.get("models"), file)
         return {
             "ticketsDir": tickets_dir,
+            "workflowDir": workflow_dir,
             "keyPattern": key_pattern,
             "baseBranch": base_branch,
             "orchestratorRules": rules,
@@ -220,6 +223,26 @@ class TicketProject:
             "devTier": dev_tier,
             "models": models,
         }
+
+    @staticmethod
+    def _read_workflow_dir(raw: Any, tickets_dir: str, file: Path) -> str:
+        """`workflowDir`, normalised (no `.` parts, no trailing slash); not inside the git-ignored config directory or `ticketsDir`."""
+        value = LaunchNaming._first(raw, TicketProject.DEFAULT_WORKFLOW_DIR)
+        if not isinstance(value, str) or not value or TicketProject._outside_repo(value):
+            raise LaunchError(f"{file}: workflowDir must be a relative path inside the repo")
+        parts = TicketProject._path_parts(value)
+        if not parts:
+            raise LaunchError(f"{file}: workflowDir must be a relative path inside the repo")
+        if parts[:2] == (".claude", "gated-dev-simple-workflow"):
+            raise LaunchError(f"{file}: workflowDir must not be inside .claude/gated-dev-simple-workflow/ (that directory is git-ignored)")
+        tickets = TicketProject._path_parts(tickets_dir)
+        if parts[: len(tickets)] == tickets:
+            raise LaunchError(f"{file}: workflowDir must not be inside or equal to ticketsDir")
+        return "/".join(parts)
+
+    @staticmethod
+    def _path_parts(value: str) -> tuple[str, ...]:
+        return tuple(part for part in PurePosixPath(value.replace("\\", "/")).parts if part != ".")
 
     @staticmethod
     def _read_modes(raw: Any, file: Path) -> dict[str, dict[str, str]]:

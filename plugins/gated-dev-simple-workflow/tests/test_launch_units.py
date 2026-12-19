@@ -227,6 +227,41 @@ def test_read_config_defaults_overrides_and_invalid_content(tmp_path):
             cfg(f"bad{n}", config=bad)
 
 
+def test_read_config_workflow_dir(tmp_path):
+    def cfg(n, **kw):
+        return TicketProject(project(tmp_path / str(n), **kw)).read_config()["workflowDir"]
+
+    assert TicketProject.DEFAULT_WORKFLOW_DIR == "docs/workflow"
+    assert cfg("d") == "docs/workflow"
+    assert cfg("o", config={"workflowDir": "wf/guidance-home"}) == "wf/guidance-home"
+    assert cfg("s", config={"workflowDir": "docs/workflow/"}) == "docs/workflow"
+    assert cfg("dot", config={"workflowDir": "./wf/./x"}) == "wf/x"
+    assert cfg("sib", config={"workflowDir": "docs/tickets-wf"}) == "docs/tickets-wf"
+    assert cfg("cl", config={"workflowDir": ".claude/wf"}) == ".claude/wf"
+    assert cfg("ct", config={"ticketsDir": "t", "workflowDir": "docs/tickets"}) == "docs/tickets"
+    bad_cases = [
+        "/abs",
+        "../x",
+        "a/../../x",
+        "",
+        ".",
+        3,
+        ".claude/gated-dev-simple-workflow/wf",
+        ".claude/gated-dev-simple-workflow",
+        "docs/tickets",
+        "docs/tickets/wf",
+    ]
+    for n, bad in enumerate(bad_cases):
+        with pytest.raises(LaunchError, match="workflowDir"):
+            cfg(f"bad{n}", config={"workflowDir": bad})
+    with pytest.raises(LaunchError, match="workflowDir"):
+        cfg("tk", config={"ticketsDir": "t", "workflowDir": "t"})
+    with pytest.raises(LaunchError, match="workflowDir must not be inside .claude/gated-dev-simple-workflow/"):
+        cfg("ign", config={"workflowDir": ".claude/gated-dev-simple-workflow/wf"})
+    with pytest.raises(LaunchError, match="workflowDir must not be inside or equal to ticketsDir"):
+        cfg("tick", config={"workflowDir": "docs/tickets/wf"})
+
+
 MODE_DEFAULTS = {"heavy": {"session": "opus"}, "medium": {"session": "sonnet"}, "light": {"session": "sonnet"}}
 
 
