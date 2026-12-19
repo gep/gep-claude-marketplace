@@ -1,11 +1,17 @@
-"""Units of the project guidance layer (gated_dev.guidance): roles, file format and directory check."""
+"""The project guidance layer (gated_dev.guidance): roles, file format, directory check, scaffold and CLI."""
+
+import json
 
 import pytest
 
+from gated_dev.guidance.guidance_cli import GuidanceCli
 from gated_dev.guidance.guidance_dir import GuidanceDir
 from gated_dev.guidance.guidance_file import GuidanceFile
 from gated_dev.guidance.guidance_problem import GuidanceProblem
 from gated_dev.guidance.guidance_roles import GuidanceRoles
+from gated_dev.guidance.guidance_scaffold import GuidanceScaffold
+from gd_testkit.git_repo import GitRepo
+from gd_testkit.guidance_cli_runner import GuidanceCliRunner
 
 LABEL = "docs/workflow/guidance"
 
@@ -166,3 +172,182 @@ def test_roles_map_agents_and_reject_unknown_ones():
     assert all(GuidanceRoles(f"ticket-dev-{tier}").role == "dev" for tier in GuidanceRoles.TIERS)
     with pytest.raises(ValueError, match="unknown stage agent"):
         GuidanceRoles("ticket-designer")
+
+
+# --- scaffold and command line --------------------------------------------------------------------------------------
+
+GUIDANCE = "docs/workflow/guidance"
+SCAFFOLDED = [f"{GUIDANCE}/{role}.md" for role in GuidanceRoles.ROLES]
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return GitRepo.init_repo(tmp_path / "repo")
+
+
+def guidance_dir(repo, directory=GUIDANCE):
+    return repo / directory
+
+
+def test_scaffold_creates_one_valid_file_per_role_and_never_overwrites(tmp_path):
+    directory = tmp_path / "a" / "guidance"
+    scaffold = GuidanceScaffold(directory, LABEL)
+    assert scaffold.create() == [f"{LABEL}/{role}.md" for role in GuidanceRoles.ROLES]
+    assert sorted(p.name for p in directory.iterdir()) == sorted(f"{role}.md" for role in GuidanceRoles.ROLES)
+    assert GuidanceDir(directory, LABEL).problems() == []
+    for role in GuidanceRoles.ROLES:
+        text = (directory / f"{role}.md").read_text(encoding="utf-8")
+        assert text.startswith(f"# Guidance: {role}\n")
+        assert text.count("<!--") == 1
+    (directory / "plan.md").write_text("mine\n", encoding="utf-8")
+    (directory / "dev.md").unlink()
+    assert scaffold.create() == [f"{LABEL}/dev.md"]
+    assert (directory / "plan.md").read_text(encoding="utf-8") == "mine\n"
+
+
+def test_check_without_the_directory_prints_nothing(repo):
+    assert GuidanceCliRunner().run("check", "--cwd", str(repo)) == (0, [], [])
+
+
+def test_check_uses_the_current_directory_by_default(repo, monkeypatch):
+    monkeypatch.chdir(repo)
+    assert GuidanceCliRunner().run("init")[0] == 0
+    assert GuidanceCliRunner().run("check") == (0, [], [])
+
+
+def test_check_accepts_a_directory_inside_the_checkout(repo):
+    write(guidance_dir(repo), "plan.md", "# Guidance: plan\n\n- broken\n")
+    inside = repo / "sub"
+    inside.mkdir()
+    code, found = GuidanceCliRunner().lines("check", "--cwd", str(inside))
+    assert code == 1
+    assert [p["file"] for p in found] == [f"{GUIDANCE}/plan.md"] * 2
+
+
+CLI_PROBLEMS = [
+    ("plan.md", "- **G-plan-1** Rule. (manual)\n", "missing title"),
+    ("plan.md", "# Guidance: plan\n\n- A rule. (manual)\n", "rule without id"),
+    ("plan.md", "# Guidance: plan\n\n- **G-plan-1** A rule.\n", "rule without origin"),
+    ("plan.md", "# Guidance: plan\n\n- **G-plan-1** A. (manual)\n- **G-plan-1** B. (manual)\n", "duplicate id"),
+    ("plan.md", "# Guidance: plan\n" + "<!-- x -->\n" * GuidanceFile.MAX_LINES, "over"),
+    ("plan.md", "# Guidance: plan\n" + "x" * GuidanceFile.MAX_CHARS, "over"),
+    ("notes.md", "# notes\n", "unknown file name"),
+]
+
+
+@pytest.mark.parametrize(("name", "text", "reason"), CLI_PROBLEMS)
+def test_check_prints_one_json_line_per_problem_and_exits_1(repo, name, text, reason):
+    write(guidance_dir(repo), name, text)
+    code, out, _ = GuidanceCliRunner().run("check", "--cwd", str(repo))
+    assert code == 1
+    assert out
+    found = [json.loads(line) for line in out]
+    assert all(set(p) == {"file", "line", "reason"} for p in found)
+    assert found[0]["file"] == f"{GUIDANCE}/{name}"
+    assert found[0]["reason"].startswith(reason)
+
+
+def test_check_reports_the_line_of_a_problem(repo):
+    write(guidance_dir(repo), "plan.md", "# Guidance: plan\n\n- A rule. (manual)\n")
+    _, found = GuidanceCliRunner().lines("check", "--cwd", str(repo))
+    assert (found[0]["file"], found[0]["line"]) == (f"{GUIDANCE}/plan.md", 3)
+
+
+def test_check_of_a_valid_directory_prints_nothing(repo):
+    for role in GuidanceRoles.ROLES:
+        write(guidance_dir(repo), f"{role}.md", f"# Guidance: {role}\n\n- **G-{role}-1** Rule. (manual)\n")
+    assert GuidanceCliRunner().run("check", "--cwd", str(repo)) == (0, [], [])
+
+
+def test_init_creates_the_four_files_and_they_pass_check(repo):
+    code, created = GuidanceCliRunner().lines("init", "--cwd", str(repo))
+    assert code == 0
+    assert created == [{"created": name} for name in SCAFFOLDED]
+    assert sorted(p.name for p in guidance_dir(repo).iterdir()) == ["dev.md", "plan.md", "review.md", "spec.md"]
+    assert GuidanceCliRunner().run("check", "--cwd", str(repo)) == (0, [], [])
+
+
+def test_a_second_init_prints_nothing_and_changes_nothing(repo):
+    GuidanceCliRunner().run("init", "--cwd", str(repo))
+    before = {p.name: p.read_bytes() for p in guidance_dir(repo).iterdir()}
+    assert GuidanceCliRunner().run("init", "--cwd", str(repo)) == (0, [], [])
+    assert {p.name: p.read_bytes() for p in guidance_dir(repo).iterdir()} == before
+
+
+def test_init_keeps_a_hand_written_file_and_creates_the_others(repo):
+    mine = "# Guidance: plan\n\n- **G-plan-1** Mine. (manual)\n"
+    write(guidance_dir(repo), "plan.md", mine)
+    code, created = GuidanceCliRunner().lines("init", "--cwd", str(repo))
+    assert code == 0
+    assert [c["created"] for c in created] == [f"{GUIDANCE}/{role}.md" for role in ("spec", "dev", "review")]
+    assert (guidance_dir(repo) / "plan.md").read_bytes() == mine.encode()
+
+
+def test_workflow_dir_comes_from_the_config_of_the_main_checkout(repo):
+    write(repo, ".claude/gated-dev-simple-workflow/config.json", json.dumps({"workflowDir": "wf"}))
+    code, created = GuidanceCliRunner().lines("init", "--cwd", str(repo))
+    assert code == 0
+    assert created[0] == {"created": "wf/guidance/spec.md"}
+    assert not (repo / "docs").exists()
+    write(repo, "wf/guidance/plan.md", "# Guidance: plan\n\n- broken\n")
+    code, found = GuidanceCliRunner().lines("check", "--cwd", str(repo))
+    assert code == 1
+    assert {p["file"] for p in found} == {"wf/guidance/plan.md"}
+
+
+def test_a_worktree_reads_its_own_files_and_the_config_of_the_main_checkout(repo, tmp_path):
+    write(repo, ".claude/gated-dev-simple-workflow/config.json", json.dumps({"workflowDir": "wf"}))
+    write(repo, "wf/guidance/plan.md", "# Guidance: plan\n\n- **G-plan-1** Fine. (manual)\n")
+    worktree = GitRepo.add_worktree(repo, tmp_path / "wt", "feature")
+    assert GuidanceCliRunner().run("check", "--cwd", str(worktree)) == (0, [], [])
+    write(worktree, "wf/guidance/plan.md", "# Guidance: plan\n\n- broken\n")
+    code, found = GuidanceCliRunner().lines("check", "--cwd", str(worktree))
+    assert code == 1
+    assert {p["file"] for p in found} == {"wf/guidance/plan.md"}
+    assert GuidanceCliRunner().run("check", "--cwd", str(repo)) == (0, [], [])
+    code, created = GuidanceCliRunner().lines("init", "--cwd", str(worktree))
+    assert code == 0
+    assert (worktree / "wf/guidance/spec.md").is_file()
+    assert not (repo / "wf/guidance/spec.md").exists()
+    assert [c["created"] for c in created] == [f"wf/guidance/{role}.md" for role in ("spec", "dev", "review")]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["bogus"],
+        ["check", "--bogus"],
+        ["check", "--cwd"],
+        ["init", "--cwd", "--help-me"],
+        ["check", "extra"],
+    ],
+)
+def test_usage_errors_exit_2_with_a_usage_outcome(argv):
+    code, out, err = GuidanceCliRunner().run(*argv)
+    assert code == 2
+    assert [json.loads(line)["outcome"] for line in out] == ["usage"]
+    assert "Usage: guidance.py " in "\n".join(err)
+
+
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_help_exits_0_and_prints_the_usage(flag):
+    code, out, _ = GuidanceCliRunner().run(flag)
+    assert code == 0
+    assert "\n".join(out) == GuidanceCli.USAGE
+    assert out[0].startswith("Usage: guidance.py ")
+
+
+@pytest.mark.parametrize("value", ['"/abs"', '"../x"', '""', "3", '".claude/gated-dev-simple-workflow/wf"', '"docs/tickets"'])
+def test_an_invalid_workflow_dir_is_an_error_outcome(repo, value):
+    write(repo, ".claude/gated-dev-simple-workflow/config.json", f'{{"workflowDir": {value}}}')
+    for command in ("check", "init"):
+        code, found = GuidanceCliRunner().lines(command, "--cwd", str(repo))
+        assert code == 2
+        assert [(p["outcome"], "workflowDir" in p["message"]) for p in found] == [("error", True)]
+
+
+def test_outside_a_git_repository_is_an_error_outcome(tmp_path):
+    code, found = GuidanceCliRunner().lines("check", "--cwd", str(tmp_path))
+    assert code == 2
+    assert [p["outcome"] for p in found] == ["error"]
