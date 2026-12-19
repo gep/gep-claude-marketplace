@@ -1,0 +1,133 @@
+---
+name: ticket-retro
+description: Run the retrospective over the tickets finished since the last one, write its report and adjust the project's guidance files for the stage agents. Use when the user invokes /ticket-retro (optionally with --status, --force or --dry-run), or says "run the retrospective", "retro status" or "dry-run the retrospective". Started in the main checkout it opens a maintenance session in its own worktree; the work runs there.
+---
+
+# /ticket-retro: retrospective session
+
+You are the orchestrator of one retrospective. You run in the main session, never write product code, and spawn exactly one kind of subagent: `gated-dev-simple-workflow:ticket-retrospective`, which reads the window of finished tickets, writes the report `<workflowDir>/retro/retro-<n>.md` and adjusts the guidance files `<workflowDir>/guidance/<role>.md`. You check its result with `guidance.py check --retro`, record the run in the maintenance log, commit, and deliver it to the base branch (by default one merge commit, no PR). The maintenance base (due check, corpus, log, state, launch) is in `${CLAUDE_PLUGIN_ROOT}/skills/ticket/references/maintenance.md`; the guidance format in `references/guidance.md` next to it. Read the section you are acting on instead of working from memory.
+
+Usage: `/ticket-retro [--status] [--force] [--dry-run]`.
+
+## 0. Rules
+
+- Every stop for the developer goes through `AskUserQuestion`, recommended option first. A permission prompt or a gate denial on one of your calls is a checkpoint, never something to work around: do not rephrase, split or re-route the call.
+- Never force push, rebase or reset. Push nothing but the branch of this session (section 8b) or the one merge commit to the base branch (section 8a).
+- Run the scripts of this plugin with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/<script>"` (Python 3.14+). If one prints `Requires Python 3.14+`, show that line and stop (section 6 says where it asks instead). The scripts print JSON lines on stdout; exit 1 is `{"outcome": "error"}`, exit 2 `{"outcome": "usage"}`: show the message and stop.
+- Commit trailer: end every commit message you write with the `Co-Authored-By` attribution line that your session's instructions specify for commits; without one, add none. "The trailer" below means this line.
+- No tracker and no outside system: the retrospective reads committed files only.
+- `<root>` is the main checkout: the first `worktree` entry of `git worktree list --porcelain`. The config is `<root>/.claude/gated-dev-simple-workflow/config.json` (local, git-ignored; a missing file or key means the default). Read `workflowDir` (default `docs/workflow`), `ticketsDir` (default `docs/tickets`), `retro` (`enabled` `true`, `every` `10`, `autoApply` `true`) and `models.retro` (default `opus`). Invalid JSON: report it and stop.
+- `<scratchpad>` is the scratch directory of this session (never inside a worktree).
+
+## 1. Arguments
+
+`--status`, `--force` and `--dry-run`, in any order; `--status` ignores the other two. Anything else: print the usage line above and stop.
+
+## 2. Status (read-only)
+
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --cwd <root>`. Print the `retro` line of each (last run, running launch, open PR; due, reason, tickets counted, `every`). Nothing else.
+
+## 3. Where it runs
+
+- On a branch `maint/retro-*` (`git symbolic-ref --short -q HEAD`) without `--dry-run`: this is the maintenance session; go to section 5.
+- With `--dry-run`, wherever it runs: section 4.
+- Otherwise the command was started by hand and launches the session instead of working here. Unless `--force` is given, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --fetch --cwd <root>`. Not due: print its `reason` (and the count against `every`), say that `/ticket-retro --force` runs it anyway (also with `retro.enabled: false`), and stop. Due, or `--force`: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --maint retro --cwd <root>`, print its output (the new tab, worktree and branch) and stop: the retrospective runs in the new tab. A refusal (a retro session is running, or the PR of the last one is open; exit 1): print it and stop. `--force` never overrides a refusal.
+
+## 4. Dry run
+
+A dry run reads and shows; it delivers nothing. It opens no session, does not update any remote-tracking branch, runs none of the maintenance commands that write the log or the local state, makes no commit and pushes nothing, so the repository, the log and the local state stay exactly as they were. Everything it writes goes to a new directory in the scratchpad.
+
+1. `D=$(mktemp -d "<scratchpad>/retro-dry-run.XXXXXX")`.
+2. Corpus: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" corpus --kind retro --cwd <root>` and save its stdout as `D/corpus.json`. No tickets: print that the window is empty and stop.
+3. `<n>`: the `n` of the `log` entry in the `retro` line of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>`, plus 1 (1 without an entry). `<to>`: the corpus's `to`.
+4. Copy `<workflowDir>` as it is at `<to>` twice: `mkdir -p D/base D/proposed`, then `git -C <root> archive --format=tar <to> -- <workflowDir> | tar -x -C D/base` and the same into `D/proposed`. When `<to>` has no `<workflowDir>` (git archive names the missing path), the copies stay empty. Then `mkdir -p D/base/<workflowDir>/guidance D/proposed/<workflowDir>/guidance`.
+5. Aborted runs as in section 5.
+6. Spawn the agent as in section 6, with these lines changed: `WORKTREE=<root>`, `CORPUS=D/corpus.json`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORTS_DIR=D/base/<workflowDir>/retro`, `MAINT_LOG=D/base/<workflowDir>/maint/log.json`, `REPORT=D/retro-<n>.md`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 6. No retro check runs (nothing in a worktree changed).
+7. Print the report path `D/retro-<n>.md` and the proposed guidance change: `diff -ru D/base/<workflowDir>/guidance D/proposed/<workflowDir>/guidance` (no output: no change). Stop.
+
+## 5. Session input
+
+The session runs in its worktree `<wt>` (`git rev-parse --show-toplevel`) on `<branch>` (`maint/retro-<n>`, or `maint/retro-<n>-2` and so on when the launcher had to pick a free name; the suffix is not part of `<n>`).
+
+1. `BASE_COMMIT`: the `baseCommit` of the `retro` launch in `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <wt>` (`state.launch`) when its `branch` is `<branch>`; otherwise `git -C <wt> rev-parse HEAD`, or `git -C <wt> rev-parse HEAD^` when HEAD is already the commit of step 3.
+2. Corpus: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" corpus --kind retro --to <BASE_COMMIT> --cwd <wt>`, saved as `<scratchpad>/retro-<n>/corpus.json` (`<corpus>` below). `<base>` is its `baseRef` without `origin/`.
+3. Resume: when the subject of HEAD (`git -C <wt> log -1 --format=%s`) is `docs(retro): retrospective <n>`, the work is committed: go to section 8. When `<wt>/<workflowDir>/maint/log.json` already has a `retro` entry with this `n`, the record exists: section 7 skips its `record` step.
+4. No tickets in the corpus: print that the window is empty, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" finish --kind retro --outcome no-change --cwd <wt>`, then section 9 (nothing to deliver).
+5. Aborted runs (weaker evidence): for each `worktree` entry of `git -C <root> worktree list --porcelain`, each `<path>/<ticketsDir>/*/state.json` whose `stage` is `aborted`. Their ticket directories (absolute) go under `ABORTED:` in the prompt; with none, the line is left out.
+
+## 6. Agent and check
+
+Spawn the agent with the Agent tool, in the foreground: `subagent_type` `gated-dev-simple-workflow:ticket-retrospective`, a short `description`, `model` from `models.retro` (default `opus`); do not pass `effort`. The prompt, all paths absolute:
+
+```
+WORKTREE=<wt>
+RETRO=<n>
+CORPUS=<corpus>
+TICKETS_DIR=<ticketsDir>
+WORKFLOW_DIR=<workflowDir>
+GUIDANCE_DIR=<wt>/<workflowDir>/guidance
+REPORTS_DIR=<wt>/<workflowDir>/retro
+MAINT_LOG=<wt>/<workflowDir>/maint/log.json
+REPORT=<wt>/<workflowDir>/retro/retro-<n>.md
+ABORTED:                       (only with aborted runs)
+- <abs ticket directory>
+CHECK_OUTPUT=<abs path>        (only on the retry below)
+DECISIONS:
+<YAML list of the answers of this session: stage, question, answer, at; "[]" when empty>
+```
+
+Read its final message:
+
+- **`NEEDS_DECISION`** (a line of its own): ask its question with its options plus free text, recommended first. Add the answer to `DECISIONS:` and spawn the agent again with the same prompt.
+- **`RESULT: OK <path>`** as the last line and the file exists: run the check below.
+- **Anything else** (no marker, a missing report, a crash): spawn once more; a second failure asks **Retry** · **Abort**.
+
+The check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --retro --corpus <corpus> --report <workflowDir>/retro/retro-<n>.md --cwd <wt>`. It compares the worktree with its merge base on `origin/<base>` (only the report, the log and the guidance files may change; `(manual)` rules untouched; new or changed rules with this run's origin, two corpus keys and no forbidden wording) on top of the format check.
+
+- Exit 0: section 7.
+- Exit 1 the first time: save its output as `<scratchpad>/retro-<n>/check-1.txt` and spawn the agent once more with `CHECK_OUTPUT=<scratchpad>/retro-<n>/check-1.txt` added; then run the check again.
+- Exit 1 the second time: show the problems and ask **Deliver the report only** · **Abort**. Deliver the report only: section 7 without the guidance files. Abort: section 10.
+- Exit 2, or `Requires Python 3.14+`: show it and ask **Retry** · **Abort**. Retry runs the check again.
+
+## 7. Record and commit
+
+1. Unless section 5 step 3 found the entry: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" record --kind retro --report <workflowDir>/retro/retro-<n>.md --tickets <corpus keys, comma-separated> --n <n> --cwd <wt>`. It appends the run to `<workflowDir>/maint/log.json` in the worktree and marks it delivered.
+2. The paths: the report `<workflowDir>/retro/retro-<n>.md`, the log `<workflowDir>/maint/log.json`, and `<workflowDir>/guidance` when `git -C <wt> status --porcelain -- <workflowDir>/guidance` prints anything (never after **Deliver the report only**).
+3. Stage and commit with explicit paths only: `git -C <wt> add -- <paths>`, then `git -C <wt> commit -m "docs(retro): retrospective <n>" -m "<trailer>" -- <paths>`. After **Deliver the report only**, add the paragraph `Guidance changes not delivered: guidance.py check --retro failed twice.` before the trailer. A run without a guidance change still commits the report and the log.
+4. Anything else left in the worktree stays uncommitted; section 9 then keeps the worktree.
+
+## 8. Deliver
+
+Read `retro.autoApply` now from the config (default `true`). `true`: section 8a. `false`: section 8b.
+
+### 8a. Auto-apply
+
+One merge commit on the base branch, no PR, with the steps and limits of `/ticket` section 9e: merge on a detached HEAD, a plain push, never force, never `-X ours`/`theirs`, never resolve a conflict yourself.
+
+1. `BRANCH_HEAD=$(git -C <wt> rev-parse HEAD)`, then `git -C <wt> fetch origin <base>`. A failed fetch: ask **Open a PR instead (recommended)** · **Abort**.
+2. Already merged: when `git -C <wt> log origin/<base> --first-parent -n 50 --format='%H %P%x00%B'` has a commit with the trailer `Maint-Merge: retro-<n>` whose second parent is `BRANCH_HEAD`, the push happened before: section 9.
+3. Merge: `git -C <wt> switch --detach origin/<base>`, then `git -C <wt> merge --no-ff --no-edit <branch> -m "Merge <branch> into <base>" -m "docs(retro): retrospective <n>" -m "<trailers>"`, where the last paragraph has two lines: `Maint-Merge: retro-<n>` and the trailer.
+4. Conflict: `git -C <wt> merge --abort`, `git -C <wt> switch <branch>`, print that the base branch conflicts with the retrospective (the paths) and that a PR is opened instead, and go to 8b.
+5. Check the merge result: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --cwd <wt>` (the base may have changed guidance too). Any output or a non-zero exit: `git -C <wt> switch <branch>` (the merge commit is dropped; nothing was pushed), say why, and go to 8b.
+6. Push: `git -C <wt> push origin HEAD:refs/heads/<base>`, a plain push that only fast-forwards the base.
+   - Rejected because the base moved (non-fast-forward): `git -C <wt> switch <branch>` and start 8a again at step 1, at most 3 attempts in all; after the third, say so and go to 8b with a PR.
+   - Any other failure (permissions, a protected branch, a gate denial): `git -C <wt> switch <branch>` and ask **Open a PR instead (recommended)** · **Abort** with the error. Never work around a protected branch.
+7. Success: `git -C <wt> switch <branch>` and print `Merged <branch> into <base> as <short sha>; no PR`. Section 9.
+
+### 8b. PR
+
+`retro.autoApply: false`, or a fallback from 8a.
+
+1. `git -C <wt> push -u origin <branch>` (a plain push of this session's branch). A failure: show it and ask **Retry** · **Abort**.
+2. PR body in a file in the scratchpad: the report's `## Window`, `## Numbers`, `## Patterns` and `## Changes` sections, then the attribution line your session's instructions specify for pull requests, if any.
+3. When `gh pr list --head <branch> --json url` returns a PR, reuse it; otherwise `gh pr create --base <base> --head <branch> --title "docs(retro): retrospective <n>" --body-file <file>`.
+4. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" pr --kind retro --url <url> --cwd <wt>`, so the next due check waits for the PR. Print the URL. No PR watch: the developer reviews and merges it. Section 9.
+
+## 9. Close
+
+1. Notify: `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/notify.py" "retro <n> ready" "<merged as <short sha> | PR <url> | no tickets>"`. A failure is ignored.
+2. Remove the worktree, as the very last action and only when `git -C <wt> status --porcelain` prints nothing; otherwise keep it and say why (the paths). The commands and limits are those of `/ticket` section 9d step 4: if `orca` is on `PATH` and `orca worktree list --repo path:<root> --json --limit 500` has an entry whose `path` is `<wt>` and whose `isMainWorktree` is false, `orca worktree rm --worktree path:<wt> --json` (exit 143 with no output is expected when this session runs inside it; on the error code `caller_terminal_in_target_workspace`, hand it to a terminal in the main checkout: `orca terminal create --worktree path:<root> --title "retro <n> cleanup" --command "orca worktree rm --worktree path:<wt> --json && exit" --json`, and say so). Otherwise `git -C <root> worktree remove <wt>`; never `--force`, never `--delete-branch`, and never delete a branch.
+
+## 10. Abort
+
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" finish --kind retro --outcome failed --cwd <wt>` (the window is not moved, so the next retrospective covers these tickets). Keep the worktree and the branch untouched. Print the worktree path and that `/ticket-retro` run again in that worktree continues.
