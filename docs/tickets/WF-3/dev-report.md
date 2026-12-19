@@ -46,3 +46,35 @@ Deviations from the plan:
 - When opening the tab fails after the worktree was created, the error says the worktree is left in place; no launch is recorded.
 - `LaunchCli.parse_args` adds the `maint` key to its options only when `--maint` is given, so the pinned option dict of `test_parse_args_keys_or_all_flags_errors` stays as it is. `LaunchCli.main` takes the optional `gh_run`, `now` and `is_alive` it passes to `MaintLauncher`.
 - A `stale` launch (older than 48 hours, unfinished) does not block; the launch result's `note` mentions it.
+
+## Task T5
+
+- Step 9, documentation: `a4d52c3`. New `skills/ticket/references/maintenance.md` (kinds, committed log, local state, due rules, corpus, every `maint.py` command, launch, cleanup, scheduling options of D4); `config.md` (example, table rows, `models.retro`/`models.claudeMd` with haiku refused, a Maintenance section, note that the sub-keys of `retro` and `claudeMd` are added with their defaults); `README.md` (components row, configuration paragraph, "Maintenance sessions" section in the launching part, design entry "Maintenance base (1.4.0, December 2026)"); `CLAUDE.md` (plugin table and one bullet). Check: `test_run_sh`, `test_no_named_mcp`, `test_agent_guidance`, `test_run_record_skill` pass (63 tests); no real project, ticket key, branch or MCP server in the new text.
+- Step 10, version bump: `015b42b`. Base branch held plugin 1.3.0 and metadata 1.4.0; now plugin 1.4.0 (`plugin.json` and catalog entry, identical description with one added sentence) and `metadata.version` 1.5.0. Check: `claude plugin validate .` and `jq .` succeed; versions and descriptions are equal in both files.
+
+Deviations from the plan:
+
+- The README design entry lists interpretations 1-8 as numbered in the plan, except that nothing there names ticket keys; item 8 states the `retro.autoApply` default (the 48-hour stale limit is documented in `maintenance.md`).
+
+## Verification
+
+Run from the worktree root:
+
+- `uv sync`: ok.
+- `env -u TYPESAFE_API_KEY uv run pytest --deselect plugins/gated-dev-simple-workflow/tests/test_flow_wait.py`: 1799 passed, 1 skipped, 125 deselected.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: validation passed.
+- `jq . .claude-plugin/marketplace.json`: ok.
+- `test_flow_wait.py` on its own in a fresh clone of the ticket branch outside the repo (scratch space): 61 passed.
+
+## Warnings
+
+- Known issue #41: `plugins/gated-dev-simple-workflow/tests/test_flow_wait.py` fails in a linked worktree (test helper bug, not fixed here). It was deselected in the worktree run and passes in a fresh clone (61 passed). List it under the PR's skipped checks with #41.
+
+## Steps done
+
+Steps 1 to 10 are committed: step 1 `03f7a1a`, 2 `369ee14`, 3 `715e8ab`, 4 `dbf0a6c`, 5 `08a8cb4`, 6 `58550d2`, 7 `90f5a4f`, 8 `7ee5da7`, 9 `a4d52c3`, 10 `015b42b`.
+
+## Deviations from the plan
+
+The deviations of tasks T1 to T4 are listed in their sections above. T5: none beyond the note under Task T5.
