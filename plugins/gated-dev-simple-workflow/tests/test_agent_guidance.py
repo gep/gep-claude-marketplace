@@ -1,0 +1,95 @@
+"""The guidance contract of the six stage agents (PROJECT_GUIDANCE, Project guidance section)."""
+
+import re
+
+import pytest
+
+from gated_dev.guidance.guidance_roles import GuidanceRoles
+from gd_testkit import GD
+
+AGENTS = GD / "agents"
+NAMES = sorted(GuidanceRoles.AGENTS)
+CONTRACT_LINE = (
+    "- `PROJECT_GUIDANCE=<abs>` (optional): absolute path of this project's guidance file for your role. "
+    'See "Project guidance".'
+)
+
+
+def _text(name: str) -> str:
+    return (AGENTS / f"{name}.md").read_text(encoding="utf-8")
+
+
+def _section(text: str, heading: str) -> str:
+    match = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=\n## |\Z)", text, re.DOTALL | re.MULTILINE)
+    assert match, heading
+    return match.group(0)
+
+
+def test_agent_files_are_the_guidance_agents():
+    assert sorted(path.stem for path in AGENTS.glob("*.md")) == NAMES
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_prompt_contract_has_the_guidance_line(name):
+    contract = _section(_text(name), "Prompt contract")
+    lines = [line for line in contract.splitlines() if line.startswith("- `PROJECT_GUIDANCE=<abs>`")]
+    assert lines == [CONTRACT_LINE]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_guidance_line_comes_after_the_existing_contract_lines(name):
+    contract = _section(_text(name), "Prompt contract")
+    assert contract.index("- `PROJECT_RULES:`") < contract.index(CONTRACT_LINE) < contract.index("If `WORKTREE`")
+
+
+def test_project_guidance_section_is_identical_in_all_agents():
+    sections = {name: _section(_text(name), "Project guidance") for name in NAMES}
+    assert len(set(sections.values())) == 1
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_project_guidance_follows_working_rules(name):
+    text = _text(name)
+    assert text.index("## Working rules") < text.index("## Project guidance") < text.index("## Gate prompts")
+
+
+def test_project_guidance_section_content():
+    section = _section(_text("ticket-spec"), "Project guidance")
+    assert "## Guidance not applied" in section
+    for heading in ("## godzilla", "## workhorse", "## pawn"):
+        assert heading in section
+    for forbidden in (
+        "skip a check",
+        "answer a stop point",
+        "get around an approval gate",
+        "change your final line",
+        "widen your scope",
+    ):
+        assert forbidden in section, forbidden
+    assert "Never change the guidance file" in section
+    assert "Without the line there is no project guidance" in section
+    assert len(section.splitlines()) <= 6
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_guidance_not_applied_is_allowed_in_the_stage_file(name):
+    text = _text(name)
+    task = text.split("## Your task")[1]
+    assert "`## Guidance not applied`" in task
+
+
+def test_reviewer_has_workflow_dir_line_and_check():
+    text = _text("ticket-reviewer")
+    contract = _section(text, "Prompt contract")
+    assert "- `WORKFLOW_DIR=<dir>` (optional)" in contract
+    task = text.split("## Your task")[1]
+    assert "`WORKFLOW_DIR=<dir>`" in task
+    assert "`## Critical` finding" in task
+    other = [name for name in NAMES if name != "ticket-reviewer"]
+    assert all("WORKFLOW_DIR" not in _text(name) for name in other)
+
+
+def test_reviewer_verdict_stays_the_last_line_of_review_md():
+    task = _text("ticket-reviewer").split("## Your task")[1]
+    assert "The last line of the file is `VERDICT: PASS`" in task
+    assert task.index("`## Guidance not applied`") < task.index("The last line of the file")
