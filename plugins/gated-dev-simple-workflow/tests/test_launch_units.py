@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 
+from gated_dev.completed_run import CompletedRun
 from gated_dev.launch.launch_cli import LaunchCli
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.orca_worktrees import OrcaWorktrees
 from gated_dev.launch.terminal_commands import TerminalCommands
+from gated_dev.launch.ticket_launcher import TicketLauncher
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
 
@@ -846,3 +848,50 @@ def test_auto_approve_is_an_allowed_ticket_arg_and_reaches_the_command():
     assert TerminalCommands.build_shell_command(cwd="/x", key="K-1", args=["--auto-approve"]) == (
         """cd '/x' && TICKET_FLOW_KEY=K-1 claude --name "K-1" "/ticket K-1 --auto-approve\""""
     )
+
+
+# --- a session prompt other than /ticket ----------------------------------------
+
+
+def test_build_shell_command_runs_a_given_prompt_instead_of_the_ticket_command():
+    assert TerminalCommands.build_shell_command(cwd="/x", key="maint-retro", prompt="/ticket-retro", summary="retro 3", model="opus") == (
+        """cd '/x' && TICKET_FLOW_KEY=maint-retro claude --model opus --name "maint-retro · retro 3" "/ticket-retro\""""
+    )
+    assert TerminalCommands.build_shell_command(cwd="/x", key="maint-claude-md", prompt="/claude-md-review", summary="claude-md 2026-11-22", remote_control=True) == (
+        """cd '/x' && TICKET_FLOW_KEY=maint-claude-md claude --name "maint-claude-md · claude-md 2026-11-22" """
+        """--remote-control "maint-claude-md · claude-md 2026-11-22" "/claude-md-review\""""
+    )
+
+
+@pytest.mark.parametrize("prompt", ["", "/", "ticket-retro", "/Ticket", "/ticket retro", "/ticket-retro now", '/x"y', "/x'y", "/$(id)", "/x;rm", "/x\n", "/-x", "/9x", 3, True])
+def test_build_shell_command_rejects_an_unsafe_prompt(prompt):
+    with pytest.raises(LaunchError, match="Invalid session prompt"):
+        TerminalCommands.build_shell_command(cwd="/x", key="maint-retro", prompt=prompt)
+
+
+def test_build_shell_command_refuses_a_prompt_together_with_ticket_args():
+    with pytest.raises(LaunchError, match="prompt"):
+        TerminalCommands.build_shell_command(cwd="/x", key="maint-retro", prompt="/ticket-retro", args=["--resume"])
+
+
+def test_launch_tab_puts_the_prompt_command_into_the_orca_terminal_and_the_apple_script():
+    calls: list[list[str]] = []
+
+    def run(file: str, argv: list[str]) -> CompletedRun:
+        calls.append([file, *argv])
+        return CompletedRun('{"result":{"handle":"h1"}}', "")
+
+    opened = TicketLauncher.launch_tab(host="orca", cwd="/wt", key="maint-retro", prompt="/ticket-retro", summary="retro 1", model="opus", env={}, run=run)
+    expected = """cd '/wt' && TICKET_FLOW_KEY=maint-retro claude --model opus --name "maint-retro · retro 1" "/ticket-retro\""""
+    assert opened == {"command": expected, "title": "maint-retro · retro 1"}
+    [create, rename] = calls
+    assert create[:3] == ["orca", "terminal", "create"]
+    assert create[create.index("--command") + 1] == expected
+    assert create[create.index("--title") + 1] == "maint-retro · retro 1"
+    assert rename[-2:] == ["--title", "maint-retro · retro 1"]
+
+    calls.clear()
+    TicketLauncher.launch_tab(host="iterm", cwd="/wt", key="maint-retro", prompt="/ticket-retro", summary="retro 1", model="opus", env={}, run=run)
+    [script] = calls
+    assert script[0] == "osascript"
+    assert f"write text {LaunchNaming.apple_script_string(expected)}" in "\n".join(script[2::2])
