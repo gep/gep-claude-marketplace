@@ -16,3 +16,11 @@ Deviations from the plan: none. Problem reasons carry a detail after a colon (fo
 Checks: `test_guidance.py`, `test_entry_stubs.py` and `test_one_class_per_file.py` green (85 passed); the full plugin suite shows 688 passed and the same 16 `tests/test_flow_wait.py` failures as on the base commit (the fake `git` there returns a relative `.git`, which breaks inside a linked worktree); `ruff check .` clean. A smoke run of `bash scripts/run.sh scripts/guidance.py check --cwd .` in the worktree exits 0 with no output.
 
 Deviations from the plan: none. `GuidanceScaffold` has an instance method `text(role)` for the file text; `GuidanceCli` prints the config notice (legacy config location) to stderr.
+
+## Task T3
+
+- Step 4: agent contract line and "Project guidance" section in all six agents - 000ce58 (`PROJECT_GUIDANCE=` contract line and identical `## Project guidance` section in the six `agents/*.md`, `## Guidance not applied` allowance in each stage-file format, reviewer `WORKFLOW_DIR=` line and `## Critical` check, `tests/test_agent_guidance.py`)
+
+Checks: `test_agent_guidance.py`, `test_dev_agents.py` and `test_no_named_mcp.py` green (44 passed); `ruff check .` clean.
+
+Deviations from the plan: none. In the reviewer file the `WORKFLOW_DIR=` line follows the `PROJECT_GUIDANCE=` line; the `## Guidance not applied` allowance in `review.md` is placed after the three sections and before the `VERDICT` line.
