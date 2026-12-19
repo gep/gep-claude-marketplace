@@ -17,8 +17,22 @@ class FlowObserver:
     The caller saves the state. Nothing outside the flow state is written.
     """
 
-    SLOT_STAGES = frozenset(("spec", "plan", "awaiting_plan_approval", "dev", "review", "complete", "addressing_review"))
-    """Stages that need the pipeline or a person's plan approval. `done` (PR in review) is not one."""
+    SLOT_STAGES = frozenset(
+        (
+            "spec",
+            "design",
+            "awaiting_design_choice",
+            "plan",
+            "awaiting_plan_approval",
+            "dev",
+            "review",
+            "complete",
+            "addressing_review",
+        )
+    )
+    """Stages that need the pipeline or a person's design choice or plan approval. `done` (PR in review) is not one."""
+    WAITING_STAGES = frozenset(("awaiting_plan_approval", "awaiting_design_choice"))
+    """Stages that wait for a person on purpose: they hold a slot and are never stale."""
     PR_STAGES = frozenset(("done", "addressing_review"))
     """Stages where the PR may have been merged without the run knowing yet."""
 

@@ -211,11 +211,12 @@ def test_run_without_state_json_is_stale_from_its_launch_time(repo):
     assert repo.wait(state, stale_hours=3)["outcome"] == "stale"
 
 
-def test_fresh_run_is_not_stale_and_plan_approval_never_is(repo):
+@pytest.mark.parametrize("waiting", ["awaiting_plan_approval", "awaiting_design_choice"])
+def test_fresh_run_is_not_stale_and_a_waiting_stage_never_is(repo, waiting):
     state = repo.state()
     repo.set_run("PROJ-1", "dev", age_hours=1)
     repo.launched(state, "PROJ-1")
-    repo.set_run("PROJ-2", "awaiting_plan_approval", age_hours=50)
+    repo.set_run("PROJ-2", waiting, age_hours=50)
     repo.launched(state, "PROJ-2")
     with pytest.raises(FlowWaitStop):
         repo.wait(state, stale_hours=3)

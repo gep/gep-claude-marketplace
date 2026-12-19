@@ -313,7 +313,8 @@ epic, or a story with subtasks) and the flow takes its subtasks:
   The launched session does its own Jira assignment, transitions and comments.
   `/ticket-flow` reads Jira and launches; it never writes to an issue.
 - **Slots.** A run holds a slot from its launch until its PR is open or the
-  run ends. A run waiting for plan approval holds a slot too. `flow.max`
+  run ends. A run waiting for plan approval or for the design choice holds a
+  slot too. `flow.max`
   (default 1) is the number of slots.
 - **Wait.** A background `flow.py wait` wakes the session when a slot frees,
   a PR watch is lost, or a run has been idle for `flow.staleHours`. You get a
@@ -820,7 +821,7 @@ and release). Binding decisions:
   in chat (a known limit).
 - **D5. Merged means Done for the pick,** even when Jira has not caught up.
 - **D6. A slot is a run that needs the pipeline.** `awaiting_plan_approval`
-  holds a slot; `done` (PR open) and the ends (`merged`, `aborted`) free it.
+  and `awaiting_design_choice` hold a slot; `done` (PR open) and the ends (`merged`, `aborted`) free it.
   `flow.max` defaults to 1.
 - **D7. Jira writes stay in `/ticket`.** `/ticket-flow` reads Jira and
   launches sessions, nothing else.

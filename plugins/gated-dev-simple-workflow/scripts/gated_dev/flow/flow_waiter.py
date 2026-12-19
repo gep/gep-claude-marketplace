@@ -172,7 +172,7 @@ class FlowWaiter:
         found = []
         for key, seen in observed.items():
             ticket = state.tickets[key]
-            if not seen["slot"] or ticket.get("stage") == "awaiting_plan_approval" or ticket.get("staleWarnedAt"):
+            if not seen["slot"] or ticket.get("stage") in FlowObserver.WAITING_STAGES or ticket.get("staleWarnedAt"):
                 continue
             age = self._age_seconds(seen["changedAt"] or ticket.get("launchedAt"), now)
             if age is not None and age > stale_seconds:
