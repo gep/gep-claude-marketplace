@@ -1,0 +1,286 @@
+"""DueCheck: the due rules of both kinds, the blocking rules and the windows."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from gated_dev.maint.base_branch import BaseBranch
+from gated_dev.maint.due_check import DueCheck
+from gated_dev.maint.maint_error import MaintError
+from gated_dev.maint.maint_kinds import MaintKinds
+from gated_dev.maint.maint_log import MaintLog
+from gated_dev.maint.maint_state import MaintState
+from gated_dev.maint.ticket_corpus import TicketCorpus
+from gd_testkit.flow_clock import FlowClock
+from gd_testkit.maint_repo import MaintRepo
+
+DIR = "docs/tickets"
+DEMO = {
+    "configKey": "demo",
+    "logKey": "demo",
+    "modelKey": "demo",
+    "command": "/demo",
+    "id": "number",
+    "defaults": {"enabled": True, "every": 2},
+}
+
+
+def day(number: int) -> datetime:
+    return datetime(2026, 11, number, 9, 0, 0, tzinfo=UTC)
+
+
+class Setup:
+    """A repository, a clock, a state and the fakes of one DueCheck."""
+
+    def __init__(self, tmp_path, *, config=None, kinds=None):
+        self.repo = MaintRepo(tmp_path)
+        self.clock = FlowClock()
+        self.git_calls: list[list[str]] = []
+        self.asked: list[str] = []
+        self.pr_states: dict[str, str | None] = {}
+        self.warnings: list[str] = []
+        self.config = {"retro": {"enabled": True, "every": 10, "autoApply": True}, "claudeMd": {"enabled": True, "everyDays": 7}, **(config or {})}
+        self.kinds = kinds or MaintKinds()
+        self.state = MaintState(directory=tmp_path / "state", now=self.clock.now, is_alive=lambda pid: False)
+        self.log_data: dict = {"version": 1}
+        self.commits: list[str] = []
+
+    def run(self, file, argv):
+        self.git_calls.append(argv)
+        return self.repo.run(file, argv)
+
+    def pr_state(self, url):
+        self.asked.append(url)
+        return self.pr_states.get(url)
+
+    def tickets(self, count: int, start: int = 1) -> None:
+        for number in range(start, start + count):
+            self.commits.append(self.repo.add_ticket(f"PROJ-{number}", at=day(1) + timedelta(hours=number)))
+
+    def due(self) -> DueCheck:
+        base = BaseBranch(self.repo.root, self.run, "main")
+        return DueCheck(
+            kinds=self.kinds,
+            config=self.config,
+            log=MaintLog(json.dumps(self.log_data), source="log", kinds=self.kinds),
+            state=self.state,
+            corpus=TicketCorpus(base, DIR),
+            now=self.clock.now,
+            pr_state=self.pr_state,
+            err=self.warnings.append,
+        )
+
+    def retro_entry(self, commit: str, n: int = 1) -> None:
+        entry = {"n": n, "at": "2026-11-20T09:00:00Z", "baseCommit": commit, "tickets": ["PROJ-1"], "report": "retro/retro-1.md"}
+        self.log_data.setdefault("retro", []).append(entry)
+
+    def claude_md_entry(self, at: datetime) -> None:
+        entry = {"at": at.isoformat(), "baseCommit": self.repo.head(), "changed": ["CLAUDE.md"], "report": "claude-md/r.md"}
+        self.log_data.setdefault("claudeMd", []).append(entry)
+
+    def launch(self, kind: str) -> None:
+        self.state.record_launch(kind, branch=f"maint/{kind}-1", worktree="/wt", base_commit="abc1234")
+
+
+@pytest.fixture
+def setup(tmp_path) -> Setup:
+    return Setup(tmp_path)
+
+
+# --- retro --------------------------------------------------------------------
+
+
+def test_nine_tickets_since_the_last_base_commit_are_not_due_ten_are(setup):
+    setup.tickets(11)
+    setup.retro_entry(setup.commits[1])  # 9 records after PROJ-2
+    report = setup.due().check("retro")
+    assert (report["kind"], report["due"], report["tickets"], report["every"]) == ("retro", False, 9, 10)
+    assert report["since"] == setup.commits[1]
+    setup.retro_entry(setup.commits[0], n=2)  # the last entry counts: 10 records after PROJ-1
+    report = setup.due().check("retro")
+    assert (report["due"], report["tickets"], report["since"]) == (True, 10, setup.commits[0])
+    assert "reason" in report
+    assert report["reason"]
+
+
+def test_a_ticket_directory_without_run_json_does_not_count(setup):
+    setup.tickets(9)
+    setup.repo.add_ticket("PROJ-50", ("ticket.md", "plan.md"))
+    assert setup.due().check("retro")["tickets"] == 9
+    assert setup.due().check("retro")["due"] is False
+
+
+def test_without_log_and_state_every_record_counts(setup):
+    setup.tickets(10)
+    report = setup.due().check("retro")
+    assert (report["due"], report["tickets"], report["since"]) == (True, 10, None)
+
+
+def test_the_later_of_the_log_and_the_state_starts_the_window(setup):
+    setup.tickets(12)
+    setup.retro_entry(setup.commits[1])
+    setup.state.record_launch("retro", branch="maint/retro-2", worktree="/wt", base_commit=setup.commits[5])
+    setup.state.record_finish("retro", outcome="no-change", base_commit=setup.commits[5])
+    report = setup.due().check("retro")
+    assert (report["since"], report["tickets"], report["due"]) == (setup.commits[5], 6, False)
+    assert setup.due().window("retro") == {"from": setup.commits[5]}
+    setup.retro_entry(setup.commits[8], n=2)  # the log is now later than the state
+    assert setup.due().window("retro") == {"from": setup.commits[8]}
+    assert setup.due().check("retro")["tickets"] == 3
+
+
+def test_a_failed_run_does_not_move_the_window(setup):
+    setup.tickets(10)
+    setup.state.record_launch("retro", branch="maint/retro-1", worktree="/wt", base_commit=setup.commits[8])
+    setup.state.record_finish("retro", outcome="failed", base_commit=setup.commits[8])
+    assert setup.due().window("retro") == {"from": None}
+    assert setup.due().check("retro")["due"] is True
+
+
+def test_window_with_neither_log_nor_state_starts_at_the_beginning(setup):
+    assert setup.due().window("retro") == {"from": None}
+
+
+def test_a_base_commit_unknown_to_git_is_an_error(setup):
+    setup.tickets(2)
+    setup.retro_entry("deadbeef")
+    with pytest.raises(MaintError, match="unknown commit"):
+        setup.due().check("retro")
+
+
+def test_commits_on_different_lines_of_history_are_an_error(setup):
+    setup.tickets(2)
+    setup.repo.git("checkout", "-q", "-b", "side", setup.commits[0])
+    side = setup.repo.add_ticket("PROJ-70", push=False)
+    setup.repo.git("checkout", "-q", "main")
+    setup.retro_entry(setup.commits[1])
+    setup.state.record_launch("retro", branch="b", worktree="/wt", base_commit=side)
+    setup.state.record_finish("retro", outcome="delivered", base_commit=side)
+    with pytest.raises(MaintError, match="different lines of history"):
+        setup.due().check("retro")
+
+
+# --- claude-md ----------------------------------------------------------------
+
+
+def test_claude_md_is_due_without_an_entry(setup):
+    report = setup.due().check("claude-md")
+    assert (report["due"], report["lastAt"], report["ageDays"], report["everyDays"]) == (True, None, None, 7)
+    assert report["reason"]
+
+
+def test_claude_md_is_not_due_six_days_after_the_last_entry_and_due_after_seven(setup):
+    setup.tickets(1)
+    setup.claude_md_entry(FlowClock.T0)
+    setup.clock.t = FlowClock.T0 + timedelta(days=6)
+    report = setup.due().check("claude-md")
+    assert (report["due"], report["ageDays"], report["lastAt"]) == (False, 6.0, "2026-11-22T09:00:00Z")
+    setup.clock.t = FlowClock.T0 + timedelta(days=7)
+    assert setup.due().check("claude-md")["due"] is True
+
+
+def test_a_later_no_change_run_of_the_state_is_the_last_run(setup):
+    setup.claude_md_entry(FlowClock.T0)
+    setup.clock.t = FlowClock.T0 + timedelta(days=5)
+    setup.state.record_launch("claude-md", branch="maint/claude-md-x", worktree="/wt", base_commit="abc1234")
+    setup.state.record_finish("claude-md", outcome="no-change", base_commit="abc1234")
+    setup.clock.t = FlowClock.T0 + timedelta(days=10)  # 10 days after the log, 5 after the state's run
+    report = setup.due().check("claude-md")
+    assert (report["due"], report["ageDays"], report["lastAt"]) == (False, 5.0, "2026-11-27T09:00:00Z")
+
+
+def test_the_claude_md_window_is_the_longer_of_every_days_and_the_gap_since_the_last_run(setup):
+    assert setup.due().window("claude-md") == {"since": "2026-11-15T09:00:00Z"}  # no run: now - 7 days
+    setup.claude_md_entry(day(10))
+    setup.clock.t = day(30)
+    assert setup.due().window("claude-md") == {"since": "2026-11-10T09:00:00Z"}  # the last run is older than 7 days
+    setup.claude_md_entry(day(28))
+    assert setup.due().window("claude-md") == {"since": "2026-11-23T09:00:00Z"}  # 7 days is longer than the 2-day gap
+
+
+def test_the_claude_md_window_accepts_a_log_time_without_a_zone(setup):
+    setup.log_data["claudeMd"] = [{"at": "2026-11-20T09:00:00", "baseCommit": "abc1234", "changed": [], "report": "r.md"}]
+    assert setup.due().check("claude-md")["lastAt"] == "2026-11-20T09:00:00Z"
+
+
+# --- blocking -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["retro", "claude-md"])
+def test_a_running_launch_blocks_for_48_hours_only(setup, kind):
+    setup.tickets(10)
+    setup.launch(kind)
+    setup.clock.t += timedelta(hours=47)
+    report = setup.due().check(kind)
+    assert (report["due"], report["reason"], report["running"], report["prOpen"]) == (False, "running", True, False)
+    setup.clock.t += timedelta(hours=2)  # 49 hours old
+    report = setup.due().check(kind)
+    assert (report["due"], report["running"], report["staleLaunch"]) == (True, False, "2026-11-22T09:00:00Z")
+
+
+@pytest.mark.parametrize("kind", ["retro", "claude-md"])
+def test_a_finished_launch_does_not_block(setup, kind):
+    setup.tickets(10)
+    setup.launch(kind)
+    setup.clock.t += timedelta(hours=1)
+    setup.state.record_finish(kind, outcome="failed", base_commit="abc1234")
+    assert setup.due().check(kind)["due"] is True
+
+
+@pytest.mark.parametrize("kind", ["retro", "claude-md"])
+def test_an_open_pr_blocks_and_a_merged_or_closed_one_does_not(setup, kind):
+    setup.tickets(10)
+    url = "https://example.com/acme/my-app/pull/7"
+    setup.state.set_pr(kind, url)
+    setup.pr_states[url] = "OPEN"
+    report = setup.due().check(kind)
+    assert (report["due"], report["reason"], report["prOpen"], report["running"]) == (False, "pr-open", True, False)
+    for answer in ("MERGED", "CLOSED"):
+        setup.pr_states[url] = answer
+        assert setup.due().check(kind)["due"] is True
+    assert setup.asked == [url] * 3
+
+
+def test_no_answer_from_gh_does_not_block_and_warns_once(setup):
+    setup.tickets(10)
+    url = "https://example.com/acme/my-app/pull/7"
+    setup.state.set_pr("retro", url)
+    report = setup.due().check("retro")
+    assert report["due"] is True
+    assert len(setup.warnings) == 1
+    assert url in setup.warnings[0]
+
+
+def test_gh_is_not_asked_without_a_recorded_pr(setup):
+    setup.tickets(10)
+    setup.due().check("retro")
+    assert setup.asked == []
+
+
+@pytest.mark.parametrize("kind", ["retro", "claude-md"])
+def test_a_disabled_kind_is_never_due_and_asks_neither_git_nor_gh(setup, kind):
+    setup.config["retro"]["enabled"] = False
+    setup.config["claudeMd"]["enabled"] = False
+    setup.state.set_pr(kind, "https://example.com/acme/my-app/pull/7")
+    setup.launch(kind)
+    report = setup.due().check(kind)
+    assert (report["due"], report["enabled"]) == (False, False)
+    assert "disabled" in report["reason"]
+    assert setup.git_calls == []
+    assert setup.asked == []
+
+
+# --- a test kind ----------------------------------------------------------------
+
+
+def test_a_kind_of_the_table_in_the_constructor_is_checked_like_the_shipped_ones(tmp_path):
+    kinds = MaintKinds({**MaintKinds.TABLE, "demo": DEMO})
+    setup = Setup(tmp_path, kinds=kinds, config={"demo": {"enabled": True, "every": 2}})
+    setup.tickets(3)
+    setup.log_data["demo"] = [{"n": 1, "at": "2026-11-20T09:00:00Z", "baseCommit": setup.commits[0], "tickets": [], "report": "r.md"}]
+    report = setup.due().check("demo")
+    assert (report["due"], report["tickets"], report["every"]) == (True, 2, 2)
+    setup.log_data["demo"][0]["baseCommit"] = setup.commits[1]
+    assert setup.due().check("demo")["due"] is False
+    assert setup.due().window("demo") == {"from": setup.commits[1]}

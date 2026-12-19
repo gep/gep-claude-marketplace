@@ -143,8 +143,8 @@ def _state_diagram() -> str:
 
 def _design_notes() -> str:
     text = _text(README)
-    assert "### Design stage (1.4.0, December 2026)" in text
-    return text.split("### Design stage (1.4.0, December 2026)", 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
+    assert "### Design stage (1.5.0, December 2026)" in text
+    return text.split("### Design stage (1.5.0, December 2026)", 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
 
 
 def test_readme_state_diagram_has_the_design_states_and_edges():

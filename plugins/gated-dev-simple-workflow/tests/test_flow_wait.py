@@ -329,6 +329,18 @@ def test_launch_records_the_ticket_after_the_launcher_succeeded(repo, cli):
     assert not saved.lock_path.exists()
 
 
+def test_launch_from_a_linked_worktree_writes_only_into_the_temporary_repo(repo, cli, monkeypatch, tmp_path_factory):
+    """Issue #41: run from a linked worktree (`.git` is a file), the CLI writes `info/exclude` of the temporary repo and nothing else."""
+    outside = tmp_path_factory.mktemp("linked-worktree")
+    (outside / ".git").write_text("gitdir: /elsewhere/.git/worktrees/x\n")
+    monkeypatch.chdir(outside)
+    code, _ = cli.run("launch", "--parent", "PROJ-100", "PROJ-1")
+    assert code == 0
+    assert "/.claude/gated-dev-simple-workflow/" in (repo.tmp / ".git" / "info" / "exclude").read_text().splitlines()
+    assert sorted(x.name for x in outside.iterdir()) == [".git"]
+    assert (outside / ".git").is_file()
+
+
 def test_failed_launch_saves_nothing(repo, monkeypatch):
     def broken(**kwargs):
         raise LaunchError("orca failed")

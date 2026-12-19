@@ -38,15 +38,28 @@ class TerminalCommands:
         match = re.fullmatch(r"[^:]*:([0-9A-Za-z-]+)", env.get("ITERM_SESSION_ID") or "")
         return match[1] if match else None
 
+    # A session prompt other than `/ticket`: one slash command without arguments.
+    _PROMPT = re.compile(r"/[a-z][a-z0-9-]*")
+
     @staticmethod
     def build_shell_command(
-        *, cwd: Any, key: Any, args: Sequence[str] = (), remote_control: Any = False, summary: Any = None, model: Any = None
+        *,
+        cwd: Any,
+        key: Any,
+        args: Sequence[str] = (),
+        remote_control: Any = False,
+        summary: Any = None,
+        model: Any = None,
+        prompt: Any = None,
     ) -> str:
         """The shell line that starts the session: `cd <cwd> && TICKET_FLOW_KEY=<key> claude [--model <model>] --name ...`.
 
         Every value is checked before it reaches the line: the key, the cwd, each `/ticket` argument
         (`--mode` only with a mode name after it) and `model` (None = no `--model`; otherwise an alias
         or a `claude-...` id). Anything else raises.
+
+        `prompt` (None: `/ticket <key> <args>`) is the slash command the session runs instead, such as
+        `/ticket-retro`: `/` and lowercase letters, digits and dashes only, and no `args` with it.
         """
         if not LaunchNaming.is_safe_key(key):
             raise LaunchError(f"Invalid ticket key: {LaunchNaming._json(key)}")
@@ -60,7 +73,12 @@ class TerminalCommands:
             raise LaunchError(f"remoteControl must be a boolean: {LaunchNaming._json(remote_control)}")
         if model is not None and not LaunchNaming.is_model(model):
             raise LaunchError(f"Invalid model: {LaunchNaming._json(model)}")
-        prompt = " ".join(["/ticket", key, *args])
+        if prompt is None:
+            prompt = " ".join(["/ticket", key, *args])
+        elif not isinstance(prompt, str) or TerminalCommands._PROMPT.fullmatch(prompt) is None:
+            raise LaunchError(f"Invalid session prompt: {LaunchNaming._json(prompt)}")
+        elif args:
+            raise LaunchError(f"a session prompt takes no /ticket arguments: {LaunchNaming._json(list(args))}")
         # The title only holds a checked key, a fixed purpose word and a summary reduced to a safe
         # character set, so double quotes are safe. The flags go before the prompt so the prompt
         # stays positional.

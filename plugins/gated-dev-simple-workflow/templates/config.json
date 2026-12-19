@@ -24,7 +24,9 @@
     "reviewRisk": "opus",
     "devGodzilla": "opus",
     "devWorkhorse": "sonnet",
-    "devPawn": "haiku"
+    "devPawn": "haiku",
+    "retro": "opus",
+    "claudeMd": "sonnet"
   },
   "orchestratorRules": null,
   "autoApprovePlan": false,
@@ -47,5 +49,7 @@
     "autoApprove": false
   },
   "tracker": null,
-  "flow": null
+  "flow": null,
+  "retro": { "enabled": true, "every": 10, "autoApply": true },
+  "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null }
 }

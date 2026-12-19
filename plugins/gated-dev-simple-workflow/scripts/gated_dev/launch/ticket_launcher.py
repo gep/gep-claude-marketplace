@@ -27,6 +27,7 @@ class TicketLauncher:
         summary: Any = None,
         selector: str | None = None,
         model: str | None = None,
+        prompt: str | None = None,
         env: Mapping[str, str] | None = None,
         run: ProcessRunner.Run = ProcessRunner.default_run,
         log: Callable[[str], None] = lambda line: None,
@@ -34,11 +35,15 @@ class TicketLauncher:
         """Opens one tab running the session command.
 
         `host` is `orca` or `iterm`; `selector` is the Orca worktree to open the tab in (Orca only);
-        `model` starts the session with `claude --model <model>` (None: no `--model`). Returns `{command, title}`.
+        `model` starts the session with `claude --model <model>` (None: no `--model`); `prompt` is a
+        slash command the session runs instead of `/ticket KEY` (see `TerminalCommands.build_shell_command`).
+        Returns `{command, title}`.
         """
         env = os.environ if env is None else env
         title = LaunchNaming.session_name(key=key, args=args, summary=summary)
-        command = TerminalCommands.build_shell_command(cwd=cwd, key=key, args=args, remote_control=remote_control, summary=summary, model=model)
+        command = TerminalCommands.build_shell_command(
+            cwd=cwd, key=key, args=args, remote_control=remote_control, summary=summary, model=model, prompt=prompt
+        )
         if host == "orca":
             created = run(
                 "orca",
