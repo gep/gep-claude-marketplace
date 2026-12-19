@@ -136,5 +136,3 @@ per file), `README.md`, `tests/` (new `test_run_record.py`, fixtures),
 - Mode suggestion: medium.
 - Keep the record small. Anything a later reader can get from git or from the
   other ticket files should not be duplicated here.
-
-
