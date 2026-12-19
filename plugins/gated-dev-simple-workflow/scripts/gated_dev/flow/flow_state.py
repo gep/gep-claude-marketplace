@@ -1,14 +1,14 @@
 """Flow state of one Jira parent: a JSON file in the git common dir, with a lock."""
 
-import json
-import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from gated_dev.flow_error import FlowError
+from gated_dev.git_common_dir import GitCommonDir
+from gated_dev.locked_state_file import LockedStateFile
 from gated_dev.process_runner import ProcessRunner
 
 Clock = Callable[[], datetime]
@@ -25,35 +25,14 @@ class FlowState:
     MAX_PICKS = 50
     STATUSES = frozenset(("launched", "merged", "aborted", "skipped"))
 
-    @staticmethod
-    def _default_now() -> datetime:
-        return datetime.now(UTC)
-
-    @staticmethod
-    def _default_is_alive(pid: int) -> bool:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True  # exists, owned by another user
-        return True
-
-    @staticmethod
-    def iso(moment: datetime) -> str:
-        """ISO 8601 UTC with seconds and `Z`."""
-        return moment.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+    _default_now = staticmethod(LockedStateFile._default_now)
+    _default_is_alive = staticmethod(LockedStateFile._default_is_alive)
+    iso = staticmethod(LockedStateFile.iso)
 
     @staticmethod
     def flow_dir(*, root: str | Path, run: ProcessRunner.Run = ProcessRunner.default_run) -> Path:
         """`<git common dir>/gated-dev/flow` of the repository at `root`."""
-        out = str(run("git", ["-C", str(root), "rev-parse", "--git-common-dir"]).stdout).strip()
-        if out == "":
-            raise FlowError(f"{root}: git printed no common dir")
-        common = Path(out)
-        if not common.is_absolute():
-            common = Path(root) / common
-        return common / "gated-dev" / "flow"
+        return GitCommonDir(root, run, FlowError).join("gated-dev", "flow")
 
     def __init__(
         self,
@@ -73,7 +52,14 @@ class FlowState:
         self.updated_at = self.started_at
         self.tickets: dict[str, dict] = {}
         self.picks: list[dict] = []
-        self._locked_pid: int | None = None
+        self._file = LockedStateFile(
+            self.path,
+            lock_path=self.lock_path,
+            error=FlowError,
+            busy=f"{parent.replace('{', '{{').replace('}', '}}')}: another /ticket-flow driver is running (pid {{pid}}, {{lock}})",
+            is_alive=lambda pid: self.is_alive(pid),  # looked up at call time: callers replace `is_alive`
+            label=parent,
+        )
 
     @property
     def path(self) -> Path:
@@ -88,12 +74,9 @@ class FlowState:
 
     def load(self) -> bool:
         """Reads the file when there is one. Returns False for a new flow; raises on unreadable content."""
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
+        raw = self._file.read()
+        if raw is None:
             return False
-        except (OSError, ValueError) as error:
-            raise FlowError(f"cannot read {self.path}: {error}") from error
         if not isinstance(raw, dict) or raw.get("version") != self.VERSION or raw.get("parent") != self.parent:
             raise FlowError(f"{self.path} is not a version {self.VERSION} flow state of {self.parent}")
         tickets, picks = raw.get("tickets", {}), raw.get("picks", [])
@@ -123,40 +106,17 @@ class FlowState:
     def save(self) -> None:
         """Atomic write (temp file + rename); sets `updatedAt`."""
         self.updated_at = self.iso(self.now())
-        self.directory.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
-        try:
-            tmp.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
-            os.replace(tmp, self.path)
-        except OSError as error:
-            raise FlowError(f"cannot write {self.path}: {error}") from error
+        self._file.write(self.to_dict())
 
     # --- lock -----------------------------------------------------------------
 
     def acquire(self, pid: int | None = None) -> None:
         """Takes `<PARENT>.lock` (pid inside). A lock of a dead pid is replaced; a live one raises."""
-        pid = pid if pid is not None else os.getpid()
-        self.directory.mkdir(parents=True, exist_ok=True)
-        for _ in range(2):
-            try:
-                fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
-                holder = self._lock_holder()
-                if holder is not None and self.is_alive(holder):
-                    raise FlowError(f"{self.parent}: another /ticket-flow driver is running (pid {holder}, {self.lock_path})") from None
-                self.lock_path.unlink(missing_ok=True)  # stale: the pid is gone or the file is garbage
-                continue
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(f"{pid}\n")
-            self._locked_pid = pid
-            return
-        raise FlowError(f"{self.parent}: cannot take the lock {self.lock_path}")
+        self._file.acquire(pid)
 
     def release(self) -> None:
         """Removes the lock when this object holds it."""
-        if self._locked_pid is not None and self._lock_holder() == self._locked_pid:
-            self.lock_path.unlink(missing_ok=True)
-        self._locked_pid = None
+        self._file.release()
 
     @contextmanager
     def transaction(self) -> Iterator[bool]:
@@ -168,10 +128,7 @@ class FlowState:
             self.release()
 
     def _lock_holder(self) -> int | None:
-        try:
-            return int(self.lock_path.read_text(encoding="utf-8").strip())
-        except (OSError, ValueError):
-            return None
+        return self._file.lock_holder()
 
     # --- changes --------------------------------------------------------------
 

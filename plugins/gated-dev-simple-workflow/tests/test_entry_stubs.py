@@ -94,3 +94,18 @@ def test_314_guidance_stub_hands_over_to_the_real_package(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.startswith("Usage: guidance.py ")
+
+
+def test_314_run_record_stub_hands_over_to_the_real_package(tmp_path):
+    # P15: not the planted module next to the cwd; --help prints the usage without any git call.
+    (tmp_path / "gated_dev.py").write_text("raise SystemExit(99)\n")
+    proc = subprocess.run(
+        [Pythons.require_new_python(os.environ), "-I", str(GD / "scripts" / "run_record.py"), "--help"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env=IsolatedEnv.clean(),
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.startswith("Usage: run_record.py ")

@@ -1,0 +1,400 @@
+"""The `maint.py` command line: in process against a MaintRepo, plus one run of the entry stub."""
+
+import json
+import os
+import subprocess
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from gated_dev.maint.maint_cli import MaintCli
+from gated_dev.maint.maint_state import MaintState
+from gd_testkit.entrypoints import Entrypoints
+from gd_testkit.flow_clock import FlowClock
+from gd_testkit.maint_repo import MaintRepo
+
+LOG = "docs/workflow/maint/log.json"
+PR = "https://example.com/acme/my-app/pull/7"
+
+
+def day(number: int, hour: int = 9) -> datetime:
+    return datetime(2026, 11, number, hour, 0, 0, tzinfo=UTC)
+
+
+class Harness:
+    """A MaintRepo with a clock and a fake `gh`, and a runner for `MaintCli.main`."""
+
+    def __init__(self, tmp_path):
+        self.repo = MaintRepo(tmp_path)
+        self.clock = FlowClock()
+        self.pr_states: dict[str, str] = {}
+        self.gh_calls: list[list[str]] = []
+        self.commits: list[str] = []
+        self.err: list[str] = []
+
+    def gh(self, cmd, args, *, cwd=None):
+        self.gh_calls.append([cmd, *args])
+        if args[2] not in self.pr_states:
+            raise RuntimeError("gh failed")
+        return json.dumps({"state": self.pr_states[args[2]]})
+
+    def tickets(self, count: int, start: int = 1) -> None:
+        for number in range(start, start + count):
+            self.commits.append(self.repo.add_ticket(f"PROJ-{number}", at=day(1) + timedelta(hours=number)))
+
+    def run(self, *argv):
+        """Runs the CLI; returns the exit code, the JSON documents printed and the stdout lines."""
+        out: list[str] = []
+        self.err.clear()
+        code = MaintCli.main(
+            list(argv),
+            env={},
+            run=self.repo.run,
+            gh_run=self.gh,
+            now=self.clock.now,
+            is_alive=lambda pid: False,
+            out=out.append,
+            err=self.err.append,
+        )
+        return code, [json.loads(line) for line in out if line.startswith("{")], out
+
+    def worktree(self, branch: str) -> Path:
+        """A worktree on a new `branch` from `origin/main`."""
+        path = self.repo.tmp.resolve() / branch.replace("/", "-")
+        self.repo.git("worktree", "add", "-q", "-b", branch, str(path), "origin/main")
+        return path
+
+    def state(self) -> MaintState:
+        state = MaintState(directory=self.repo.root / ".git" / "gated-dev" / "maint", now=self.clock.now, is_alive=lambda pid: False)
+        state.load()
+        return state
+
+    def launch(self, kind: str, base_commit: str, branch: str) -> None:
+        state = MaintState(directory=self.repo.root / ".git" / "gated-dev" / "maint", now=self.clock.now, is_alive=lambda pid: False)
+        with state.transaction():
+            state.record_launch(kind, branch=branch, worktree="/wt", base_commit=base_commit)
+            state.save()
+
+    def publish(self, worktree: Path, message: str) -> None:
+        """Commits what the worktree changed and pushes it to `origin/main`."""
+        self.repo.git("-C", str(worktree), "add", "-A")
+        self.repo.git("-C", str(worktree), "commit", "-q", "-m", message)
+        self.repo.git("-C", str(worktree), "push", "-q", "origin", "HEAD:main")
+
+
+@pytest.fixture
+def h(tmp_path) -> Harness:
+    return Harness(tmp_path)
+
+
+# --- due and corpus -----------------------------------------------------------
+
+
+def test_due_prints_one_line_per_kind_or_one_for_a_kind(h):
+    h.tickets(10)
+    code, docs, _ = h.run("due", "--cwd", str(h.repo.root))
+    assert code == 0
+    assert [d["kind"] for d in docs] == ["retro", "claude-md"]
+    assert (docs[0]["due"], docs[0]["tickets"], docs[0]["every"], docs[0]["since"]) == (True, 10, 10, None)
+    assert docs[1]["due"] is True
+    code, docs, out = h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))
+    assert (code, len(out), docs[0]["kind"]) == (0, 1, "retro")
+
+
+def test_due_gives_the_same_answer_from_a_worktree_on_another_branch(h):
+    h.tickets(10)
+    wt = h.worktree("other-branch")
+    assert h.run("due", "--kind", "retro", "--cwd", str(wt))[1] == h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))[1]
+
+
+def test_corpus_of_retro_prints_one_document(h):
+    h.tickets(3)
+    code, docs, out = h.run("corpus", "--kind", "retro", "--cwd", str(h.repo.root))
+    assert (code, len(out)) == (0, 1)
+    doc = docs[0]
+    assert (doc["kind"], doc["baseRef"], doc["from"], doc["to"]) == ("retro", "origin/main", None, h.repo.head())
+    assert [t["key"] for t in doc["tickets"]] == ["PROJ-1", "PROJ-2", "PROJ-3"]
+    assert doc["tickets"][0]["commit"] == h.commits[0]
+    assert "since" not in doc
+
+
+def test_corpus_of_retro_takes_from_and_to(h):
+    h.tickets(4)
+    code, docs, _ = h.run("corpus", "--kind", "retro", "--from", h.commits[0], "--to", h.commits[2], "--cwd", str(h.repo.root))
+    assert code == 0
+    assert (docs[0]["from"], docs[0]["to"]) == (h.commits[0], h.commits[2])
+    assert [t["key"] for t in docs[0]["tickets"]] == ["PROJ-2", "PROJ-3"]
+
+
+def test_corpus_of_claude_md_has_since_and_lists_the_last_days(h):
+    h.repo.add_ticket("PROJ-1", at=day(1))
+    h.repo.add_ticket("PROJ-2", at=day(20))
+    code, docs, _ = h.run("corpus", "--kind", "claude-md", "--cwd", str(h.repo.root))  # now is 2026-11-22: 7 days back
+    assert code == 0
+    assert docs[0]["since"] == "2026-11-15T09:00:00Z"
+    assert "from" not in docs[0]
+    assert [t["key"] for t in docs[0]["tickets"]] == ["PROJ-2"]
+
+
+# --- record -------------------------------------------------------------------
+
+
+def test_record_writes_the_log_and_the_state_and_due_reads_it_back(h):
+    h.tickets(12)
+    h.launch("retro", h.commits[3], "maint/retro-1")
+    wt = h.worktree("maint/retro-1")
+    code, docs, _ = h.run("record", "--kind", "retro", "--tickets", "PROJ-1,PROJ-2", "--report", "retro/retro-1.md", "--cwd", str(wt))
+    assert code == 0, docs
+    log = json.loads((wt / LOG).read_text())
+    assert log == {
+        "version": 1,
+        "retro": [
+            {
+                "n": 1,
+                "at": "2026-11-22T09:00:00Z",
+                "baseCommit": h.commits[3],
+                "tickets": ["PROJ-1", "PROJ-2"],
+                "report": "retro/retro-1.md",
+            }
+        ],
+    }
+    assert docs[0]["entry"] == log["retro"][0]
+    kind = h.state().kind("retro")
+    assert kind["finished"]["outcome"] == "delivered"
+    assert kind["covered"]["baseCommit"] == h.commits[3]
+    assert h.state().running("retro") is None
+    h.publish(wt, "docs: retro 1")
+    report = h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))[1][0]
+    assert (report["since"], report["tickets"], report["due"]) == (h.commits[3], 8, False)
+
+
+def test_record_numbers_the_next_entry_and_falls_back_to_the_base_head(h):
+    h.tickets(2)
+    wt = h.worktree("maint/retro-1")
+    assert h.run("record", "--kind", "retro", "--tickets", "PROJ-1", "--report", "retro/retro-1.md", "--cwd", str(wt))[0] == 0
+    h.clock.t += timedelta(hours=1)
+    assert h.run("record", "--kind", "retro", "--tickets", "PROJ-2", "--report", "retro/retro-2.md", "--cwd", str(wt))[0] == 0
+    entries = json.loads((wt / LOG).read_text())["retro"]
+    assert [e["n"] for e in entries] == [1, 2]
+    assert entries[0]["baseCommit"] == h.repo.head()
+    code, docs, _ = h.run("record", "--kind", "retro", "--tickets", "PROJ-2", "--n", "9", "--report", "retro/retro-9.md", "--base-commit", h.commits[0][:7].upper(), "--cwd", str(wt))
+    assert (code, docs[0]["entry"]["n"], docs[0]["entry"]["baseCommit"]) == (0, 9, h.commits[0][:7])
+
+
+def test_record_of_claude_md_writes_a_claude_md_entry(h):
+    h.tickets(1)
+    wt = h.worktree("maint/claude-md-2026-11-22")
+    code, _, _ = h.run("record", "--kind", "claude-md", "--report", "claude-md/2026-11-22.md", "--changed", "CLAUDE.md", "--cwd", str(wt))
+    assert code == 0
+    assert json.loads((wt / LOG).read_text()) == {
+        "version": 1,
+        "claudeMd": [{"at": "2026-11-22T09:00:00Z", "baseCommit": h.repo.head(), "changed": ["CLAUDE.md"], "report": "claude-md/2026-11-22.md"}],
+    }
+    assert h.state().kind("claude-md")["finished"]["outcome"] == "delivered"
+
+
+def test_record_outside_a_maintenance_branch_exits_1_and_writes_nothing(h):
+    h.tickets(1)
+    code, docs, _ = h.run("record", "--kind", "retro", "--tickets", "PROJ-1", "--report", "retro/retro-1.md", "--cwd", str(h.repo.root))
+    assert (code, docs[0]["outcome"]) == (1, "error")
+    assert "maintenance worktree" in docs[0]["message"]
+    assert not (h.repo.root / LOG).exists()
+    wrong_kind = h.worktree("maint/claude-md-2026-11-22")
+    code, docs, _ = h.run("record", "--kind", "retro", "--tickets", "PROJ-1", "--report", "retro/retro-1.md", "--cwd", str(wrong_kind))
+    assert (code, docs[0]["outcome"]) == (1, "error")
+    assert not (wrong_kind / LOG).exists()
+
+
+def test_record_refuses_a_ticket_key_that_is_not_valid(h):
+    h.tickets(1)
+    wt = h.worktree("maint/retro-1")
+    code, docs, _ = h.run("record", "--kind", "retro", "--tickets", "not a key", "--report", "retro/retro-1.md", "--cwd", str(wt))
+    assert (code, docs[0]["outcome"]) == (1, "error")
+    assert not (wt / LOG).exists()
+
+
+# --- finish and pr ----------------------------------------------------------------
+
+
+def test_finish_changes_only_the_state(h):
+    h.tickets(1)
+    wt = h.worktree("maint/claude-md-2026-11-22")
+    assert h.run("record", "--kind", "claude-md", "--report", "claude-md/a.md", "--changed", "CLAUDE.md", "--cwd", str(wt))[0] == 0
+    before = (wt / LOG).read_bytes()
+    h.clock.t += timedelta(days=8)
+    code, docs, _ = h.run("finish", "--kind", "claude-md", "--outcome", "no-change", "--cwd", str(wt))
+    assert (code, docs[0]["outcome"]) == (0, "no-change")
+    assert (wt / LOG).read_bytes() == before
+    kind = h.state().kind("claude-md")
+    assert kind["finished"]["outcome"] == "no-change"
+    assert kind["covered"]["finishedAt"] == "2026-11-30T09:00:00Z"
+    report = h.run("due", "--kind", "claude-md", "--cwd", str(h.repo.root))[1][0]
+    assert (report["due"], report["lastAt"]) == (False, "2026-11-30T09:00:00Z")  # the state's run is later than the log's
+
+
+def test_a_failed_finish_does_not_cover_the_window(h):
+    h.tickets(1)
+    h.launch("retro", h.commits[0], "maint/retro-1")
+    assert h.run("finish", "--kind", "retro", "--outcome", "failed", "--cwd", str(h.repo.root))[0] == 0
+    kind = h.state().kind("retro")
+    assert (kind["finished"]["outcome"], kind["finished"]["baseCommit"], kind["covered"]) == ("failed", h.commits[0], None)
+
+
+def test_pr_stores_the_url_and_a_new_launch_forgets_it(h):
+    code, docs, _ = h.run("pr", "--kind", "retro", "--url", PR, "--cwd", str(h.repo.root))
+    assert (code, docs[0]["prUrl"]) == (0, PR)
+    assert h.state().kind("retro")["prUrl"] == PR
+    h.launch("retro", "abc1234", "maint/retro-2")
+    assert h.state().kind("retro")["prUrl"] is None
+
+
+def test_an_open_pr_makes_due_false_through_the_fake_gh(h):
+    h.tickets(10)
+    h.run("pr", "--kind", "retro", "--url", PR, "--cwd", str(h.repo.root))
+    h.pr_states[PR] = "OPEN"
+    report = h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))[1][0]
+    assert (report["due"], report["reason"], report["prOpen"]) == (False, "pr-open", True)
+    assert h.gh_calls == [["gh", "pr", "view", PR, "--json", "state"]]
+    h.pr_states[PR] = "MERGED"
+    assert h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))[1][0]["due"] is True
+
+
+def test_gh_failing_does_not_block_and_warns_on_stderr(h):
+    h.tickets(10)
+    h.run("pr", "--kind", "retro", "--url", PR, "--cwd", str(h.repo.root))
+    code, docs, _ = h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))
+    assert (code, docs[0]["due"]) == (0, True)
+    assert any(PR in line for line in h.err)
+
+
+# --- status -------------------------------------------------------------------------
+
+
+def test_status_prints_one_line_per_kind_with_log_state_running_and_pr(h):
+    h.tickets(2)
+    h.launch("retro", h.commits[0], "maint/retro-1")
+    wt = h.worktree("maint/claude-md-2026-11-22")
+    h.run("record", "--kind", "claude-md", "--report", "claude-md/a.md", "--changed", "CLAUDE.md", "--cwd", str(wt))
+    h.publish(wt, "docs: claude-md")
+    h.run("pr", "--kind", "claude-md", "--url", PR, "--cwd", str(h.repo.root))
+    h.pr_states[PR] = "OPEN"
+    code, docs, out = h.run("status", "--cwd", str(h.repo.root))
+    assert (code, len(out)) == (0, 2)
+    retro, claude_md = docs
+    assert (retro["kind"], retro["log"], retro["running"], retro["prOpen"]) == ("retro", None, True, False)
+    assert retro["state"]["launch"]["branch"] == "maint/retro-1"
+    assert (retro["state"]["finished"], retro["state"]["prUrl"]) == (None, None)
+    assert (claude_md["kind"], claude_md["running"], claude_md["prOpen"]) == ("claude-md", False, True)
+    assert claude_md["log"]["changed"] == ["CLAUDE.md"]
+    assert (claude_md["state"]["finished"]["outcome"], claude_md["state"]["prUrl"]) == ("delivered", PR)
+
+
+# --- invalid log ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", '{"version": 2}', '{"version": 1, "retro": 5}'])
+@pytest.mark.parametrize("command", [["due"], ["corpus", "--kind", "retro"], ["status"]])
+def test_an_invalid_log_on_the_base_branch_makes_the_read_commands_exit_1(h, text, command):
+    h.tickets(1)
+    wt = h.worktree("fix-log")
+    (wt / LOG).parent.mkdir(parents=True)
+    (wt / LOG).write_text(text)
+    h.publish(wt, "docs: bad log")
+    code, docs, _ = h.run(*command, "--cwd", str(h.repo.root))
+    assert code == 1
+    assert docs[0]["outcome"] == "error"
+    assert LOG in docs[0]["message"]
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", '{"version": 2}'])
+def test_an_invalid_log_in_the_working_tree_stops_record_and_stays_as_it_was(h, text):
+    h.tickets(1)
+    wt = h.worktree("maint/retro-1")
+    (wt / LOG).parent.mkdir(parents=True)
+    (wt / LOG).write_text(text)
+    code, docs, _ = h.run("record", "--kind", "retro", "--tickets", "PROJ-1", "--report", "retro/retro-1.md", "--cwd", str(wt))
+    assert (code, docs[0]["outcome"]) == (1, "error")
+    assert (wt / LOG).read_text() == text
+    assert h.state().kind("retro")["finished"] is None
+
+
+def test_a_missing_origin_branch_names_the_fetch_command(tmp_path):
+    h = Harness(tmp_path)
+    h.repo.git("update-ref", "-d", "refs/remotes/origin/main")
+    code, docs, _ = h.run("due", "--cwd", str(h.repo.root))
+    assert (code, docs[0]["outcome"]) == (1, "error")
+    assert "git fetch origin main" in docs[0]["message"]
+
+
+# --- usage ---------------------------------------------------------------------------
+
+REPORT = ["--report", "retro/retro-1.md"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["bogus"],
+        ["due", "--kind", "nope"],
+        ["due", "extra"],
+        ["due", "--bogus"],
+        ["due", "--kind"],
+        ["corpus"],
+        ["corpus", "--kind", "retro", "--from", "xyz"],
+        ["corpus", "--kind", "claude-md", "--from", "abcdef1"],
+        ["status", "--kind", "retro"],
+        ["due", "--outcome", "failed"],
+        ["record", "--kind", "retro", *REPORT],
+        ["record", "--kind", "retro", "--tickets", "PROJ-1"],
+        ["record", "--kind", "retro", "--tickets", "PROJ-1", *REPORT, "--n", "0"],
+        ["record", "--kind", "retro", "--tickets", "PROJ-1", *REPORT, "--n", "x"],
+        ["record", "--kind", "retro", "--tickets", "PROJ-1", "--report", "/abs/r.md"],
+        ["record", "--kind", "retro", "--tickets", "PROJ-1", "--report", "../r.md"],
+        ["record", "--kind", "retro", "--tickets", "PROJ-1", *REPORT, "--changed", "CLAUDE.md"],
+        ["record", "--kind", "claude-md", "--report", "r.md"],
+        ["record", "--kind", "claude-md", "--report", "r.md", "--changed", "CLAUDE.md", "--tickets", "PROJ-1"],
+        ["record", "--kind", "retro", "--tickets", "PROJ-1", *REPORT, "--base-commit", "zzzzzzz"],
+        ["finish", "--kind", "retro"],
+        ["finish", "--kind", "retro", "--outcome", "delivered"],
+        ["finish", "--kind", "retro", "--outcome", "no-change", "--url", PR],
+        ["pr", "--kind", "retro"],
+        ["pr", "--kind", "retro", "--url", "not-a-url"],
+    ],
+)
+def test_usage_errors_exit_2(h, argv):
+    code, docs, _ = h.run(*argv)
+    assert code == 2
+    assert docs[0]["outcome"] == "usage"
+    assert h.err[0].startswith("Usage: maint.py")
+
+
+def test_help_prints_the_usage_and_exits_0(h):
+    code, _, out = h.run("--help")
+    assert code == 0
+    assert out[0].startswith("Usage: maint.py")
+
+
+# --- the entry stub ----------------------------------------------------------------------
+
+
+def test_the_stub_runs_due_in_a_real_process(h):
+    h.tickets(3)
+    proc = subprocess.run(
+        [*Entrypoints.maint(), "due", "--kind", "retro", "--cwd", str(h.repo.root)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, **h.repo.env()},
+        cwd=h.repo.tmp,
+    )
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(proc.stdout)
+    assert (report["kind"], report["due"], report["tickets"]) == ("retro", False, 3)
+
+
+def test_the_stub_reports_a_usage_error_with_exit_2(h):
+    proc = subprocess.run([*Entrypoints.maint(), "nope"], capture_output=True, text=True, check=False, cwd=h.repo.tmp)
+    assert proc.returncode == 2
+    assert json.loads(proc.stdout)["outcome"] == "usage"

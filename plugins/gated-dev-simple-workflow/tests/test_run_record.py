@@ -1,0 +1,530 @@
+"""The run record (gated_dev.run_record): the RunRecord reader, writer and CLI."""
+
+import json
+import subprocess
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from gated_dev.process_runner import ProcessRunner
+from gated_dev.run_record.review_history import ReviewHistory
+from gated_dev.run_record.run_record import RunRecord
+from gated_dev.run_record.run_record_cli import RunRecordCli
+from gated_dev.run_record.run_record_error import RunRecordError
+from gated_dev.run_record.run_record_writer import RunRecordWriter
+from gd_testkit import GD
+from gd_testkit.entrypoints import Entrypoints
+from gd_testkit.isolated_env import IsolatedEnv
+from gd_testkit.run_record_repo import RunRecordRepo
+
+
+def valid() -> dict:
+    return {
+        "version": 1,
+        "ticket": "PROJ-1",
+        "title": "Demo ticket",
+        "baseBranch": "main",
+        "startedAt": "2026-12-01T10:00:00Z",
+        "completedAt": "2026-12-01T12:30:00Z",
+        "mode": "heavy",
+        "modeHistory": [{"from": "light", "to": "heavy", "by": "orchestrator", "stage": "plan", "reason": "risk path"}],
+        "planAutoApproved": True,
+        "delivery": "pr",
+        "devTier": "workhorse",
+        "tasks": [{"task": "T1", "tier": "pawn"}, {"task": "T2", "tier": "workhorse"}],
+        "devTierHistory": [{"from": "pawn", "to": "workhorse", "stage": "dev", "task": "T1", "reason": "failed twice"}],
+        "reviewRounds": 2,
+        "findings": [
+            {"round": 1, "critical": 1, "important": 2, "minor": 0, "verdict": "CHANGES_REQUIRED"},
+            {"round": 2, "critical": 0, "important": 0, "minor": 3, "verdict": "PASS"},
+        ],
+        "decisions": {"count": 3, "byStage": {"plan": 2, "unknown": 1}},
+        "warnings": [{"stage": "verify", "command": "pytest tests/test_x.py", "reason": "known issue", "file": "tests/test_x.py"}],
+        "prFeedbackRounds": 1,
+        "guidance": {"commit": "abc1234", "files": ["dev.md", "plan.md"]},
+        "pluginVersion": "1.3.0",
+    }
+
+
+def text(data: dict) -> str:
+    return json.dumps(data, indent=2) + "\n"
+
+
+def mutated(path: list, value) -> dict:
+    data = valid()
+    target = data
+    for part in path[:-1]:
+        target = target[part]
+    if value is KeyError:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = value
+    return data
+
+
+def test_a_valid_record_exposes_every_field():
+    data = valid()
+    record = RunRecord(text(data))
+    assert record.version == 1
+    assert record.ticket == "PROJ-1"
+    assert record.title == "Demo ticket"
+    assert record.base_branch == "main"
+    assert record.started_at == "2026-12-01T10:00:00Z"
+    assert record.completed_at == "2026-12-01T12:30:00Z"
+    assert record.mode == "heavy"
+    assert record.mode_history == data["modeHistory"]
+    assert record.plan_auto_approved is True
+    assert record.delivery == "pr"
+    assert record.dev_tier == "workhorse"
+    assert record.tasks == data["tasks"]
+    assert record.dev_tier_history == data["devTierHistory"]
+    assert record.review_rounds == 2
+    assert record.findings == data["findings"]
+    assert record.decisions == data["decisions"]
+    assert record.warnings == data["warnings"]
+    assert record.pr_feedback_rounds == 1
+    assert record.guidance == data["guidance"]
+    assert record.plugin_version == "1.3.0"
+
+
+def test_data_round_trips_in_key_order():
+    shuffled = dict(reversed(list(valid().items())))
+    record = RunRecord(text(shuffled))
+    assert record.data() == valid()
+    assert tuple(record.data()) == RunRecord.KEYS
+    assert RunRecord.VERSION == 1
+
+
+def test_a_record_with_nulls_and_empty_lists_is_valid():
+    data = valid()
+    data.update(startedAt=None, devTier=None, tasks=[], modeHistory=[], devTierHistory=[], reviewRounds=0, findings=[], warnings=[])
+    data["decisions"] = {"count": 0, "byStage": {}}
+    data["guidance"] = {"commit": None, "files": []}
+    data["findings"] = [{"round": 1, "critical": 0, "important": 0, "minor": 0, "verdict": None}]
+    record = RunRecord(text(data))
+    assert record.started_at is None
+    assert record.dev_tier is None
+    assert record.guidance == {"commit": None, "files": []}
+    assert record.findings[0]["verdict"] is None
+
+
+def test_the_properties_and_data_return_copies():
+    record = RunRecord(text(valid()))
+    record.findings.append({})
+    record.guidance["files"].append("x.md")
+    record.data()["decisions"]["count"] = 99
+    assert len(record.findings) == 2
+    assert record.guidance["files"] == ["dev.md", "plan.md"]
+    assert record.decisions["count"] == 3
+
+
+def reject(raw: str, message: str) -> None:
+    with pytest.raises(RunRecordError) as raised:
+        RunRecord(raw)
+    assert message in str(raised.value)
+
+
+def test_invalid_json_is_rejected():
+    reject("{not json", "invalid JSON")
+    reject("", "invalid JSON")
+
+
+@pytest.mark.parametrize("raw", ["[]", "null", '"text"', "1", "true"])
+def test_a_non_object_is_rejected(raw):
+    reject(raw, "not a JSON object")
+
+
+def test_a_missing_version_is_rejected():
+    data = valid()
+    del data["version"]
+    reject(text(data), "missing version")
+    reject("{}", "missing version")
+
+
+@pytest.mark.parametrize("version", [2, 0, "1", True, 1.0, None, [1]])
+def test_an_unknown_version_is_rejected(version):
+    data = valid()
+    data["version"] = version
+    reject(text(data), "unknown version")
+    reject(text(data), "this plugin reads version 1")
+
+
+@pytest.mark.parametrize("key", [k for k in RunRecord.KEYS if k != "version"])
+def test_a_missing_key_is_rejected(key):
+    reject(text(mutated([key], KeyError)), f"missing key {key}")
+
+
+def test_an_unknown_key_is_rejected():
+    data = valid()
+    data["worktree"] = "/somewhere"
+    reject(text(data), "unknown key worktree")
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (["ticket"], 1, "ticket: expected string"),
+        (["title"], None, "title: expected string"),
+        (["baseBranch"], ["main"], "baseBranch: expected string"),
+        (["startedAt"], 5, "startedAt: expected string or null"),
+        (["completedAt"], None, "completedAt: expected string"),
+        (["mode"], "extreme", "mode: expected heavy or medium or light"),
+        (["mode"], None, "mode: expected heavy or medium or light"),
+        (["modeHistory"], {}, "modeHistory: expected list"),
+        (["modeHistory"], ["x"], "modeHistory[0]: expected object"),
+        (["modeHistory"], [{"from": 1}], "modeHistory[0].from: expected string"),
+        (["planAutoApproved"], "yes", "planAutoApproved: expected boolean"),
+        (["planAutoApproved"], 1, "planAutoApproved: expected boolean"),
+        (["delivery"], "push", "delivery: expected pr or merge"),
+        (["devTier"], 3, "devTier: expected string or null"),
+        (["tasks"], "T1", "tasks: expected list"),
+        (["tasks"], [{"task": "T1"}], "tasks[0]: missing key tier"),
+        (["tasks"], [{"task": "T1", "tier": "pawn", "x": "y"}], "tasks[0]: unknown key x"),
+        (["tasks"], [{"task": 1, "tier": "pawn"}], "tasks[0].task: expected string"),
+        (["devTierHistory"], [{"to": None}], "devTierHistory[0].to: expected string"),
+        (["reviewRounds"], True, "reviewRounds: expected non-negative integer"),
+        (["reviewRounds"], -1, "reviewRounds: expected non-negative integer"),
+        (["reviewRounds"], 1.5, "reviewRounds: expected non-negative integer"),
+        (["reviewRounds"], "2", "reviewRounds: expected non-negative integer"),
+        (["findings"], {}, "findings: expected list"),
+        (["findings"], [1], "findings[0]: expected object"),
+        (["findings", 0, "critical"], True, "findings[0].critical: expected non-negative integer"),
+        (["findings", 0, "minor"], -2, "findings[0].minor: expected non-negative integer"),
+        (["findings", 0, "round"], "1", "findings[0].round: expected non-negative integer"),
+        (["findings", 0, "verdict"], "MAYBE", "findings[0].verdict: expected PASS or CHANGES_REQUIRED or null"),
+        (["findings", 0, "verdict"], KeyError, "findings[0]: missing key verdict"),
+        (["findings", 0, "extra"], 1, "findings[0]: unknown key extra"),
+        (["decisions"], [], "decisions: expected object"),
+        (["decisions", "count"], "3", "decisions.count: expected non-negative integer"),
+        (["decisions", "count"], KeyError, "decisions: missing key count"),
+        (["decisions", "byStage"], [], "decisions.byStage: expected object"),
+        (["decisions", "byStage", "plan"], True, "decisions.byStage.plan: expected non-negative integer"),
+        (["decisions", "texts"], [], "decisions: unknown key texts"),
+        (["warnings"], "none", "warnings: expected list"),
+        (["warnings"], [{"stage": 1}], "warnings[0].stage: expected string"),
+        (["prFeedbackRounds"], None, "prFeedbackRounds: expected non-negative integer"),
+        (["guidance"], None, "guidance: expected object"),
+        (["guidance", "commit"], 5, "guidance.commit: expected string or null"),
+        (["guidance", "files"], "plan.md", "guidance.files: expected list"),
+        (["guidance", "files"], [1], "guidance.files[0]: expected string"),
+        (["guidance", "extra"], 1, "guidance: unknown key extra"),
+        (["pluginVersion"], 1.3, "pluginVersion: expected string"),
+    ],
+)
+def test_a_wrongly_typed_value_is_rejected(path, value, message):
+    reject(text(mutated(path, value)), message)
+
+
+# --- ReviewHistory and RunRecordWriter, against a real temporary repository ---
+
+PLUGIN_JSON = GD / ".claude-plugin" / "plugin.json"
+HOME = "/Users/tester"
+FIRST = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
+
+ROUND_ONE = "# Review\n\n## Critical\n- one\n\n## Important\n- two\n- three\n\n## Minor\nNone\n\nVERDICT: CHANGES_REQUIRED\n"
+ROUND_TWO = "# Review\n\n## Critical\nNone\n\n## Important\nNone\n\n## Minor\n- a\n- b\n- c\n\nVERDICT: PASS\n"
+
+
+@pytest.fixture
+def repo(tmp_path) -> RunRecordRepo:
+    return RunRecordRepo(tmp_path)
+
+
+def writer(repo: RunRecordRepo, now: datetime = FIRST, home: str | None = HOME) -> RunRecordWriter:
+    return RunRecordWriter(repo.state_path, run=ProcessRunner.default_run, plugin_json=PLUGIN_JSON, now=lambda: now, home=home)
+
+
+def built(repo: RunRecordRepo, **state) -> dict:
+    repo.write_state(**state)
+    return writer(repo).build()
+
+
+def test_review_history_lists_one_round_per_commit_oldest_first(repo):
+    repo.commit_review(ROUND_ONE)
+    repo.commit_review(ROUND_TWO)
+    (repo.ticket_dir / "review.md").write_text("uncommitted edit\n")
+    history = ReviewHistory(str(repo.root), "docs/tickets/PROJ-1/review.md", "main", ProcessRunner.default_run)
+    assert [r.verdict for r in history.rounds()] == ["CHANGES_REQUIRED", "PASS"]
+    assert [r.counts()["minor"] for r in history.rounds()] == [0, 3]
+
+
+def test_review_history_is_empty_without_a_review(repo):
+    history = ReviewHistory(str(repo.root), "docs/tickets/PROJ-1/review.md", "main", ProcessRunner.default_run)
+    assert history.rounds() == []
+
+
+def test_a_light_run_without_review_has_no_rounds(repo):
+    record = built(repo, mode="light", stage="complete")
+    assert tuple(record) == RunRecord.KEYS
+    assert (record["mode"], record["reviewRounds"], record["findings"]) == ("light", 0, [])
+    assert record["version"] == 1
+    assert (record["ticket"], record["title"], record["baseBranch"]) == ("PROJ-1", "Demo ticket", "main")
+    assert record["completedAt"] == "2026-12-01T12:00:00Z"
+
+
+def test_a_state_without_mode_counts_as_heavy(repo):
+    assert built(repo)["mode"] == "heavy"
+
+
+def test_a_raised_mode_keeps_the_history_entry_without_its_time(repo):
+    entry = {"from": "light", "to": "medium", "by": "planner", "stage": "awaiting_plan_approval", "reason": "two areas", "at": "2026-12-01T10:00:00Z"}
+    record = built(repo, mode="medium", modeHistory=[entry])
+    assert record["modeHistory"] == [{"from": "light", "to": "medium", "by": "planner", "stage": "awaiting_plan_approval", "reason": "two areas"}]
+
+
+def test_a_tier_promotion_keeps_the_history_and_the_tasks_in_natural_order(repo):
+    history = [{"from": "pawn", "to": "workhorse", "reason": "tier too low", "stage": "dev", "task": "T2", "at": "2026-12-01T10:00:00Z", "extra": "x"}]
+    record = built(repo, devTier="workhorse", devTierHistory=history, taskTiers={"T10": "godzilla", "T2": "pawn", "T1": "workhorse"})
+    assert record["devTier"] == "workhorse"
+    assert record["devTierHistory"] == [{"from": "pawn", "to": "workhorse", "stage": "dev", "task": "T2", "reason": "tier too low"}]
+    assert record["tasks"] == [{"task": "T1", "tier": "workhorse"}, {"task": "T2", "tier": "pawn"}, {"task": "T10", "tier": "godzilla"}]
+
+
+def test_a_state_without_tiers_gives_null_and_no_tasks(repo):
+    record = built(repo)
+    assert (record["devTier"], record["tasks"], record["devTierHistory"]) == (None, [], [])
+
+
+def test_two_review_rounds_come_from_the_committed_files(repo):
+    repo.commit_review(ROUND_ONE)
+    repo.commit_review(ROUND_TWO)
+    (repo.ticket_dir / "review.md").write_text("## Critical\n- later uncommitted edit\n")
+    record = built(repo)
+    assert record["reviewRounds"] == 2
+    assert record["findings"] == [
+        {"round": 1, "critical": 1, "important": 2, "minor": 0, "verdict": "CHANGES_REQUIRED"},
+        {"round": 2, "critical": 0, "important": 0, "minor": 3, "verdict": "PASS"},
+    ]
+
+
+def test_skipped_checks_keep_their_fields_without_the_time(repo):
+    warnings = [{"stage": "dev", "command": "pytest tests/test_x.py", "reason": "known issue #41", "file": "tests/test_x.py", "at": "2026-12-01T11:00:00Z"}]
+    assert built(repo, warnings=warnings)["warnings"] == [{"stage": "dev", "command": "pytest tests/test_x.py", "reason": "known issue #41", "file": "tests/test_x.py"}]
+
+
+def test_a_state_without_started_at_and_guidance_gets_the_defaults(repo):
+    record = built(repo)
+    assert record["startedAt"] is None
+    assert record["guidance"] == {"commit": None, "files": []}
+
+
+def test_guidance_comes_from_the_state_sorted_and_unique(repo):
+    record = built(repo, startedAt="2026-12-01T09:00:00Z", guidanceCommit="abc123", guidanceFiles=["plan.md", "dev.md", "plan.md"])
+    assert record["startedAt"] == "2026-12-01T09:00:00Z"
+    assert record["guidance"] == {"commit": "abc123", "files": ["dev.md", "plan.md"]}
+
+
+def test_pr_feedback_rounds_count_tracked_files_only(repo):
+    repo.commit_feedback(1)
+    repo.commit_feedback(2)
+    (repo.ticket_dir / "pr-feedback-3.md").write_text("untracked\n")
+    assert built(repo)["prFeedbackRounds"] == 2
+
+
+def test_delivery_is_merge_only_with_auto_merge(repo):
+    assert built(repo)["delivery"] == "pr"
+    assert built(repo, autoMerge=False)["delivery"] == "pr"
+    assert built(repo, autoMerge=True)["delivery"] == "merge"
+
+
+def test_plan_auto_approved_is_true_only_for_true(repo):
+    assert built(repo)["planAutoApproved"] is False
+    assert built(repo, planAutoApproved="yes")["planAutoApproved"] is False
+    assert built(repo, planAutoApproved=True)["planAutoApproved"] is True
+
+
+def test_decisions_are_counted_by_stage_without_their_texts(repo):
+    decisions = [
+        {"stage": "plan", "question": "q1", "answer": "a1"},
+        {"stage": "dev", "question": "q2", "answer": "a2"},
+        {"stage": "plan", "question": "q3", "answer": "a3"},
+        {"question": "q4", "answer": "a4"},
+    ]
+    assert built(repo, decisions=decisions)["decisions"] == {"count": 4, "byStage": {"dev": 1, "plan": 2, "unknown": 1}}
+    assert built(repo)["decisions"] == {"count": 0, "byStage": {}}
+
+
+def test_the_plugin_version_is_the_one_of_the_plugin_manifest(repo):
+    assert built(repo)["pluginVersion"] == json.loads(PLUGIN_JSON.read_text())["version"]
+
+
+def test_the_record_carries_no_path_host_or_decision_text(repo):
+    leak = f"cd {repo.root} && pytest {HOME}/work/x --rootdir /var/tmp/z"
+    repo.write_state(
+        host="orca",
+        watch={"pid": 1, "startedAt": "x"},
+        tracker={"type": "jira", "site": "example.invalid"},
+        prUrl="https://example.invalid/pr/1",
+        merge={"commit": "abc"},
+        decisions=[{"stage": "plan", "question": "SECRET-QUESTION", "answer": "SECRET-ANSWER"}],
+        warnings=[{"stage": "dev", "command": leak, "reason": f"failed in {repo.root}/docs and {HOME}", "file": f"{repo.root}/a.py"}],
+    )
+    record = writer(repo).build()
+    out = json.dumps(record)
+    for forbidden in (str(repo.root), HOME, "SECRET-", "orca", "example.invalid", '"worktree"', '"host"', '"watch"', '"tracker"', '"prUrl"', '"merge"'):
+        assert forbidden not in out, forbidden
+    assert record["warnings"][0] == {"stage": "dev", "command": "cd . && pytest ~/work/x --rootdir <path>", "reason": "failed in docs and ~", "file": "a.py"}
+
+    def walk(value):
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from walk(item)
+        elif isinstance(value, str):
+            yield value
+
+    for item in walk(record):
+        assert not item.startswith("/")
+        assert not (len(item) > 2 and item[1:3] in (":\\", ":/"))
+
+
+def test_a_worktree_in_the_state_that_differs_from_the_repository_path_is_scrubbed_too(repo):
+    repo.write_state(worktree="/elsewhere/link/repo", warnings=[{"stage": "dev", "reason": "see /elsewhere/link/repo/x.py"}])
+    assert writer(repo).build()["warnings"] == [{"stage": "dev", "reason": "see x.py"}]
+
+
+def test_write_creates_the_file_and_a_second_run_leaves_it_alone(repo):
+    repo.write_state()
+    outcome, path = writer(repo).write()
+    assert (outcome, path) == ("written", repo.run_json())
+    first = path.read_bytes()
+    assert first.endswith(b"}\n")
+    assert tuple(RunRecord(first.decode()).data()) == RunRecord.KEYS
+    outcome, path = writer(repo, FIRST + timedelta(hours=3)).write()
+    assert (outcome, path.read_bytes()) == ("unchanged", first)
+
+
+def test_a_reformatted_file_is_left_as_it_is(repo):
+    repo.write_state()
+    writer(repo).write()
+    compact = json.dumps(json.loads(repo.run_json().read_text()))
+    repo.run_json().write_text(compact)
+    outcome, _ = writer(repo, FIRST + timedelta(hours=1)).write()
+    assert (outcome, repo.run_json().read_text()) == ("unchanged", compact)
+
+
+def test_a_changed_state_rewrites_the_file_with_the_new_time(repo):
+    repo.write_state()
+    writer(repo).write()
+    repo.commit_review(ROUND_ONE)
+    outcome, path = writer(repo, FIRST + timedelta(hours=2)).write()
+    record = RunRecord(path.read_text())
+    assert (outcome, record.review_rounds, record.completed_at) == ("written", 1, "2026-12-01T14:00:00Z")
+
+
+@pytest.mark.parametrize("existing", ["not json", "[]", "{}", '{"version": 2}'])
+def test_an_unreadable_existing_file_is_replaced(repo, existing):
+    repo.write_state()
+    repo.run_json().write_text(existing)
+    outcome, path = writer(repo).write()
+    assert outcome == "written"
+    assert RunRecord(path.read_text()).ticket == "PROJ-1"
+
+
+def test_base_ref_defaults_to_origin_and_the_base_branch(repo):
+    state = repo.write_state()
+    data = json.loads(state.read_text())
+    del data["baseRef"]
+    state.write_text(json.dumps(data))
+    with pytest.raises(RunRecordError, match="origin/main"):
+        writer(repo).build()
+
+
+@pytest.mark.parametrize(
+    ("state", "message"),
+    [
+        ("not json", "state.json"),
+        ("[]", "not a JSON object"),
+        ('{"title": "t", "baseBranch": "main"}', "ticket"),
+        ('{"ticket": "K", "title": 1, "baseBranch": "main"}', "title"),
+        ('{"ticket": "K", "title": "t"}', "baseBranch"),
+    ],
+)
+def test_a_bad_state_raises_run_record_error(repo, state, message):
+    repo.state_path.write_text(state)
+    with pytest.raises(RunRecordError, match=message):
+        writer(repo).build()
+
+
+def test_a_missing_state_raises_run_record_error(repo):
+    with pytest.raises(RunRecordError, match="state.json"):
+        writer(repo).build()
+
+
+def test_a_directory_outside_a_repository_raises_run_record_error(tmp_path):
+    (tmp_path / "state.json").write_text(json.dumps({"ticket": "K", "title": "t", "baseBranch": "main"}))
+    outside = RunRecordWriter(tmp_path / "state.json", run=ProcessRunner.default_run, plugin_json=PLUGIN_JSON, now=lambda: FIRST, home=None)
+    with pytest.raises(RunRecordError):
+        outside.build()
+
+
+# --- The command line ---
+
+
+def cli(*argv: str) -> tuple[int, list[str], list[str]]:
+    out: list[str] = []
+    err: list[str] = []
+    code = RunRecordCli.main(list(argv), out=out.append, err=err.append)
+    return code, out, err
+
+
+def test_help_prints_the_usage_and_exits_0():
+    code, out, _ = cli("--help")
+    assert code == 0
+    assert out[0].startswith("Usage: run_record.py ")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [[], ["bogus"], ["write"], ["write", "--state"], ["write", "--state", "--help-not"], ["write", "--state", "x", "--other"], ["write", "extra"]],
+)
+def test_usage_errors_exit_2_with_the_usage_on_stderr(argv):
+    code, out, err = cli(*argv)
+    assert code == 2
+    assert json.loads(out[0])["outcome"] == "usage"
+    assert err and err[0].startswith("Usage: run_record.py ")
+
+
+def test_a_missing_state_file_is_an_error_line(tmp_path):
+    code, out, _ = cli("write", "--state", str(tmp_path / "state.json"))
+    assert code == 2
+    assert json.loads(out[0])["outcome"] == "error"
+
+
+def test_a_state_that_is_not_an_object_is_an_error_line(repo):
+    repo.state_path.write_text("[]")
+    code, out, _ = cli("write", "--state", str(repo.state_path))
+    assert code == 2
+    assert json.loads(out[0]) == {"outcome": "error", "message": "state.json: not a JSON object"}
+
+
+def test_the_command_prints_one_json_line_with_the_repo_relative_file(repo):
+    repo.write_state()
+    code, out, _ = cli("write", "--state", str(repo.state_path))
+    assert (code, json.loads(out[0])) == (0, {"outcome": "written", "file": "docs/tickets/PROJ-1/run.json"})
+    code, out, _ = cli("write", "--state", str(repo.state_path))
+    assert (code, json.loads(out[0])) == (0, {"outcome": "unchanged", "file": "docs/tickets/PROJ-1/run.json"})
+
+
+def test_run_sh_writes_run_json_and_a_second_run_changes_nothing(repo):
+    repo.write_state()
+    repo.commit_review(ROUND_ONE)
+    command = ["bash", str(GD / "scripts" / "run.sh"), str(GD / "scripts" / "run_record.py"), "write", "--state", str(repo.state_path)]
+    env = IsolatedEnv.clean(Entrypoints.env())
+
+    def run() -> subprocess.CompletedProcess:
+        return subprocess.run(command, capture_output=True, text=True, env=env, cwd=repo.root, check=False)
+
+    first = run()
+    assert first.returncode == 0, first.stderr
+    assert json.loads(first.stdout) == {"outcome": "written", "file": "docs/tickets/PROJ-1/run.json"}
+    record = json.loads(repo.run_json().read_text())
+    assert record["version"] == 1
+    assert tuple(record) == RunRecord.KEYS
+    before = repo.run_json().read_bytes()
+    second = run()
+    assert second.returncode == 0, second.stderr
+    assert json.loads(second.stdout)["outcome"] == "unchanged"
+    assert repo.run_json().read_bytes() == before
