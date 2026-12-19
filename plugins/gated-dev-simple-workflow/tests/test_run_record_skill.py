@@ -1,11 +1,17 @@
 """The run record contract in the orchestrator skill and the reviewer agent (SKILL.md sections 3, 4, 9, 9a, 9b, 9e)."""
 
+import json
 import re
 
+from gated_dev.run_record.run_record import RunRecord
 from gd_testkit import GD
 
 SKILL = GD / "skills" / "ticket" / "SKILL.md"
 REVIEWER = GD / "agents" / "ticket-reviewer.md"
+README = GD / "README.md"
+CONFIG_MD = GD / "skills" / "ticket" / "references" / "config.md"
+PIPELINE_SPEC = GD / "skills" / "ticket" / "references" / "pipeline-spec.md"
+RUN_JSON_ROW = re.compile(r"^\| `run.json` \| orchestrator[^|]*\| in the complete stage and after each PR feedback round \|$", re.MULTILINE)
 WRITE_COMMAND = 'scripts/run_record.py" write --state'
 
 
@@ -145,3 +151,46 @@ def test_reviewer_names_run_json_as_orchestrator_only():
     assert "orchestrator" in line
     assert "docs(<KEY>): add run record" in line
     assert "`## Critical` finding" in line
+
+
+def test_config_md_lists_run_json_before_state_json():
+    text = _text(CONFIG_MD)
+    match = RUN_JSON_ROW.search(text)
+    assert match
+    assert match.start() < text.index("| `state.json` |")
+
+
+def test_readme_lists_run_json_in_the_files_table_and_the_parts_table():
+    text = _text(README)
+    assert RUN_JSON_ROW.search(text)
+    assert "| Run record (`scripts/run_record.py`) |" in text
+
+
+def test_readme_design_notes_have_a_run_record_section():
+    text = _text(README)
+    assert "### Run record (1.3.0" in text
+    notes = text.split("### Run record (1.3.0")[1]
+    assert "scripts/run_record.py" in text
+    assert "RunRecord" in notes
+    assert "no absolute path" in text
+
+
+def test_pipeline_spec_names_the_run_record_and_the_new_state_keys():
+    text = _text(PIPELINE_SPEC)
+    for needle in ("`startedAt`", "`guidanceCommit`", "`guidanceFiles`", "`run.json`", "### Run record (`run.json`)"):
+        assert needle in text, needle
+    complete_row = next(line for line in text.splitlines() if line.startswith("| complete |"))
+    assert "run.json" in complete_row
+    review_row = next(line for line in text.splitlines() if line.startswith("| addressing_review |"))
+    assert "run.json" in review_row
+
+
+def test_pipeline_spec_shape_block_lists_exactly_the_record_keys_in_order():
+    blocks = re.findall(r"```json\n(.*?)```", _text(PIPELINE_SPEC), re.DOTALL)
+    block = next(block for block in blocks if '"pluginVersion"' in block)
+    assert tuple(json.loads(block)) == RunRecord.KEYS
+
+
+def test_no_new_config_key():
+    template = json.loads(_text(GD / "templates" / "config.json"))
+    assert not any("run" in key.lower() and "record" in key.lower() for key in template)

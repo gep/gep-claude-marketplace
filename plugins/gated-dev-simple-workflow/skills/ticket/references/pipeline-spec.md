@@ -117,9 +117,9 @@ The mode can be raised during the run, never lowered
 | plan | planner (read-only) | `spec.md` (heavy) or `ticket.md` (medium, light), `decisions.md`, repo | `plan.md` (steps with files and checks, gated operations table, verification, risks, `## Mode`; in medium and light also `## Acceptance criteria`) | **H2 approval**; then `ticket.md`, `spec.md` (when it exists), `plan.md`, `decisions.md` are committed |
 | dev | `ticket-dev-godzilla` / `-workhorse` / `-pawn` (all tools), one agent per task of the plan's `## Tasks`, in order, tier per task (§5b) | `plan.md`, `spec.md` (when it exists), `decisions.md` | one commit per step (`Plan-Step: N`), `dev-report.md` (a `## Task T<n>` section per task) | steps done, verification passes (2 fix attempts, then promotion or H6) |
 | review (heavy, medium) | reviewer (read-only) | diff vs base, `spec.md` (when it exists), `plan.md`, `dev-report.md` | `review.md`: critical / important / minor findings, `VERDICT: PASS|CHANGES_REQUIRED` | PASS, or H5 after 2 fix rounds |
-| complete | orchestrator | `plan.md`, `review.md`, `state.json` | push, PR; with auto-merge a `--no-ff` merge commit (`Ticket-Merge: <KEY>`) pushed to the base branch, no PR (conflicts: asked, or resolved in that commit with `autoResolveConflicts`) | PR open, stage `done`; auto-merge: stage `merged` |
+| complete | orchestrator | `plan.md`, `review.md` (every committed round), `state.json` | `run.json` (own commit, before the push or the auto-merge), push, PR; with auto-merge a `--no-ff` merge commit (`Ticket-Merge: <KEY>`) pushed to the base branch, no PR (conflicts: asked, or resolved in that commit with `autoResolveConflicts`) | PR open, stage `done`; auto-merge: stage `merged` |
 | done | orchestrator + `watch_pr.py` (background) | the PR | `watch` heartbeat in `state.json` | feedback → `addressing_review`, merged → `merged`, closed → stop |
-| addressing_review | orchestrator, dev (`MODE=fix-pr`), reviewer (`REVIEW_SINCE`) | PR reviews and comments | `pr-feedback-<n>.md`, `PR-Fix: <id>` commits, push, replies | back to `done` |
+| addressing_review | orchestrator, dev (`MODE=fix-pr`), reviewer (`REVIEW_SINCE`) | PR reviews and comments | `pr-feedback-<n>.md`, `PR-Fix: <id>` commits, updated `run.json`, push, replies | back to `done` |
 | merged | orchestrator | the PR, or the merge commit (auto-merge) | notification | worktree removed (branch kept) |
 
 Read-only stages may change only the ticket directory (`<workflowDir>`, the
@@ -254,6 +254,9 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "stage": "spec | plan | awaiting_plan_approval | dev | review | complete | done | addressing_review | merged | aborted",
   "mode": "heavy | medium | light",
   "modeReason": "light: one area (apps/web copy), clear result, one file",
+  "startedAt": "ISO-8601 (kickoff)",
+  "guidanceCommit": "sha | null",
+  "guidanceFiles": ["plan.md"],
   "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | developer | riskPaths | autoMerge", "stage": "awaiting_plan_approval", "reason": "...", "at": "ISO-8601" }],
   "abortedFrom": "dev",
   "reviewRound": 0,
@@ -273,6 +276,12 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
 }
 ```
 
+`startedAt` is the kickoff time (UTC). `guidanceCommit` is the last commit that
+changed `<workflowDir>/guidance/` in the worktree at kickoff (`null` when there
+is none). `guidanceFiles` lists the guidance files passed to a stage agent
+(`plan.md`, ...). A state without them counts as `startedAt: null`,
+`guidanceCommit: null` and `guidanceFiles: []`.
+
 `tracker` exists only when a tracker is configured; every writer of
 `state.json` keeps it, as it keeps `watch`. `mode`, `modeReason` and
 `modeHistory` are described in [modes.md §9](modes.md#9-records); a state
@@ -285,6 +294,60 @@ again: they overwrite their own file, and dev skips steps whose `Plan-Step: N`
 commit already exists. In stage `done` it restarts the PR watch, in
 `addressing_review` the feedback round, in `merged` the cleanup. Only the
 watcher writes `watch`. Abort keeps the worktree and branch.
+
+### Run record (`run.json`)
+
+`<ticketsDir>/<KEY>/run.json` is committed (state.json is not) and is written
+only by the orchestrator, in stage `complete` and after each PR feedback round,
+with `scripts/run_record.py write --state <TICKET_DIR>/state.json`. Shape (keys
+in this order; `version` is 1):
+
+```json
+{
+  "version": 1,
+  "ticket": "PROJ-1",
+  "title": "Export reports as CSV",
+  "baseBranch": "main",
+  "startedAt": "2026-12-01T10:00:00Z",
+  "completedAt": "2026-12-01T12:30:00Z",
+  "mode": "heavy",
+  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner", "stage": "awaiting_plan_approval", "reason": "..." }],
+  "planAutoApproved": false,
+  "delivery": "pr",
+  "devTier": "workhorse",
+  "tasks": [{ "task": "T1", "tier": "pawn" }],
+  "devTierHistory": [{ "from": "pawn", "to": "workhorse", "stage": "dev", "task": "T1", "reason": "..." }],
+  "reviewRounds": 1,
+  "findings": [{ "round": 1, "critical": 0, "important": 1, "minor": 2, "verdict": "PASS" }],
+  "decisions": { "count": 2, "byStage": { "plan": 2 } },
+  "warnings": [{ "stage": "dev", "command": "...", "reason": "...", "file": "..." }],
+  "prFeedbackRounds": 0,
+  "guidance": { "commit": null, "files": [] },
+  "pluginVersion": "1.3.0"
+}
+```
+
+Sources: `mode`, `modeHistory`, `devTier`, `devTierHistory`, `decisions`,
+`warnings`, `startedAt` and the guidance fields come from `state.json`;
+`planAutoApproved` is `state.planAutoApproved`; `delivery` is `merge` when
+`state.autoMerge` is true, else `pr`; `tasks` come from `taskTiers` in natural
+task order; `findings` and `reviewRounds` come from the git history of
+`review.md` in `<baseRef>..HEAD` (one entry per commit that adds or changes it,
+counts of the `## Critical`, `## Important` and `## Minor` bullets and the
+final `VERDICT:`); `prFeedbackRounds` counts the tracked `pr-feedback-<n>.md`
+files; `pluginVersion` is the version of the plugin manifest.
+
+Left out: `worktree`, `host`, `watch`, `tracker`, `merge`, `prUrl`, the
+decision texts and every `at` timestamp. Every string is scrubbed: the
+worktree path becomes repo-relative, the home directory becomes `~`, any other
+absolute path becomes `<path>`.
+
+Idempotence: the writer compares the new record with the existing file as
+parsed data, ignoring `completedAt`. Equal: the file is not touched (outcome
+`unchanged`, no commit). Different, missing or unreadable: it is written with
+`completedAt` set to now (outcome `written`). A writer failure is a
+`run-record` warning, not a stop. Later tools read the file through
+`RunRecord`, which rejects an unknown version or key.
 
 ## 8. Not in this version
 
