@@ -188,9 +188,10 @@ the flow state, so a continued flow keeps it.
 
 Settings of the maintenance sessions (the retrospective and the CLAUDE.md
 review), which `scripts/maint.py` checks and `launch.py --maint KIND` opens;
-rules, log and state: [maintenance.md](maintenance.md). This release validates
-and stores the keys; the sessions that use `autoApply`, `delivery` and `files`
-arrive with later releases.
+rules, log and state: [maintenance.md](maintenance.md). The CLAUDE.md review
+(`/claude-md-review`) uses `claudeMd` and `models.claudeMd` in full; the
+retrospective's session, and so `retro.autoApply`, arrives with a later release
+(the keys are validated and stored now).
 
 ```json
 "retro": { "enabled": true, "every": 10, "autoApply": true },
@@ -200,12 +201,12 @@ arrive with later releases.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due. A boolean. |
+| `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due, so `/ticket` and `/ticket-flow` never start it. This turns the weekly CLAUDE.md review off; `/claude-md-review --force` still runs one, which is also how a cloud task or CI cron job starts it. A boolean. |
 | `retro.every` | `10` | The retrospective is due when at least this many tickets (`run.json` records) came into the base branch since the last run. A positive integer. |
 | `retro.autoApply` | `true` | `true`: the retrospective applies its rule changes itself. A boolean; it is only stored by this release. |
 | `claudeMd.everyDays` | `7` | The CLAUDE.md review is due when the last run is at least this many days old (or there is none). A positive integer. |
-| `claudeMd.delivery` | `pr` | How the review delivers its change: `pr` or `merge`. Stored only by this release. |
-| `claudeMd.files` | `null` | `null`, or a list of non-empty repo-relative paths (no absolute path, no `..`) the review covers. Stored only by this release. |
+| `claudeMd.delivery` | `pr` | How the review delivers its change: `pr` (a branch, a PR against the base) or `merge` (opt-in: one `--no-ff` merge commit pushed to the base branch, with a fallback to a PR on any failure). |
+| `claudeMd.files` | `null` | `null` reviews every tracked file named `CLAUDE.md` (root, subdirectories, `.claude/CLAUDE.md`). Otherwise a list of non-empty repo-relative paths or globs (no absolute path, no `..`; `**` is supported, e.g. `apps/**/CLAUDE.md`) that the review may change; an entry that matches nothing is reported, not an error. `CLAUDE.local.md` and files under `ticketsDir`, `workflowDir` and `.claude/worktrees/` are never reviewed, whatever the list says. |
 | `models.retro` / `models.claudeMd` | `opus` / `sonnet` | Session model the launcher starts for the kind: `opus`, `sonnet` or a `claude-...` id; `haiku` is rejected. |
 
 A section that is not an object, an unknown sub-key, a wrong type or a value
