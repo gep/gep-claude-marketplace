@@ -3,6 +3,9 @@
 import re
 from pathlib import Path
 
+import pytest
+
+from gated_dev.maint.maint_cli import MaintCli
 from gd_testkit import GD
 
 AGENT = GD / "agents" / "claude-md-steward.md"
@@ -90,3 +93,163 @@ def test_agent_never_commits_or_pushes():
     text = _text(AGENT)
     assert not re.search(r"git(\s+-C\s+\S+)?\s+(commit|push|add|restore|reset|switch|checkout)\b", text)
     assert "Never stage, commit, push" in _section(text, "Working rules")
+
+
+# --- the skill --------------------------------------------------------------------
+
+SKILL = GD / "skills" / "claude-md-review" / "SKILL.md"
+MAINT_SPAN = re.compile(r"maint\.py\"?\s+([\w-]+)([^`]*)`")
+FLAG = re.compile(r"(?<![\w-])(--?[a-z][a-z-]*)")
+COMMIT_OR_PUSH = re.compile(r"git(\s+-C\s+\S+)?\s+(commit|push)\b")
+GH = re.compile(r"`gh\s")
+SPAN = re.compile(r"`([^`\n]+)`")
+VALUES = {
+    "--kind": "claude-md",
+    "--report": "docs/workflow/claude-md/2026-12-19.md",
+    "--changed": "CLAUDE.md",
+    "--base-commit": "4f1c2ab",
+    "--url": "https://github.com/acme/my-app/pull/7",
+    "--budget": "40",
+    "--cwd": "/tmp/wt",
+}
+
+
+def _cli() -> MaintCli:
+    return MaintCli(env={}, run=None, gh_run=None, now=None, is_alive=None, out=print, err=print)
+
+
+def _invocations() -> list[tuple[str, str]]:
+    return [(match.group(1), match.group(2)) for match in MAINT_SPAN.finditer(_text(SKILL))]
+
+
+def _paragraph(text: str, start: str) -> str:
+    """The paragraph of `text` that starts with `start`, up to the next blank line."""
+    index = text.index(start)
+    end = text.find("\n\n", index)
+    return text[index : end if end >= 0 else len(text)]
+
+
+def test_skill_frontmatter():
+    meta = _frontmatter(_text(SKILL))
+    assert meta["name"] == "claude-md-review"
+    for needle in ("/claude-md-review", "--status", "--force", "--dry-run", '"review CLAUDE.md"', '"weekly CLAUDE.md review"'):
+        assert needle in meta["description"], needle
+
+
+def test_skill_names_every_maint_command_it_needs():
+    commands = {command for command, _ in _invocations()}
+    assert commands == {"due", "corpus", "record", "finish", "pr", "status", "check-claude-md"}
+
+
+@pytest.mark.parametrize(("command", "rest"), _invocations(), ids=lambda v: v.strip()[:40])
+def test_maint_spans_parse(command, rest):
+    assert command in MaintCli.COMMANDS
+    argv = [command]
+    outcome = re.search(r"--outcome\s+([\w-]+)", rest)
+    for flag in dict.fromkeys(FLAG.findall(rest)):
+        if flag in MaintCli.BOOLEAN_OPTIONS:
+            argv.append(flag)
+        else:
+            assert flag in MaintCli.VALUE_OPTIONS, f"{flag} is not a maint.py option"
+            argv += [flag, outcome.group(1) if flag == "--outcome" else VALUES[flag]]
+    opts = _cli().parse_args(argv)
+    assert opts["command"] == command
+    if "--kind" in rest:
+        assert "--kind claude-md" in rest
+
+
+def test_scripts_run_through_run_sh():
+    text = _text(SKILL)
+    for line in text.splitlines():
+        for script in ("maint.py", "launch.py", "notify.py"):
+            if f'scripts/{script}"' in line or f'hooks/{script}"' in line:
+                assert 'scripts/run.sh"' in line or "hooks/run-python.sh" in line, line
+
+
+def test_dry_run_delivers_nothing():
+    dry = _section(_text(SKILL), "6. Dry run")
+    assert not [command for command, _ in MAINT_SPAN.findall(dry) if command in ("record", "finish", "pr")]
+    assert not COMMIT_OR_PUSH.search(dry)
+    assert not GH.search(dry)
+    assert "launch.py" not in dry
+    assert "worktree add" not in dry
+    assert "DRY_RUN=1" in dry
+    assert "REPORT=<scratchpad>/" in dry
+    assert "status --porcelain" in dry
+
+
+def test_no_change_finishes_without_a_commit():
+    no_change = _paragraph(_section(_text(SKILL), "8. Delivery"), "**No change.**")
+    assert 'maint.py" finish --kind claude-md --outcome no-change' in no_change
+    assert not COMMIT_OR_PUSH.search(no_change)
+    assert not GH.search(no_change)
+    assert "No commit, no push and no PR" in no_change
+
+
+def test_second_failure_delivers_the_report_only():
+    check = _paragraph(_section(_text(SKILL), "7. Review"), "4. **Check.**")
+    assert "the second time: **report only**" in check
+    assert "git -C <wt> restore --source=<baseCommit> --staged --worktree -- <changedTargets>" in check
+    assert "--report-only" in check
+    assert "FEEDBACK:" in check
+    assert "`changedTargets`, not the agent's `CHANGED:` line, decides the delivery" in _section(_text(SKILL), "7. Review")
+    delivery = _section(_text(SKILL), "8. Delivery")
+    assert 'record --kind claude-md --report <rel report> --report-only' in delivery
+
+
+def test_merge_names_the_trailer_and_falls_back_to_a_pr():
+    delivery = _section(_text(SKILL), "8. Delivery")
+    merge = delivery[delivery.index('**`"merge"`**') :]
+    assert "`Maint-Merge: claude-md-<id>`" in merge
+    assert "--no-ff" in merge
+    assert "**Fallback to a PR.**" in merge
+    assert "opening a PR instead" in merge
+    assert "conflict" in merge and "protected branch" in merge and "gate denial" in merge
+    assert "git -C <wt> push origin HEAD:refs/heads/<base>" in merge
+
+
+def test_no_push_is_forced():
+    pushes = [span for span in SPAN.findall(_text(SKILL)) if re.search(r"\bpush\b", span) and span.startswith("git")]
+    assert len(pushes) >= 2
+    for span in pushes:
+        assert "--force" not in span and "--force-with-lease" not in span, span
+        assert not re.search(r"\s\+\S", span), span
+
+
+def test_force_skips_the_due_check():
+    start = _section(_text(SKILL), "5. Start outside a maintenance worktree")
+    assert 'Without `--force`: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind claude-md' in start
+    assert "With `--force` there is no due check." in start
+    assert "`claudeMd.enabled: false`" in start
+    assert 'launch.py" --maint claude-md --cwd <root>' in start
+
+
+def test_headless_runs_create_their_own_worktree():
+    start = _section(_text(SKILL), "5. Start outside a maintenance worktree")
+    assert "git -C <root> worktree add --no-track -b maint/claude-md-<id> <root>/.claude/worktrees/maint-claude-md-<id> origin/<base>" in start
+    assert "never switched" in start
+
+
+def test_review_spawns_the_agent_in_the_foreground_with_its_model():
+    review = _section(_text(SKILL), "7. Review")
+    assert "`gated-dev-simple-workflow:claude-md-steward`" in review
+    assert "**foreground**" in review
+    assert "`models.claudeMd`" in review
+    for line in ("WORKTREE=", "REPORT=", "BASE_REF=", "BASE_COMMIT=", "WINDOW_SINCE=", "WINDOW_TO=", "CORPUS=", "TARGETS:", "BUDGET=40", "RETRO_NOTES:", "DRY_RUN=0"):
+        assert f"\n   {line}" in review, line
+
+
+def test_pr_delivery_commits_the_targets_report_and_log_and_opens_a_pr():
+    delivery = _section(_text(SKILL), "8. Delivery")
+    assert "git -C <wt> add -- <changedTargets> <rel report> <workflowDir>/maint/log.json" in delivery
+    assert 'commit -m "docs(claude-md): weekly review <date>"' in delivery
+    assert "git -C <wt> push -u origin maint/claude-md-<id>" in delivery
+    assert "gh pr create --base <base> --head maint/claude-md-<id>" in delivery
+    assert 'maint.py" pr --kind claude-md --url <url>' in delivery
+
+
+def test_cleanup_never_forces_or_deletes_a_branch():
+    cleanup = _section(_text(SKILL), "10. Notify and clean up")
+    assert "status --porcelain" in cleanup
+    assert "Never pass `--force` or `--delete-branch`" in cleanup
+    assert 'hooks/notify.py" "CLAUDE.md review"' in cleanup
