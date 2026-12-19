@@ -1,5 +1,6 @@
 """The design stage in the reference docs, the README, CLAUDE.md and the version files."""
 
+import json
 import re
 
 from gd_testkit import GD
@@ -215,3 +216,30 @@ def test_claude_md_names_the_designer_agent_and_the_design_stage():
     assert "H8" in agents and "`design`" in agents
     ships = next(line for line in text.splitlines() if line.startswith("| `gated-dev-simple-workflow` |"))
     assert "designer" in ships
+
+
+def _manifest() -> dict:
+    return json.loads(_text(GD / ".claude-plugin" / "plugin.json"))
+
+
+def _catalog_entry() -> dict:
+    catalog = json.loads(_text(GD.parents[1] / ".claude-plugin" / "marketplace.json"))
+    return next(entry for entry in catalog["plugins"] if entry["name"] == "gated-dev-simple-workflow")
+
+
+def test_plugin_and_catalog_versions_and_descriptions_agree():
+    assert _manifest()["version"] == _catalog_entry()["version"]
+    assert _manifest()["description"] == _catalog_entry()["description"]
+
+
+def test_description_names_the_design_stage():
+    assert "design" in _manifest()["description"].lower()
+
+
+def test_readme_design_stage_heading_names_a_version_the_plugin_has_reached():
+    heading = re.search(r"^### Design stage \((\d+)\.(\d+)\.(\d+),", _text(README), re.MULTILINE)
+    assert heading
+    introduced = tuple(int(part) for part in heading.groups())
+    current = tuple(int(part) for part in _manifest()["version"].split("."))
+    assert introduced <= current
+    assert current >= (1, 4, 0)
