@@ -119,11 +119,11 @@ def test_unknown_names_come_first_then_files_in_name_order(tmp_path):
     write(tmp_path, "spec.md", "# Guidance: spec\n\n- no id (manual)\n")
     write(tmp_path, "plan.md", "# Guidance: plan\n\n- no id (manual)\n")
     write(tmp_path, "notes.md", "# notes\n")
-    write(tmp_path, "design.md", "# design\n")
+    write(tmp_path, "ideas.md", "# ideas\n")
     write(tmp_path, "sub/plan.md", "# Guidance: plan\n")
     found = GuidanceDir(tmp_path, LABEL).problems()
     assert [(p.file.removeprefix(f"{LABEL}/"), p.reason.split(":")[0]) for p in found] == [
-        ("design.md", "unknown file name"),
+        ("ideas.md", "unknown file name"),
         ("notes.md", "unknown file name"),
         ("sub", "unknown file name"),
         ("plan.md", "rule without id"),
@@ -144,7 +144,7 @@ def test_usable_needs_an_existing_non_empty_file_without_problems(tmp_path):
     write(tmp_path, "dev.md", "# Guidance: dev\n\n- broken\n")
     write(tmp_path, "notes.md", "x")
     directory = GuidanceDir(tmp_path, LABEL)
-    assert [directory.usable(role) for role in GuidanceRoles.ROLES] == [False, True, False, False]
+    assert [directory.usable(role) for role in GuidanceRoles.ROLES] == [False, False, True, False, False]
     assert not GuidanceDir(tmp_path / "missing", LABEL).usable("plan")
 
 
@@ -154,13 +154,14 @@ def test_every_agent_reads_its_own_role_file(tmp_path):
     planner = GuidanceRoles("ticket-planner")
     assert planner.file(tmp_path, "docs/workflow") == tmp_path / "docs" / "workflow" / "guidance" / "plan.md"
     assert directory.usable(planner.role)
-    others = ("ticket-spec", "ticket-dev-godzilla", "ticket-dev-workhorse", "ticket-dev-pawn", "ticket-reviewer")
+    others = ("ticket-spec", "ticket-designer", "ticket-dev-godzilla", "ticket-dev-workhorse", "ticket-dev-pawn", "ticket-reviewer")
     assert not any(directory.usable(GuidanceRoles(agent).role) for agent in others)
 
 
 def test_roles_map_agents_and_reject_unknown_ones():
     assert {agent: GuidanceRoles(agent).role for agent in GuidanceRoles.AGENTS} == {
         "ticket-spec": "spec",
+        "ticket-designer": "design",
         "ticket-planner": "plan",
         "ticket-dev-godzilla": "dev",
         "ticket-dev-workhorse": "dev",
@@ -171,7 +172,7 @@ def test_roles_map_agents_and_reject_unknown_ones():
     assert set(GuidanceRoles.AGENTS.values()) == set(GuidanceRoles.ROLES)
     assert all(GuidanceRoles(f"ticket-dev-{tier}").role == "dev" for tier in GuidanceRoles.TIERS)
     with pytest.raises(ValueError, match="unknown stage agent"):
-        GuidanceRoles("ticket-designer")
+        GuidanceRoles("ticket-unknown")
 
 
 # --- scaffold and command line --------------------------------------------------------------------------------------
@@ -259,11 +260,11 @@ def test_check_of_a_valid_directory_prints_nothing(repo):
     assert GuidanceCliRunner().run("check", "--cwd", str(repo)) == (0, [], [])
 
 
-def test_init_creates_the_four_files_and_they_pass_check(repo):
+def test_init_creates_one_file_per_role_and_they_pass_check(repo):
     code, created = GuidanceCliRunner().lines("init", "--cwd", str(repo))
     assert code == 0
     assert created == [{"created": name} for name in SCAFFOLDED]
-    assert sorted(p.name for p in guidance_dir(repo).iterdir()) == ["dev.md", "plan.md", "review.md", "spec.md"]
+    assert sorted(p.name for p in guidance_dir(repo).iterdir()) == ["design.md", "dev.md", "plan.md", "review.md", "spec.md"]
     assert GuidanceCliRunner().run("check", "--cwd", str(repo)) == (0, [], [])
 
 
@@ -279,7 +280,7 @@ def test_init_keeps_a_hand_written_file_and_creates_the_others(repo):
     write(guidance_dir(repo), "plan.md", mine)
     code, created = GuidanceCliRunner().lines("init", "--cwd", str(repo))
     assert code == 0
-    assert [c["created"] for c in created] == [f"{GUIDANCE}/{role}.md" for role in ("spec", "dev", "review")]
+    assert [c["created"] for c in created] == [f"{GUIDANCE}/{role}.md" for role in ("spec", "design", "dev", "review")]
     assert (guidance_dir(repo) / "plan.md").read_bytes() == mine.encode()
 
 
@@ -309,7 +310,7 @@ def test_a_worktree_reads_its_own_files_and_the_config_of_the_main_checkout(repo
     assert code == 0
     assert (worktree / "wf/guidance/spec.md").is_file()
     assert not (repo / "wf/guidance/spec.md").exists()
-    assert [c["created"] for c in created] == [f"wf/guidance/{role}.md" for role in ("spec", "dev", "review")]
+    assert [c["created"] for c in created] == [f"wf/guidance/{role}.md" for role in ("spec", "design", "dev", "review")]
 
 
 @pytest.mark.parametrize(

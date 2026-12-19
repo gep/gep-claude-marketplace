@@ -508,9 +508,9 @@ Every stage agent has a fixed part (its agent file in this plugin) and, on
 top of it, optional guidance of your project: a short committed file per
 role in `<workflowDir>/guidance/` (`workflowDir`: see
 [Configuration](#configuration)), with rules such as "run `make lint` before
-each commit". The four files are `spec.md`, `plan.md`, `dev.md` (all three
-dev tiers; `dev.md` may add `## godzilla`, `## workhorse` and `## pawn`
-sections) and `review.md`. A missing or empty file means no guidance for that
+each commit". The five files are `spec.md`, `design.md`, `plan.md`, `dev.md`
+(all three dev tiers; `dev.md` may add `## godzilla`, `## workhorse` and
+`## pawn` sections) and `review.md`. A missing or empty file means no guidance for that
 role.
 
 ```bash
