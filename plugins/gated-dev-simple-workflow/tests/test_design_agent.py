@@ -132,3 +132,59 @@ def test_final_line_has_result_ok_and_a_design_needs_decision_block():
 
 def test_the_agent_calls_no_python_directly():
     assert "python3" not in DESIGNER
+
+
+CONCEPT_LINE = (
+    "- `DESIGN_CONCEPT=<letter>` (optional): the UI/UX concept the developer chose in `TICKET_DIR/design.md` "
+    "(its `### Concept <letter>` section). Absent means no design stage ran."
+)
+CONCEPT_READERS = ("ticket-planner", "ticket-dev-godzilla", "ticket-dev-workhorse", "ticket-dev-pawn", "ticket-reviewer")
+
+
+def test_spec_agent_writes_a_design_section_about_ui_ux_only():
+    task = _section(_text("ticket-spec"), "Your task")
+    assert "exactly these eight sections" in task
+    positions = [task.index(f"`## {name}`") for name in ("Assumptions", "Design", "Open questions")]
+    assert positions == sorted(positions)
+    assert "needed: yes - <reason>" in task
+    assert "needed: no - <reason>" in task
+    assert "UI/UX only" in task
+
+
+def test_planner_reads_the_design_and_plans_the_chosen_concept_only():
+    text = _text("ticket-planner")
+    assert CONCEPT_LINE in _section(text, "Prompt contract")
+    task = _section(text, "Your task")
+    assert "`TICKET_DIR/design.md`" in task
+    assert "Plan the chosen concept only" in task
+    assert "name the departure under `## Risks`" in task
+
+
+def test_planner_mode_may_carry_a_design_needed_line():
+    mode = re.search(r"- `## Mode`:.*", _section(_text("ticket-planner"), "Your task")).group(0)
+    assert "`design needed: <one-line reason>`" in mode
+    assert "when no `design.md` exists" in mode
+    assert "the orchestrator may then run the design stage once and plan again" in mode
+    assert "`keep`, `raise to medium: <one-line reason>` or `raise to heavy: <one-line reason>`" in mode
+
+
+def test_every_downstream_agent_has_the_concept_line_before_the_guidance_line():
+    for name in CONCEPT_READERS:
+        contract = _section(_text(name), "Prompt contract")
+        assert CONCEPT_LINE in contract, name
+        assert contract.index("`DESIGN_CONCEPT=") < contract.index("- `PROJECT_GUIDANCE=") < contract.index("If `WORKTREE`")
+
+
+def test_dev_agents_read_the_chosen_concept():
+    for name in CONCEPT_READERS[1:4]:
+        task = _section(_text(name), "Your task")
+        assert "`TICKET_DIR/design.md` if it exists (the chosen concept:" in task, name
+
+
+def test_reviewer_checks_the_chosen_concept():
+    task = _section(_text("ticket-reviewer"), "Your task")
+    assert "`TICKET_DIR/design.md` if it exists" in task
+    assert "matches the chosen concept" in task
+    for needle in ("states", "text on screen", "reused components", "accessibility notes"):
+        assert needle in task, needle
+    assert "a departure is at least an `## Important` finding" in task

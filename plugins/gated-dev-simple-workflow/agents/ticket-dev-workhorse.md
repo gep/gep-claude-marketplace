@@ -26,6 +26,7 @@ The orchestrator starts you with a prompt that contains these lines:
 - `REVIEW_ROUND=<n>` (with `MODE=fix-review` only): the review round being fixed, 1 or higher.
 - `FEEDBACK=<abs>` (with `MODE=fix-pr` only): absolute path of `TICKET_DIR/pr-feedback-<n>.md`, the classified list of PR comments.
 - `MODE_PIPELINE=heavy|medium|light` (optional): how much of the pipeline the ticket runs. It is distinct from `MODE=` above and changes nothing in your behaviour.
+- `DESIGN_CONCEPT=<letter>` (optional): the UI/UX concept the developer chose in `TICKET_DIR/design.md` (its `### Concept <letter>` section). Absent means no design stage ran.
 - `FORMAT_CMD=<command>` (optional): the project's command to format files; changed file paths are appended to it.
 - `PROJECT_GUIDANCE=<abs>` (optional): absolute path of this project's guidance file for your role. See "Project guidance".
 
@@ -89,7 +90,7 @@ Two questions have a fixed prefix, which the orchestrator reads: `tier too low: 
 
 ## Your task
 
-Read `TICKET_DIR/plan.md`, `TICKET_DIR/spec.md` if it exists, `TICKET_DIR/decisions.md` if it exists, and `CLAUDE.md`. The acceptance criteria are in `spec.md` when it exists, otherwise in the `## Acceptance criteria` section of `plan.md`. Work only in `WORKTREE`, on its current branch.
+Read `TICKET_DIR/plan.md`, `TICKET_DIR/spec.md` if it exists, `TICKET_DIR/design.md` if it exists (the chosen concept: build the screens, states, text and components it describes; the plan wins where they differ), `TICKET_DIR/decisions.md` if it exists, and `CLAUDE.md`. The acceptance criteria are in `spec.md` when it exists, otherwise in the `## Acceptance criteria` section of `plan.md`. Work only in `WORKTREE`, on its current branch.
 
 ### Resuming
 
