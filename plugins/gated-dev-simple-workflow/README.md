@@ -451,8 +451,8 @@ mode; `opus`, `sonnet` or a `claude-...` id, never `haiku`) and `modeRules`
 
 `workflowDir` (`docs/workflow` by default) is the committed directory that holds
 the [project guidance](#project-guidance) for the stage agents. It must be a
-relative path inside the repo, not inside `.claude/gated-dev-simple-workflow/`
-and not inside or equal to `ticketsDir`.
+relative path inside the repo, not inside `.claude/gated-dev-simple-workflow/`,
+and it and `ticketsDir` must not contain each other or be equal.
 
 Regex backslashes are doubled in JSON (`\\d`, not `\d`). Every key, its
 default and the ticket file format: `skills/ticket/references/config.md`.
@@ -1111,9 +1111,10 @@ forking the plugin. Decisions:
   freeze the fixed part at the version it was copied from and miss every
   later plugin fix; a guidance file only adds rules.
 - **`workflowDir` is committed.** It defaults to `docs/workflow` and may not
-  lie inside `.claude/gated-dev-simple-workflow/` (local and git-ignored) or
-  inside `ticketsDir`: guidance has to be the same in every clone and on every
-  ticket branch, and the ticket directories belong to the stages.
+  lie inside `.claude/gated-dev-simple-workflow/` (local and git-ignored), and
+  it and `ticketsDir` must not contain each other: guidance has to be the same
+  in every clone and on every ticket branch, and the ticket directories belong
+  to the stages, so none of them may lie under `workflowDir`.
 - **The worktree copy.** The orchestrator reads and passes the guidance of the
   ticket worktree, so a ticket runs with the guidance of the branch it was
   started from.

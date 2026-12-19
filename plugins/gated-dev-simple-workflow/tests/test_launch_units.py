@@ -250,6 +250,7 @@ def test_read_config_workflow_dir(tmp_path):
         ".claude/gated-dev-simple-workflow",
         "docs/tickets",
         "docs/tickets/wf",
+        "docs",
     ]
     for n, bad in enumerate(bad_cases):
         with pytest.raises(LaunchError, match="workflowDir"):
@@ -258,8 +259,16 @@ def test_read_config_workflow_dir(tmp_path):
         cfg("tk", config={"ticketsDir": "t", "workflowDir": "t"})
     with pytest.raises(LaunchError, match="workflowDir must not be inside .claude/gated-dev-simple-workflow/"):
         cfg("ign", config={"workflowDir": ".claude/gated-dev-simple-workflow/wf"})
-    with pytest.raises(LaunchError, match="workflowDir must not be inside or equal to ticketsDir"):
+    contain = r"workflowDir and ticketsDir must not contain each other \(or be equal\)"
+    with pytest.raises(LaunchError, match=contain):
         cfg("tick", config={"workflowDir": "docs/tickets/wf"})
+    with pytest.raises(LaunchError, match=contain):
+        cfg("eq", config={"workflowDir": "docs/tickets"})
+    with pytest.raises(LaunchError, match=contain):
+        cfg("up", config={"workflowDir": "docs"})
+    with pytest.raises(LaunchError, match=contain):
+        cfg("up2", config={"ticketsDir": "wf/x/tickets", "workflowDir": "./wf/"})
+    assert cfg("side", config={"ticketsDir": "docs/tickets", "workflowDir": "docs/wf"}) == "docs/wf"
 
 
 MODE_DEFAULTS = {"heavy": {"session": "opus"}, "medium": {"session": "sonnet"}, "light": {"session": "sonnet"}}

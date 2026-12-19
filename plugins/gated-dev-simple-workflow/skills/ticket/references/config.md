@@ -63,7 +63,7 @@ one is reported as ignored.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `ticketsDir` | `docs/tickets` | Repo-relative directory of the ticket directories. A ticket's files live in `<ticketsDir>/<KEY>/`. |
-| `workflowDir` | `docs/workflow` | Repo-relative, committed directory of the project's workflow files; the stage agents' project guidance lives in `<workflowDir>/guidance/<role>.md` (see [guidance.md](guidance.md)). Stage agents never change it. A config error when it is absolute or escapes the repo, lies inside `.claude/gated-dev-simple-workflow/` (git-ignored), or is inside or equal to `ticketsDir`. A trailing `/` is dropped. |
+| `workflowDir` | `docs/workflow` | Repo-relative, committed directory of the project's workflow files; the stage agents' project guidance lives in `<workflowDir>/guidance/<role>.md` (see [guidance.md](guidance.md)). Stage agents never change it. A config error when it is absolute or escapes the repo, lies inside `.claude/gated-dev-simple-workflow/` (git-ignored), or is equal to `ticketsDir`, inside it or contains it (the two directories must not contain each other, so a ticket directory never lies under `workflowDir`). A trailing `/` is dropped. |
 | `keyPattern` | `^[A-Za-z][A-Za-z0-9._-]*$`; with a `tracker`, `^[A-Z][A-Z0-9]*-\d+$` | Regex a ticket key must match. Keys never contain `/` or `..`. |
 | `baseBranch` | remote default branch, else `main` | Branch new ticket branches start from and PRs target (or auto-merge merges into). A ticket's front matter `base:` overrides it. |
 | `setupCommand` | none | Run once in a new worktree (for example a dependency install). Failure: H6. |

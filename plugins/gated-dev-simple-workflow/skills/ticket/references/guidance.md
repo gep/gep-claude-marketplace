@@ -13,7 +13,8 @@ of the fixed part. Guidance adds rules; it never changes the pipeline.
 (default `docs/workflow`, [config.md](config.md)): a repo-relative directory
 that is committed with the code, so every clone and every ticket branch has
 the same guidance. It must not lie inside `.claude/gated-dev-simple-workflow/`
-(git-ignored) and not inside or equal to `ticketsDir`.
+(git-ignored), and it and `ticketsDir` must not contain each other or be
+equal, so a ticket's own stage files never lie under `workflowDir`.
 
 A missing directory, a missing file or a file with nothing but whitespace
 means no guidance for that role. The orchestrator always reads the copy in

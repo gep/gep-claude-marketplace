@@ -226,7 +226,7 @@ class TicketProject:
 
     @staticmethod
     def _read_workflow_dir(raw: Any, tickets_dir: str, file: Path) -> str:
-        """`workflowDir`, normalised (no `.` parts, no trailing slash); not inside the git-ignored config directory or `ticketsDir`."""
+        """`workflowDir`, normalised (no `.` parts, no trailing slash); not inside the git-ignored config directory, and it and `ticketsDir` must not contain each other."""
         value = LaunchNaming._first(raw, TicketProject.DEFAULT_WORKFLOW_DIR)
         if not isinstance(value, str) or not value or TicketProject._outside_repo(value):
             raise LaunchError(f"{file}: workflowDir must be a relative path inside the repo")
@@ -236,8 +236,8 @@ class TicketProject:
         if parts[:2] == (".claude", "gated-dev-simple-workflow"):
             raise LaunchError(f"{file}: workflowDir must not be inside .claude/gated-dev-simple-workflow/ (that directory is git-ignored)")
         tickets = TicketProject._path_parts(tickets_dir)
-        if parts[: len(tickets)] == tickets:
-            raise LaunchError(f"{file}: workflowDir must not be inside or equal to ticketsDir")
+        if parts[: len(tickets)] == tickets or tickets[: len(parts)] == parts:
+            raise LaunchError(f"{file}: workflowDir and ticketsDir must not contain each other (or be equal)")
         return "/".join(parts)
 
     @staticmethod
