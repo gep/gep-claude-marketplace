@@ -257,7 +257,7 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "startedAt": "ISO-8601 (kickoff)",
   "guidanceCommit": "sha | null",
   "guidanceFiles": ["plan.md"],
-  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | developer | riskPaths | autoMerge", "stage": "awaiting_plan_approval", "reason": "...", "at": "ISO-8601" }],
+  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | design | developer | riskPaths | autoMerge", "stage": "awaiting_plan_approval | design", "reason": "...", "at": "ISO-8601" }],
   "abortedFrom": "dev",
   "reviewRound": 0,
   "devTier": "godzilla | workhorse | pawn",
@@ -311,8 +311,9 @@ in this order; `version` is 1):
   "startedAt": "2026-12-01T10:00:00Z",
   "completedAt": "2026-12-01T12:30:00Z",
   "mode": "heavy",
-  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner", "stage": "awaiting_plan_approval", "reason": "..." }],
+  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | design", "stage": "awaiting_plan_approval | design", "reason": "..." }],
   "planAutoApproved": false,
+  "design": { "ran": true, "concept": "A", "revisions": 0, "autoApproved": false },
   "delivery": "pr",
   "devTier": "workhorse",
   "tasks": [{ "task": "T1", "tier": "pawn" }],
@@ -329,7 +330,14 @@ in this order; `version` is 1):
 
 Sources: `mode`, `modeHistory`, `devTier`, `devTierHistory`, `decisions`,
 `warnings`, `startedAt` and the guidance fields come from `state.json`;
-`planAutoApproved` is `state.planAutoApproved`; `delivery` is `merge` when
+`planAutoApproved` is `state.planAutoApproved`; `design` comes from
+`state.design`: `ran` is true when the design stage ran and a concept was chosen
+(`concept` is its letter, else `null`), `revisions` counts the Revise rounds at
+the design choice and `autoApproved` is true when it was approved without
+asking; a run without `state.design` records `{ "ran": false, "concept": null,
+"revisions": 0, "autoApproved": false }`, and a record without the `design` key
+(written before it existed) is still valid and reads as that default;
+`delivery` is `merge` when
 `state.autoMerge` is true, else `pr`; `tasks` come from `taskTiers` in natural
 task order; `findings` and `reviewRounds` come from the git history of
 `review.md` in `<baseRef>..HEAD` (one entry per commit that adds or changes it,
