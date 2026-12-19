@@ -18,7 +18,7 @@ written by an earlier version keeps working.
 New options: when a plugin update adds a key, the next run of `/ticket`, the
 launcher or `/ticket-flow` adds it to an existing file with its default and
 prints which keys it added. The same goes for any other key the file lacks,
-inside `models` and `modes` too. Values that are set (`null` included) are
+inside `models`, `modes` and `design` too (the `design` sub-keys are added like those of `models` and `modes`). Values that are set (`null` included) are
 never changed, and an invalid file is left as it is. The file is rewritten
 with two-space indentation when keys are added. Sub-keys of `tracker` and
 `flow` are not added: both are off or unset by default. `launch.py
@@ -52,6 +52,7 @@ one is reported as ignored.
   "mode": "auto",
   "modes": { "heavy": { "session": "opus" }, "light": { "session": "sonnet" } },
   "modeRules": ["anything under packages/billing is at least medium"],
+  "design": { "when": "auto", "paths": ["apps/web/**"], "mockups": true },
   "tracker": {
     "type": "jira",
     "site": "acme.example.net",
@@ -71,7 +72,7 @@ one is reported as ignored.
 | `riskPaths` | see SKILL.md section 8 | Globs; when the diff touches one, the reviewer runs on `models.reviewRisk`. Replaces the default list. |
 | `escalationExtra` | `[]` | Project-specific cases every agent must escalate; passed as `PROJECT_RULES:`. |
 | `devTier` | `auto` | Developer tier: `auto` (the planner picks per ticket), `godzilla`, `workhorse` or `pawn`. A fixed tier skips the planner's choice. |
-| `models` | `spec: sonnet`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `models.dev` was replaced by the three tier keys and stops with an error. |
+| `models` | `spec: sonnet`, `design: opus`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `models.dev` was replaced by the three tier keys and stops with an error. |
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
 | `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Only Jira is supported; see [Tracker: Jira](#tracker-jira). |
 | `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
@@ -81,6 +82,7 @@ one is reported as ignored.
 | `mode` | `auto` | `auto` (the session decides per ticket) or `heavy`, `medium`, `light` for every ticket. See [Modes](#modes). |
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
+| `design` | `{when: auto, paths: [], rules: [], systemDocs: [], mockups: true, autoApprove: false}` | Steers the optional design stage (UI/UX concepts you choose from at H8); entries override one by one. See [Design](#design). |
 | `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent; see [Flow](#flow). |
 
 ## Tracker: Jira
@@ -144,6 +146,50 @@ Stage sets per mode are fixed, not configurable: a configurable stage list
 would make the approval points and the state machine depend on the project.
 An unknown mode, an unknown sub-key or a wrong type stops the run with a message.
 
+## Design
+
+`design` steers the optional design stage: the designer agent (`models.design`,
+default `opus`) writes two or three UI/UX concepts to `design.md`, and you
+choose one at H8 before the plan is written (SKILL.md section 5a). Design means
+what a user sees and does; architecture, data model and APIs stay with the
+planner.
+
+```json
+"design": {
+  "when": "auto",
+  "paths": ["apps/web/**"],
+  "rules": ["a change to the checkout screens needs a design"],
+  "systemDocs": ["docs/design-system.md"],
+  "mockups": true,
+  "autoApprove": false
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `when` | `auto` | `always` or `never` decide for every ticket; `auto` leaves it to the rules below. |
+| `paths` | `[]` | Globs. With `auto`, a plan whose `Files:` lines match one of them gets a design before it is approved (the post-plan fallback). A list of non-empty strings. |
+| `rules` | `[]` | Extra plain-language rules for the kickoff judgement in medium and light mode, like `modeRules`. A list of non-empty strings. |
+| `systemDocs` | `[]` | Repo-relative paths of the project's design docs (design system, tokens, copy rules) that the designer reads; passed as `DESIGN_SYSTEM_DOCS:`. A missing file is noted in `design.md`, not an error. A list of non-empty strings. |
+| `mockups` | `true` | The designer also writes one static HTML mockup per concept under `design/` (no script, no network, no build step). A boolean. |
+| `autoApprove` | `false` | `true`: H8 is skipped and the designer's recommended concept is chosen, recorded in `decisions.md` and named in the PR (`not chosen by a person`). It still asks when you already chose Revise in this run. It never answers any other stop point and is independent of `autoApprovePlan`. A boolean. |
+
+Whether a ticket gets a design is decided by the first rule that applies:
+
+1. (a) front matter `design: true` or `design: false` in `ticket.md`;
+2. (b) `design.when` `always` or `never`;
+3. (c) heavy mode with `when: auto`: the spec's `## Design` section
+   (`needed: yes - <reason>` or `needed: no - <reason>`);
+4. (d) medium and light mode with `when: auto`: the session's judgement at
+   kickoff from the ticket and `design.rules`; when unsure, no design;
+5. (e) the post-plan fallback: the planner's `design needed: <reason>` line in
+   `## Mode`, or a planned file that matches `design.paths`; it can fire only
+   once per run and only when no earlier rule settled the design.
+
+A light run that needs a design is raised to medium (R6, [modes.md](modes.md#5-raising-the-mode-d3)).
+An unknown sub-key, a `when` other than the three values or a wrong type stops
+the run with a message (`launch.py --ensure-config` reports it).
+
 ## Flow
 
 Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Without
@@ -197,7 +243,7 @@ Users want to export a report ... (free text: goal, context, links, notes)
 With a `tracker`, kickoff generates the file from the Jira issue. Its front
 matter has `tracker: jira`, `url`, `type`, `status`, `parent` and `fetchedAt`,
 plus `base` when `baseFromParent` found a branch. The orchestrator uses only
-`base:` and `tracker:`; the rest is for readers. A file-based `/ticket-flow`
+`base:`, `design:` (`true` or `false`, see [Design](#design)) and `tracker:`; the rest is for readers. A file-based `/ticket-flow`
 also reads `parent:`, `rank:`, `blockedBy:` and `status:` ([flow.md](flow.md#pick-files)). A hand-written file with no
 `tracker:` key is kept only if the developer chooses that at kickoff.
 
@@ -211,6 +257,7 @@ into the ticket worktree, and it is committed there with the spec and plan.
 | --- | --- | --- |
 | `ticket.md` | developer / kickoff, or generated from Jira | at plan approval |
 | `spec.md` | spec agent | at plan approval |
+| `design.md`, `design/` | designer (optional stage) | at plan approval |
 | `plan.md` | planner | at plan approval |
 | `decisions.md` | orchestrator | at plan approval, then on every append |
 | `dev-report.md` | dev agent | by the dev agent |
