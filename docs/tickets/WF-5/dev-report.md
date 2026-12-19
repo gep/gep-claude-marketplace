@@ -45,3 +45,36 @@
   - The flow trigger text is written once, in section 1 step 6; the `slot-free` bullet points to it instead of repeating the commands.
   - With `--dry-run` the flow runs only the `due` command (still with `--fetch`, which only updates the remote-tracking ref) and prints what would launch.
   - A gate prompt on a trigger call is answered by the developer as always; only a denied call (never retried or worked around) becomes the warning line.
+
+## Task T6
+
+- Step 9, docs: dadad09. `maintenance.md` (retrospective session, `due --fetch` in the command table and due rules, Scheduling option 1 wired for `retro`, the log example `report` as `docs/workflow/retro/retro-1.md`), `guidance.md` (the retrospective as the one automatic writer, `check --retro --corpus FILE --report PATH` and its problem table; "Nothing in the pipeline writes guidance automatically yet" removed), `config.md` (`retro.autoApply`, `retro.enabled` and the triggers), `README.md` (Retrospective subsection, `/ticket-retro` and agent rows, wording of Maintenance sessions, design-decisions entry "Retrospective (1.5.0, December 2026)"), `CLAUDE.md` (Ships, agents bullet, one retrospective bullet). `tests/test_retro_docs.py` (7 tests at this commit).
+- Step 10, release: 043040e. `plugin.json` 1.5.0 with the new description sentences, the catalog entry with the same version and description, `metadata.version` 1.6.0 (the base branch had 1.5.0), and the test that `plugin.json` and the catalog entry agree.
+- Deviations from the plan (choices left open): the `claudeMd.delivery` and `claudeMd.files` rows of `config.md` now say "the review is not shipped yet" instead of "only by this release"; the `claude-md` log example keeps its old report path (that kind is not shipped).
+
+## Steps done
+
+| Step | Commit |
+| --- | --- |
+| 1 Parse the rules of a guidance file | b8e575b |
+| 2 The forbidden-phrase list | d1c22c7 |
+| 3 The retro comparison | 780afb2 |
+| 4 `guidance.py check --retro` | 96085af |
+| 5 `maint.py due --fetch` | 04762c3 |
+| 6 The retrospective agent | a204059 |
+| 7 The `/ticket-retro` skill | 7ffeec0 |
+| 8 Triggers in `/ticket` and `/ticket-flow` | 6fa40f2 |
+| 9 Docs | dadad09 |
+| 10 Release 1.5.0 | 043040e |
+
+## Verification
+
+- `env -u TYPESAFE_API_KEY uv run pytest --deselect plugins/gated-dev-simple-workflow/tests/test_flow_wait.py`: 1991 passed, 1 skipped, 125 deselected.
+- `uv run pytest plugins/gated-dev-simple-workflow/tests/test_flow_wait.py` in a fresh clone of the ticket branch in a temp directory outside the repository: 61 passed. In this linked worktree the file fails (the known issue #41, fixed on `main` by PR #43, not on this base); warning, to be listed under Skipped checks with #41. The file is untouched by this ticket.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: valid; `jq -r .version plugins/gated-dev-simple-workflow/.claude-plugin/plugin.json` prints 1.5.0, `jq -r .metadata.version .claude-plugin/marketplace.json` prints 1.6.0.
+
+## Deviations from the plan
+
+Choices left open by the plan, by task: T1 the `light mode` pattern fix; T2 `RetroRepo` uses a linked worktree, the report number check lives in `RetroCheck`, the rule-level reasons as listed; T4 the span check parses full commands, the agent's escalation list is adapted, the dry run uses a fresh `mktemp -d` directory, the resume base commit, the merge commit trailers in one paragraph, the "Deliver the report only" paragraph; T5 the flow trigger text is written once; T6 the config rows above. No change of approach, no file outside the planned areas, no scope change.
