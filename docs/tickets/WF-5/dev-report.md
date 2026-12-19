@@ -15,3 +15,9 @@
   - The run number `n` and the `--report` format check live in `RetroCheck` (its constructor raises `LaunchError`, exposed as `number`); the CLI turns it into exit 2 `{"outcome": "error"}`.
   - Reasons: `rule origin must be (retro-<n>: KEY, KEY): <id>`; a deleted report or log is `changed outside the allowed paths: <path> (deleted)`. For a rule whose merge-base version is `(manual)`, only `manual rule changed` is reported (no origin, evidence or phrase problems on top). Evidence and corpus-key checks apply only to rules with a `retro-<m>` origin; a rule with another origin gets the origin problem alone.
   - Only guidance files that differ from the merge base are rule-compared (an unchanged file cannot have new rules).
+
+## Task T3
+
+- Step 5, `maint.py due --fetch`: 04762c3. `MaintCli` gets a boolean option (`BOOLEAN_OPTIONS`, `--fetch`), allowed only for `due`; with it, `git fetch origin <base>` runs before the log is read. A failed fetch prints one `warning: git fetch origin <base> failed (<message>); using the local copy of origin/<base>` line on stderr (the message collapsed to one line) and the check goes on. Nine tests in `tests/test_maint_cli.py` (a tenth ticket pushed from a second clone, no-fetch leaves the ref alone, failing fetch, `--fetch` on the other five commands is a usage error).
+- Checks: `-k maint` (246 passed); `ruff check .` clean.
+- Deviations from the plan: none.
