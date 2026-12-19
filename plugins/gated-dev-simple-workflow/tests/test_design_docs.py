@@ -129,3 +129,89 @@ def test_jira_md_lists_design_done_among_the_events():
     text = _text(JIRA)
     events = text.split("Events:", 1)[1].split("\n\n", 1)[0]
     assert "`design-done`" in events
+
+
+README = GD / "README.md"
+CLAUDE_MD = GD.parents[1] / "CLAUDE.md"
+
+
+def _state_diagram() -> str:
+    text = _text(README)
+    return text.split("stateDiagram-v2", 1)[1].split("```", 1)[0]
+
+
+def _design_notes() -> str:
+    text = _text(README)
+    assert "### Design stage (1.4.0, December 2026)" in text
+    return text.split("### Design stage (1.4.0, December 2026)", 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
+
+
+def test_readme_state_diagram_has_the_design_states_and_edges():
+    diagram = _state_diagram()
+    for edge in (
+        "[*] --> design",
+        "spec --> design",
+        "design --> awaiting_design_choice",
+        "awaiting_design_choice --> design: revise",
+        "awaiting_design_choice --> plan: concept chosen",
+        "plan --> design: design needed (once)",
+        "design --> aborted",
+        "awaiting_design_choice --> aborted",
+    ):
+        assert edge in diagram, edge
+
+
+def test_readme_flowchart_shows_the_design_agent_and_the_choice():
+    text = _text(README)
+    flowchart = text.split("flowchart TD", 1)[1].split("```", 1)[0]
+    assert "ticket-designer" in flowchart
+    assert "design.md" in flowchart
+
+
+def test_readme_agents_table_has_the_designer_row():
+    row = _row(_text(README), "| `gated-dev-simple-workflow:ticket-designer` |")
+    assert "1b. design (optional)" in row
+    assert "`design.md`" in row and "`design/`" in row
+
+
+def test_readme_parts_table_names_the_designer():
+    row = _row(_text(README), "| Stage agents |")
+    assert "`ticket-designer`" in row
+
+
+def test_readme_files_table_has_the_design_rows_committed_at_plan_approval():
+    row = _row(_text(README), "| `design.md`, `design/` |")
+    assert "at plan approval" in row
+
+
+def test_readme_state_sentence_lists_the_design_stages():
+    text = _text(README)
+    sentence = text.split("`state.json` records the stage", 1)[1].split("It also holds", 1)[0]
+    assert "`spec` → `design` → `awaiting_design_choice` → `plan`" in sentence
+
+
+def test_readme_configuration_and_modes_mention_the_design_key_and_r6():
+    text = _text(README)
+    config = text.split("\n## Configuration\n", 1)[1].split("\n## Agents\n", 1)[0]
+    assert "`design`" in config and "`models.design`" in config
+    assert "`autoApprove`" in config
+    modes = text.split("\n## Modes\n", 1)[1].split("\n## Ticket files and run state\n", 1)[0]
+    assert "R6" in modes
+
+
+def test_readme_design_notes_cover_scope_rule_order_fallback_guard_and_h8():
+    notes = _design_notes()
+    assert "D1" in notes and "UI/UX" in notes
+    assert "front matter" in notes and "design.when" in notes
+    assert "state.design" in notes and "at most once" in notes
+    assert "H8" in notes and "free text" in notes
+    assert "version 1" in notes
+
+
+def test_claude_md_names_the_designer_agent_and_the_design_stage():
+    text = _text(CLAUDE_MD)
+    agents = next(line for line in text.splitlines() if line.startswith("- Agents in `agents/`"))
+    assert "`ticket-designer` → `design.md`" in agents
+    assert "H8" in agents and "`design`" in agents
+    ships = next(line for line in text.splitlines() if line.startswith("| `gated-dev-simple-workflow` |"))
+    assert "designer" in ships
