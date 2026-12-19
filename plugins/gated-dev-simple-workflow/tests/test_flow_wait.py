@@ -211,11 +211,12 @@ def test_run_without_state_json_is_stale_from_its_launch_time(repo):
     assert repo.wait(state, stale_hours=3)["outcome"] == "stale"
 
 
-def test_fresh_run_is_not_stale_and_plan_approval_never_is(repo):
+@pytest.mark.parametrize("waiting", ["awaiting_plan_approval", "awaiting_design_choice"])
+def test_fresh_run_is_not_stale_and_a_waiting_stage_never_is(repo, waiting):
     state = repo.state()
     repo.set_run("PROJ-1", "dev", age_hours=1)
     repo.launched(state, "PROJ-1")
-    repo.set_run("PROJ-2", "awaiting_plan_approval", age_hours=50)
+    repo.set_run("PROJ-2", waiting, age_hours=50)
     repo.launched(state, "PROJ-2")
     with pytest.raises(FlowWaitStop):
         repo.wait(state, stale_hours=3)
@@ -326,6 +327,18 @@ def test_launch_records_the_ticket_after_the_launcher_succeeded(repo, cli):
     assert saved.max == 2
     assert saved.picks[-1]["key"] == "PROJ-1"
     assert not saved.lock_path.exists()
+
+
+def test_launch_from_a_linked_worktree_writes_only_into_the_temporary_repo(repo, cli, monkeypatch, tmp_path_factory):
+    """Issue #41: run from a linked worktree (`.git` is a file), the CLI writes `info/exclude` of the temporary repo and nothing else."""
+    outside = tmp_path_factory.mktemp("linked-worktree")
+    (outside / ".git").write_text("gitdir: /elsewhere/.git/worktrees/x\n")
+    monkeypatch.chdir(outside)
+    code, _ = cli.run("launch", "--parent", "PROJ-100", "PROJ-1")
+    assert code == 0
+    assert "/.claude/gated-dev-simple-workflow/" in (repo.tmp / ".git" / "info" / "exclude").read_text().splitlines()
+    assert sorted(x.name for x in outside.iterdir()) == [".git"]
+    assert (outside / ".git").is_file()
 
 
 def test_failed_launch_saves_nothing(repo, monkeypatch):

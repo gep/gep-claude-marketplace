@@ -96,5 +96,10 @@ class BaseBranch:
         out = self._git("-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", at, "--", f"{path}/")
         return [line for line in out.splitlines() if line.strip()]
 
+    def files(self, at: str) -> list[str]:
+        """Every file of the tree of commit `at`, repo-relative."""
+        out = self._git("-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", at)
+        return [line for line in out.splitlines() if line.strip()]
+
     def _git(self, *argv: str) -> str:
         return str(self.run("git", ["-C", str(self.root), *argv]).stdout)

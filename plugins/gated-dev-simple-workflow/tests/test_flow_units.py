@@ -211,6 +211,8 @@ def launched(state, key, **fields):
     [
         (None, True),
         ("spec", True),
+        ("design", True),
+        ("awaiting_design_choice", True),
         ("plan", True),
         ("awaiting_plan_approval", True),
         ("dev", True),
@@ -238,6 +240,12 @@ def test_every_stage_is_observed_and_slots_follow_d6(tmp_path, stage, slot):
     assert state.tickets["PROJ-1"]["prUrl"] == (PR if stage else None)
     assert report["slotsUsed"] == (1 if slot else 0)
     assert report["freeSlots"] == (0 if slot else 1)
+
+
+def test_design_stages_hold_a_slot_and_waiting_stages_are_the_plan_and_design_choices():
+    assert {"design", "awaiting_design_choice"} <= FlowObserver.SLOT_STAGES
+    assert FlowObserver.WAITING_STAGES == {"awaiting_plan_approval", "awaiting_design_choice"}
+    assert FlowObserver.WAITING_STAGES <= FlowObserver.SLOT_STAGES
 
 
 def test_run_without_state_json_is_a_just_launched_slot(tmp_path):

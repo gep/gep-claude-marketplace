@@ -1,6 +1,6 @@
 # gated-dev-simple-workflow
 
-`/ticket <KEY>` runs one ticket through **spec → plan → dev → review → PR**,
+`/ticket <KEY>` runs one ticket through **spec → (design) → plan → dev → review → PR**,
 one subagent per stage, in its own git worktree. The pipeline is file-based:
 by default the ticket is a Markdown file (`docs/tickets/<KEY>/ticket.md`), and
 every stage reads and writes files next to it. A project can **switch to Jira
@@ -11,12 +11,13 @@ What ships:
 | Part | What it does |
 | --- | --- |
 | `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
-| Stage agents | `ticket-spec`, `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A seventh agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
+| Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A further agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
+| `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claude-md-review). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | Writes the committed `run.json` of a finished run; later tools read it through `RunRecord`. |
 | `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
-| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs; `launch.py --maint KIND` opens a session in its own worktree. See [Maintenance sessions](#maintenance-sessions). |
+| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review; `launch.py --maint KIND` opens a session in its own worktree. See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -37,6 +38,10 @@ flowchart TD
     K --> S["ticket-spec agent<br/>writes spec.md"]
     S -->|"blocking questions"| Q1(["You answer"])
     Q1 --> S
+    S -.->|"UI/UX ticket (optional)"| DS["ticket-designer agent<br/>writes design.md + mockups"]
+    DS --> Q4(["You choose a concept (H8)"])
+    Q4 -->|"revise"| DS
+    Q4 --> P
     S --> P["ticket-planner agent<br/>writes plan.md"]
     P --> A{{"Plan approval<br/>a stop point unless auto-approved"}}
     A -->|"changes requested"| P
@@ -52,8 +57,20 @@ flowchart TD
     V --> W["Watch the PR"]
 ```
 
-Stop points (where the run waits for you): blocking spec questions, **plan
-approval** (unless you turn on [auto-approval](#plan-auto-approval)), decisions an agent escalates (for example anything in
+The design stage is optional. A ticket that changes what a user sees or does
+(screens, components, on-screen text, user flow) can get it between spec and
+plan: `ticket-designer` writes two or three UI/UX concepts to `design.md` (and,
+with `design.mockups`, one static HTML sketch per concept under `design/`), and
+you choose one at **H8**, or type what to change and it runs again. The
+planner, the dev agents and the reviewer then work against the chosen concept.
+Whether a ticket gets a design is decided by front matter `design:`, the
+`design` config, the spec's `## Design` section (heavy) or the session's
+judgement at kickoff (medium, light), and the planner can still ask for one
+after the plan; see [Configuration](#configuration).
+
+Stop points (where the run waits for you): blocking spec questions, the
+**design choice** (H8, only when a design runs; `design.autoApprove` skips it),
+**plan approval** (unless you turn on [auto-approval](#plan-auto-approval)), decisions an agent escalates (for example anything in
 `riskPaths` or the escalation list), verification failures and other
 blockers, the review-loop limit, and agent failures. A prompt or denial from
 an approval gate such as `destructive-guard` is treated the same way: as a
@@ -64,6 +81,12 @@ The stages move through these states in `state.json`:
 ```mermaid
 stateDiagram-v2
     [*] --> spec
+    [*] --> design: medium or light, design needed
+    spec --> design: design needed
+    design --> awaiting_design_choice
+    awaiting_design_choice --> design: revise
+    awaiting_design_choice --> plan: concept chosen
+    plan --> design: design needed (once)
     spec --> plan
     plan --> awaiting_plan_approval
     awaiting_plan_approval --> plan: changes requested
@@ -77,6 +100,8 @@ stateDiagram-v2
     done --> merged: PR merged
     merged --> [*]
     spec --> aborted
+    design --> aborted
+    awaiting_design_choice --> aborted
     plan --> aborted
     dev --> aborted
     review --> aborted
@@ -171,8 +196,8 @@ so every worktree sees the same picture.
 /ticket PROJ-1 --auto-merge          # no PR: merge into the base branch after review (see below)
 ```
 
-The run stops for you only at fixed points: blocking spec questions,
-**plan approval** (unless auto-approved), important decisions an agent escalates,
+The run stops for you only at fixed points: blocking spec questions, the
+**design choice** (only when a design runs), **plan approval** (unless auto-approved), important decisions an agent escalates,
 verification failures, review-loop limits and agent failures. After the plan
 is approved it commits, pushes the ticket branch and opens a PR with `gh`
 (or, with [auto-merge](#auto-merge-no-pr), merges into the base branch).
@@ -315,7 +340,8 @@ epic, or a story with subtasks) and the flow takes its subtasks:
   The launched session does its own Jira assignment, transitions and comments.
   `/ticket-flow` reads Jira and launches; it never writes to an issue.
 - **Slots.** A run holds a slot from its launch until its PR is open or the
-  run ends. A run waiting for plan approval holds a slot too. `flow.max`
+  run ends. A run waiting for plan approval or for the design choice holds a
+  slot too. `flow.max`
   (default 1) is the number of slots.
 - **Wait.** A background `flow.py wait` wakes the session when a slot frees,
   a PR watch is lost, or a run has been idle for `flow.staleHours`. You get a
@@ -380,6 +406,9 @@ and the **plan approval is a stop in every mode**, light included.
   needs sonnet or opus. A session you started by hand on a weaker model than
   the mode wants asks you to restart or continue.
 
+The optional design stage (above) adds no mode. A light run that needs a design
+is raised to medium (R6), so the review runs after it.
+
 Config keys `mode`, `modes` and `modeRules` are in
 [Configuration](#configuration). The rules in full, the records in
 `state.json` and the session-model question:
@@ -397,6 +426,7 @@ ticket worktree. Every stage works on files next to it:
 | --- | --- | --- |
 | `ticket.md` | you / kickoff | at plan approval |
 | `spec.md` | spec agent | at plan approval |
+| `design.md`, `design/` | designer (optional design stage; the orchestrator appends `Chosen: <letter>`) | at plan approval |
 | `plan.md` | planner | at plan approval |
 | `decisions.md` | orchestrator (your answers at stop points) | at plan approval, then on every append |
 | `dev-report.md` | dev agent | by the dev agent |
@@ -413,7 +443,7 @@ The orchestrator writes it with `scripts/run_record.py` before the push; a
 re-run that changes nothing makes no commit.
 
 `state.json` records the stage, which `--status` prints and `--resume`
-re-enters from its start: `spec` → `plan` → `awaiting_plan_approval` → `dev`
+re-enters from its start: `spec` → `design` → `awaiting_design_choice` → `plan` → `awaiting_plan_approval` → `dev`
 → `review` → `complete` → `done` ⇄ `addressing_review` → `merged` (or
 `aborted`). It also holds the branch, worktree, base, review round,
 decisions, warnings, the PR URL (or, after an auto-merge, `merge`: the merge commit), the time of the last PR feedback handled
@@ -454,6 +484,18 @@ invalid file or an unknown key stops the run with a message. Example:
 merges into the base branch after review instead of opening a PR; see
 [Auto-merge](#auto-merge-no-pr). `autoResolveConflicts` (`false` by default)
 lets that merge resolve conflicts without asking.
+
+The optional design stage has one key, `design`, and a model, `models.design`
+(`opus` by default). `design` is an object with `when` (`auto` by default, or
+`always` or `never`), `paths` (globs; a plan that touches one gets a design
+before it is approved), `rules` (extra plain-language rules for the kickoff
+judgement), `systemDocs` (repo-relative paths of your design docs, which the
+designer reads), `mockups` (`true` by default: one static HTML sketch per
+concept) and `autoApprove` (`false` by default: the recommended concept is
+chosen without asking at H8; it answers no other stop point and is independent
+of `autoApprovePlan`). A front matter line `design: true` or `design: false` in
+`ticket.md` decides for that ticket. Details and the rule order:
+`skills/ticket/references/config.md`.
 
 Modes (see [Modes](#modes)) use three more keys: `mode` (`auto` by default, or
 a fixed mode), `modes` (`{"light": {"session": "sonnet"}}`, session model per
@@ -515,9 +557,9 @@ Every stage agent has a fixed part (its agent file in this plugin) and, on
 top of it, optional guidance of your project: a short committed file per
 role in `<workflowDir>/guidance/` (`workflowDir`: see
 [Configuration](#configuration)), with rules such as "run `make lint` before
-each commit". The four files are `spec.md`, `plan.md`, `dev.md` (all three
-dev tiers; `dev.md` may add `## godzilla`, `## workhorse` and `## pawn`
-sections) and `review.md`. A missing or empty file means no guidance for that
+each commit". The five files are `spec.md`, `design.md`, `plan.md`, `dev.md`
+(all three dev tiers; `dev.md` may add `## godzilla`, `## workhorse` and
+`## pawn` sections) and `review.md`. A missing or empty file means no guidance for that
 role.
 
 ```bash
@@ -630,11 +672,11 @@ only resumes: a key without a run is refused instead of starting a new run
 
 Two kinds of session work on the project as a whole instead of one ticket: a
 retrospective over the finished tickets (`retro`, command `/ticket-retro`,
-shipped, see [Retrospective](#retrospective)) and a review of the project's
-CLAUDE.md (`claude-md`, command `/claude-md-review`, a later release). Both
-run on the same base: `scripts/maint.py` (a deterministic due check, the
-tickets of a window, a committed log and a local state of past runs) and the
-launcher option:
+see [Retrospective](#retrospective)) and a [review of the project's
+CLAUDE.md](#claude-md-review) (`claude-md`, command `/claude-md-review`).
+Both run on `scripts/maint.py` (a deterministic due check, the tickets of a
+window, a committed log and a local state of past runs) and the launcher
+option:
 
 ```bash
 bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py due                        # one JSON line per kind
@@ -649,13 +691,14 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint claude-md
 `models.retro` or `models.claudeMd`. It is refused while a launch of the kind
 is running or its PR is open, and takes no ticket key, `--all`, `--mode`,
 `--resume`, `--auto-approve` or `--auto-merge`. Nothing runs by itself: the
-due check is called by `/ticket` (after a merge) and `/ticket-flow` (at start
-and when a slot frees), or by a cloud schedule or a CI cron job. `due --fetch`
-runs `git fetch origin <base>` first, so a PR merged on the remote counts. The
-log, the state, the due rules, every command and the scheduling options are in
-`skills/ticket/references/maintenance.md`.
+due check is called by `/ticket` (after a merge for the retrospective, at
+kickoff for the CLAUDE.md review) and `/ticket-flow` (at start, and for the
+retrospective when a slot frees), or by a cloud schedule or a CI cron job.
+`due --fetch` runs `git fetch origin <base>` first, so a PR merged on the
+remote counts. The log, the state, the due rules, every command and the
+scheduling options are in `skills/ticket/references/maintenance.md`.
 
-#### Retrospective
+### Retrospective
 
 Every `retro.every` finished tickets (default 10; a ticket is finished when its
 `run.json` reached the base branch) a retrospective looks at what the runs
@@ -694,6 +737,54 @@ PR merged as one commit; the next retrospective sees the revert in its
 window. Details: `skills/ticket/references/maintenance.md`
 (Retrospective session) and `skills/ticket/references/guidance.md`.
 
+### CLAUDE.md review
+
+`/claude-md-review [--status] [--force] [--dry-run]` reviews the project's
+CLAUDE.md files once a week, in a maintenance session of its own, and corrects
+them only where the recent tickets and commits give evidence: a stale path or
+command, a missing rule the tickets keep running into (the same reviewer finding
+or the same `decisions.md` answer in at least two tickets), a contradiction.
+Each change names its evidence in a report. Most weeks nothing clears that bar,
+and then nothing is committed, pushed or opened.
+
+- **When.** `/ticket` (at kickoff) and `/ticket-flow` (on a real start) run
+  `maint.py due --kind claude-md` and, when the last review is `everyDays` (7)
+  days old or there was none, open the session with
+  `launch.py --maint claude-md` in a new Orca or iTerm2 tab and its own
+  worktree. They print one line and go on; a failure is only a warning. Turn the
+  check off with `claudeMd.enabled: false`; `/claude-md-review --force` still runs a
+  review by hand.
+- **What may change.** Only the targets: every tracked `CLAUDE.md` by default, or
+  the paths and globs of `claudeMd.files`; never `CLAUDE.local.md`, ticket or
+  workflow files. Text between `<!-- gated-dev: keep -->` and
+  `<!-- gated-dev: end -->`, and any section whose ATX heading contains
+  `(binding)`, is never edited; the agent lists what it would change there as
+  proposed. Each file may grow by at most 40 lines per review, and the agent
+  edits only repository facts (instructions for the stage agents go to the
+  report's notes for the retrospective).
+- **A deterministic check** (`maint.py check-claude-md`) verifies all of this
+  against the commit the review started from and gives the agent one more pass
+  when it fails. After a second failure the edits are reverted and only the
+  report is delivered ("report only").
+- **Delivery.** `claudeMd.delivery: "pr"` (default) commits the changes, the
+  report (`<workflowDir>/claude-md/<date>.md`) and the log entry on
+  `maint/claude-md-<date>`, pushes it and opens a PR whose body is the
+  findings and changes. `"merge"` (opt-in) pushes one `--no-ff` merge commit to
+  the base branch instead and falls back to a PR on a conflict, a rejected push,
+  a protected branch or a gate denial; it never forces anything.
+- **Scheduling.** Besides the local check above, a cloud scheduled task or a CI
+  cron job can run `/claude-md-review --force` weekly (set `claudeMd.enabled:
+  false` so the local check does not also launch it). With no tab to open, the
+  skill creates its own worktree and reviews in that session; the session needs
+  permission to push and open a PR.
+- **Looking first.** `--dry-run` runs the review without launching, creating a
+  worktree or changing a file: it writes the report to the scratchpad and prints
+  the findings. `--status` shows the last run and whether one is due.
+
+The rules, the check's reasons and the report layout are in
+`skills/ticket/references/maintenance.md`; the keys in
+`skills/ticket/references/config.md`.
+
 ### Notifications
 
 Launched sessions (those with `TICKET_FLOW_KEY`) show a desktop notification
@@ -713,12 +804,14 @@ stays silent.
 | Agent | Stage | Writes |
 | --- | --- | --- |
 | `gated-dev-simple-workflow:ticket-spec` | 1. spec | `spec.md` |
+| `gated-dev-simple-workflow:ticket-designer` | 1b. design (optional) | `design.md`, `design/` |
 | `gated-dev-simple-workflow:ticket-planner` | 2. plan | `plan.md` |
 | `gated-dev-simple-workflow:ticket-dev-godzilla` | 3. implement / fix, heavy work | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-dev-workhorse` | 3. implement / fix, the normal case | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-dev-pawn` | 3. implement / fix, mechanical steps only | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-reviewer` | 4. review | `review.md` |
 | `gated-dev-simple-workflow:ticket-retrospective` | retrospective (`/ticket-retro` only, not a ticket stage) | `<workflowDir>/retro/retro-<n>.md` and guidance files |
+| `gated-dev-simple-workflow:claude-md-steward` | CLAUDE.md review (not a ticket stage) | report + CLAUDE.md edits |
 
 The three dev agents share one contract and differ in model, effort and
 latitude:
@@ -898,7 +991,7 @@ and release). Binding decisions:
   in chat (a known limit).
 - **D5. Merged means Done for the pick,** even when Jira has not caught up.
 - **D6. A slot is a run that needs the pipeline.** `awaiting_plan_approval`
-  holds a slot; `done` (PR open) and the ends (`merged`, `aborted`) free it.
+  and `awaiting_design_choice` hold a slot; `done` (PR open) and the ends (`merged`, `aborted`) free it.
   `flow.max` defaults to 1.
 - **D7. Jira writes stay in `/ticket`.** `/ticket-flow` reads Jira and
   launches sessions, nothing else.
@@ -1292,7 +1385,106 @@ four things, so this release builds them once. Decisions:
   open and gives a warning on stderr, so a missing `gh` never keeps a kind
   blocked.
 
-### Retrospective (1.5.0, December 2026)
+### CLAUDE.md review (1.5.0, December 2026)
+
+CLAUDE.md is loaded into every session of a project, so a wrong line costs more
+there than anywhere else, and a stale one is rarely noticed. The first of the
+two maintenance sessions that run on the base of 1.4.0 reviews it once a week.
+Decisions:
+
+- **Conservative by construction.** The agent edits only with evidence and
+  reports instead of editing when in doubt; a review that finds nothing leaves no
+  commit, push or PR. Protected text (`<!-- gated-dev: keep -->` blocks and
+  `(binding)` sections) is never touched, and each target may grow by at most 40
+  lines.
+- **The rules are enforced by code, not only asked of the agent.**
+  `ClaudeMdCheck` compares the worktree with the commit the review started from:
+  only targets, the report and the log may change, protected blocks must stay
+  byte-identical, the budget holds, and the report has its five sections. A
+  failed check gives the agent one retry, then the review falls back to
+  report only.
+- **A session of its own, from the same base.** It reuses the due check, corpus,
+  log, state and launcher of 1.4.0; the due check at the start of `/ticket` and
+  `/ticket-flow` is a side task that only ever warns.
+- **Answered decisions.** Delivery is a PR by default and an opt-in merge commit
+  with a PR fallback; the three ways to schedule it are the local check, a cloud
+  scheduled task and a CI cron job.
+- **Interpretations** the review makes (documented in `maintenance.md`):
+  1. Targets are every tracked `CLAUDE.md` by default (`claudeMd.files: null`);
+     a list entry is a path or a `**` glob; `CLAUDE.local.md` and the ticket,
+     workflow and worktree directories are never targets; a listed entry that
+     matches nothing is reported, not an error.
+  2. The check compares with the merge base of `HEAD` and `origin/<base>` (or
+     the launch's base commit), so commits that land on the base during the
+     session are not taken for the agent's edits.
+  3. The report is `<workflowDir>/claude-md/<id>.md` and the log's `report` is
+     that repo-relative path.
+  4. A report-only delivery needs a log entry with `changed: []`, so `record`
+     got one additive flag, `--report-only`.
+  5. The skill trusts the check's `changedTargets`, not the agent's `CHANGED:`
+     line, and prints a warning when they differ.
+  6. A headless run (no Orca or iTerm2) creates its own worktree with
+     `git worktree add` and reviews in the same session; the user's checkout is
+     never switched.
+  7. A dry run runs in the current checkout, writes the report to the
+     scratchpad and runs only read-only commands.
+  8. A review with no change moves its report to the scratchpad and removes the
+     worktree; the local `maint/claude-md-*` branch stays, as in `/ticket`.
+  9. The two triggers are placed without renumbering the steps of `/ticket` and
+     `/ticket-flow` (section 3a, and a closing paragraph of step 5).
+  10. There is no config key for the budget: it is a constant (`--budget N` on
+      the command line of the check).
+- **Known limit.** Setext headings (underlined with `===`) are not recognised as
+  `(binding)` headings; use ATX headings for protected sections.
+
+### Design stage (1.6.0, December 2026)
+
+Tickets that change what a user sees were planned straight from the spec, with
+no step where the developer could look at alternatives. Decisions:
+
+- **A separate, optional stage.** `ticket-designer` runs between spec and
+  plan, writes `design.md` (two or three concepts with their states, text on
+  screen, reused components and accessibility notes, plus a recommendation) and
+  with `design.mockups` one static HTML sketch per concept. The developer picks
+  one at H8; the planner, the dev agents and the reviewer get
+  `DESIGN_CONCEPT=<letter>` and work against that concept (a departure is at
+  least an important review finding).
+- **D1: UI/UX only.** The designer owns what a user sees and does. A concept
+  that needs a data-model, API or architecture change names it under `##
+  Open questions`; that design stays with the planner.
+- **Rule order.** The first rule that applies decides: front matter `design:`,
+  then `design.when` (`always` or `never`), then, with `auto`, the spec's
+  `## Design` section in heavy mode or the kickoff judgement in medium and light
+  mode, and last the post-plan fallback (the planner's `design needed:` line in
+  `## Mode`, or a planned file that matches `design.paths`).
+- **`state.design` is written only when the question is settled.** A yes from
+  any rule writes it, and so does a no from front matter or config (final). A
+  no from the spec or the kickoff judgement writes nothing. So the guard of the
+  fallback is literal: it runs only when `state.design` is absent, it writes
+  `state.design` before the designer runs, and so it fires at most once per
+  run; the second plan's `design needed:` line is ignored.
+- **H8 offers the concepts and Abort; Revise is free text.** `AskUserQuestion`
+  takes at most four options, so a free-text answer is the change request: the
+  designer runs again with it under `FEEDBACK:` and overwrites `design.md`. No
+  round limit. `design.autoApprove` chooses the recommended concept without
+  asking unless a Revise already happened; it is recorded in `decisions.md`,
+  the run record and the PR (`not chosen by a person`).
+- **R6.** A light run that needs a design is raised to medium before the
+  designer runs, so the result is reviewed; it is recorded like every raise
+  (`modeHistory.by` is `design`).
+- **A designer scope check.** The designer may write only `design.md` and
+  `design/`. The ticket directory is untracked before plan approval, so
+  `git status` shows it as one entry; the orchestrator fingerprints the other
+  files of the directory before the designer runs and fails the stage on any
+  change to them or any path outside the directory.
+- **Flow.** `design` and `awaiting_design_choice` hold a flow slot like
+  `awaiting_plan_approval`, and a run waiting for the design choice is never
+  reported stale.
+- **`run.json` keeps version 1.** `design` (`ran`, `concept`, `revisions`,
+  `autoApproved`) is the one optional key: a record written before it existed
+  is still valid and reads as "no design stage"; the writer always writes it.
+
+### Retrospective (1.7.0, December 2026)
 
 The guidance layer had rule ids and an origin `(retro-<n>: KEY, ...)` but
 nobody to write them. The retrospective closes the loop from the run records

@@ -1,5 +1,6 @@
 """Builds and writes the run record (run.json) of a ticket from its state.json and git history."""
 
+import copy
 import json
 import re
 from collections.abc import Callable
@@ -115,6 +116,7 @@ class RunRecordWriter:
             "mode": state.get("mode") or "heavy",
             "modeHistory": self._entries(state.get("modeHistory"), self.MODE_FIELDS),
             "planAutoApproved": state.get("planAutoApproved") is True,
+            "design": self._design(state.get("design")),
             "delivery": "merge" if state.get("autoMerge") is True else "pr",
             "devTier": state.get("devTier"),
             "tasks": self._tasks(state.get("taskTiers")),
@@ -141,6 +143,20 @@ class RunRecordWriter:
         if not isinstance(entries, list):
             return []
         return [{key: entry[key] for key in fields if entry.get(key) is not None} for entry in entries if isinstance(entry, dict)]
+
+    def _design(self, design: Any) -> dict:
+        """The `design` object of the record from `state.design`; anything unusable reads as "no design"."""
+        if not isinstance(design, dict):
+            return copy.deepcopy(RunRecord.DESIGN_DEFAULT)
+        concept = design.get("concept")
+        revisions = design.get("revisions")
+        ran = design.get("needed") is True and isinstance(concept, str) and bool(concept)
+        return {
+            "ran": ran,
+            "concept": concept if ran else None,
+            "revisions": revisions if type(revisions) is int and revisions >= 0 else 0,
+            "autoApproved": design.get("autoApproved") is True,
+        }
 
     def _tasks(self, tiers: Any) -> list[dict]:
         if not isinstance(tiers, dict):

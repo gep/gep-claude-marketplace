@@ -85,14 +85,15 @@ def test_guidance_commands_parse(doc, argv):
     assert GuidanceCli.parse_args(argv)["command"] == "check"
 
 
-@pytest.mark.parametrize(("doc", "argv"), [item for item in invocations("launch") if "--maint" in item[1]], ids=lambda v: v if isinstance(v, str) else " ".join(v))
+@pytest.mark.parametrize(("doc", "argv"), [item for item in invocations("launch") if item[1][:2] == ["--maint", "retro"]], ids=lambda v: v if isinstance(v, str) else " ".join(v))
 def test_launch_maint_commands_parse(doc, argv):
     assert LaunchCli.parse_args(argv)["maint"] == "retro"
 
 
 def test_the_skill_uses_every_command_it_needs():
     commands = {argv[0] for doc, argv in invocations("maint") if doc == SKILL.parent.name}
-    assert commands == set(MaintCli.COMMANDS)
+    # check-claude-md belongs to the CLAUDE.md review, not to the retrospective.
+    assert commands == set(MaintCli.COMMANDS) - {"check-claude-md"}
     assert any("--retro" in argv for _, argv in invocations("guidance"))
     assert any(argv[:2] == ["--maint", "retro"] for _, argv in invocations("launch"))
     assert ["due", "--kind", "retro", "--fetch", "--cwd", "x"] in [argv for _, argv in invocations("maint")]

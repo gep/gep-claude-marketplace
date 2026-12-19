@@ -20,7 +20,7 @@ def test_the_readme_documents_the_retrospective():
         assert needle in README, needle
     assert "| `gated-dev-simple-workflow:ticket-retrospective` |" in README
     assert "### Retrospective" in README
-    assert "### Retrospective (1.5.0, December 2026)" in README
+    assert "### Retrospective (1.7.0, December 2026)" in README
 
 
 def test_the_readme_no_longer_says_the_maintenance_sessions_have_no_logic():
@@ -69,9 +69,9 @@ def test_plugin_json_and_catalog_agree_on_the_release():
     plugin = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     catalog = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     entry = next(p for p in catalog["plugins"] if p["name"] == plugin["name"])
-    assert plugin["version"] == "1.5.0"
+    assert plugin["version"] == "1.7.0"
     assert entry["version"] == plugin["version"]
     assert entry["description"] == plugin["description"]
-    assert catalog["metadata"]["version"] == "1.6.0"
+    assert catalog["metadata"]["version"] == "1.8.0"
     assert "/ticket-retro" in plugin["description"]
     assert "Provides the base of maintenance sessions for the retrospective" not in plugin["description"]

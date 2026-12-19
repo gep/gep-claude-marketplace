@@ -1,4 +1,4 @@
-"""The guidance contract of the six stage agents and of the orchestrator docs (PROJECT_GUIDANCE, WORKFLOW_DIR, guidance.md)."""
+"""The guidance contract of the seven stage agents and of the orchestrator docs (PROJECT_GUIDANCE, WORKFLOW_DIR, guidance.md)."""
 
 import re
 
@@ -27,8 +27,9 @@ def _section(text: str, heading: str) -> str:
 
 
 def test_agent_files_are_the_guidance_agents():
-    # The retrospective agent is not a guidance role: it writes guidance, it does not read it as PROJECT_GUIDANCE.
-    assert sorted(path.stem for path in AGENTS.glob("*.md")) == sorted([*NAMES, "ticket-retrospective"])
+    """Every stage agent takes project guidance; maintenance agents (`claude-md-steward`, `ticket-retrospective`) take none:
+    the retrospective writes guidance, it does not read it as PROJECT_GUIDANCE."""
+    assert sorted(path.stem for path in AGENTS.glob("ticket-*.md")) == sorted([*NAMES, "ticket-retrospective"])
 
 
 @pytest.mark.parametrize("name", NAMES)

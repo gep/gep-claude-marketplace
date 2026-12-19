@@ -106,6 +106,16 @@ def test_dry_run_of_claude_md_names_the_branch_by_date_and_uses_the_configured_m
     assert "claude --model opus " in field(r.stdout, "command")
 
 
+def test_a_disabled_claude_md_review_still_launches_on_request(project):
+    """`claudeMd.enabled: false` only stops the due check; `/claude-md-review --force` launches through `--maint` as always."""
+    p = project()
+    configured = LaunchProject(p.tmp / "off", config={"claudeMd": {"enabled": False}})
+    r = configured.launch("--maint", "claude-md", "--dry-run")
+    assert r.status == 0, r.stderr
+    assert re.fullmatch(rf"maint/claude-md-{DATE}", field(r.stdout, "branch"))
+    assert field(r.stdout, "command").endswith('"/claude-md-review"')
+
+
 def test_retro_takes_the_next_number_of_the_log_on_the_base_branch(project):
     p = project()
     entry = {"at": "2026-11-20T09:00:00Z", "baseCommit": origin_head(p), "report": "retro/retro-3.md", "tickets": ["PROJ-1"]}

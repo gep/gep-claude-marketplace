@@ -2,6 +2,7 @@
 
 import copy
 import json
+from typing import ClassVar
 
 from gated_dev.run_record.run_record_error import RunRecordError
 
@@ -20,6 +21,7 @@ class RunRecord:
         "mode",
         "modeHistory",
         "planAutoApproved",
+        "design",
         "delivery",
         "devTier",
         "tasks",
@@ -32,6 +34,9 @@ class RunRecord:
         "guidance",
         "pluginVersion",
     )
+    OPTIONAL_KEYS = ("design",)
+    DESIGN_KEYS = ("ran", "concept", "revisions", "autoApproved")
+    DESIGN_DEFAULT: ClassVar[dict] = {"ran": False, "concept": None, "revisions": 0, "autoApproved": False}
     MODES = ("heavy", "medium", "light")
     DELIVERIES = ("pr", "merge")
     VERDICTS = ("PASS", "CHANGES_REQUIRED")
@@ -50,16 +55,16 @@ class RunRecord:
         if type(version) is not int or version != self.VERSION:
             raise RunRecordError(f"unknown version {json.dumps(version)}; this plugin reads version {self.VERSION}")
         for key in self.KEYS:
-            if key not in data:
+            if key not in data and key not in self.OPTIONAL_KEYS:
                 raise RunRecordError(f"missing key {key}")
         for key in data:
             if key not in self.KEYS:
                 raise RunRecordError(f"unknown key {key}")
         self._check(data)
-        self._data = {key: copy.deepcopy(data[key]) for key in self.KEYS}
+        self._data = {key: copy.deepcopy(data[key]) for key in self.KEYS if key in data}
 
     def data(self) -> dict:
-        """A deep copy of the record, in the order of KEYS."""
+        """A deep copy of the record: the keys present, in the order of KEYS (`design` is absent in a record that has none)."""
         return copy.deepcopy(self._data)
 
     @property
@@ -97,6 +102,11 @@ class RunRecord:
     @property
     def plan_auto_approved(self) -> bool:
         return self._data["planAutoApproved"]
+
+    @property
+    def design(self) -> dict:
+        """The `design` object, or `DESIGN_DEFAULT` for a record without one."""
+        return copy.deepcopy(self._data.get("design", self.DESIGN_DEFAULT))
 
     @property
     def delivery(self) -> str:
@@ -151,6 +161,8 @@ class RunRecord:
         self._choice("mode", data["mode"], self.MODES)
         self._string_objects("modeHistory", data["modeHistory"])
         self._boolean("planAutoApproved", data["planAutoApproved"])
+        if "design" in data:
+            self._design(data["design"])
         self._choice("delivery", data["delivery"], self.DELIVERIES)
         self._string("devTier", data["devTier"], nullable=True)
         self._tasks(data["tasks"])
@@ -228,6 +240,13 @@ class RunRecord:
         by_stage = self._object("decisions.byStage", fields["byStage"])
         for stage, n in by_stage.items():
             self._count(f"decisions.byStage.{stage}", n)
+
+    def _design(self, value: object) -> None:
+        fields = self._object("design", value, self.DESIGN_KEYS)
+        self._boolean("design.ran", fields["ran"])
+        self._string("design.concept", fields["concept"], nullable=True)
+        self._count("design.revisions", fields["revisions"])
+        self._boolean("design.autoApproved", fields["autoApproved"])
 
     def _guidance(self, value: object) -> None:
         fields = self._object("guidance", value, ("commit", "files"))
