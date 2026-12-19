@@ -1,5 +1,6 @@
 """The documentation of the retrospective and the release metadata of the plugin."""
 
+import json
 import re
 
 from gd_testkit import GD
@@ -62,3 +63,15 @@ def test_docs_use_neutral_ticket_keys():
     for name, text in DOCS.items():
         for key in re.findall(r"\b[A-Z]{2,}-\d+\b", text):
             assert key.rsplit("-", 1)[0] in {"PROJ", "EXP", "UTF", "ISO", "SHA"}, (name, key)
+
+
+def test_plugin_json_and_catalog_agree_on_the_release():
+    plugin = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    catalog = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    entry = next(p for p in catalog["plugins"] if p["name"] == plugin["name"])
+    assert plugin["version"] == "1.5.0"
+    assert entry["version"] == plugin["version"]
+    assert entry["description"] == plugin["description"]
+    assert catalog["metadata"]["version"] == "1.6.0"
+    assert "/ticket-retro" in plugin["description"]
+    assert "Provides the base of maintenance sessions for the retrospective" not in plugin["description"]
