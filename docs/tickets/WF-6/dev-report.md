@@ -21,3 +21,20 @@ Deviations from the plan: none in approach. Local choices:
 - `prBody` is set whenever the report has every section, even when other problems reject the change; a missing report lists every section under `missingSections`.
 - `check-claude-md` calls `origin/<base>`'s head first so a missing remote branch gives the existing `git fetch` message; a HEAD without a common commit with the base is a `MaintError` asking for `--base-commit`. It returns before `MaintState` is built, so no state directory is touched.
 - `--report-only` is a value-less flag in a new `BOOLEAN_OPTIONS` table; `ENTRY_FLAGS` limits it to the `claudeMd` log key (so `record --kind retro --report-only` is "does not apply"), and with it `--changed` is a usage error and no longer required.
+
+## Task T3
+
+- Step 5: agent `claude-md-steward` (`agents/claude-md-steward.md`; `test_agent_guidance.py` narrowed to the `ticket-*` stage agents; agent tests in `test_claude_md_review_skill.py`): ad72399
+- Step 6: skill `/claude-md-review` (`skills/claude-md-review/SKILL.md`; skill tests in `test_claude_md_review_skill.py`, which provides `_text(path)` and a fence-aware `_section(text, heading)` for T4): 1d3d9d3
+
+Checks: step 5 check set (`test_agent_guidance.py`, `test_claude_md_review_skill.py`, `test_no_named_mcp.py`, `test_dev_agents.py`, `test_run_sh.py`) 63 passed; step 6 check set (`test_claude_md_review_skill.py`, `test_no_named_mcp.py`, `test_run_sh.py`, plus `test_one_class_per_file.py`, `test_agent_guidance.py`) 81 passed; `uv run ruff check .` passes; `claude plugin validate .` and `claude plugin validate plugins/gated-dev-simple-workflow` pass.
+Whole plugin suite without the issue-41 file (`env -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow --deselect plugins/gated-dev-simple-workflow/tests/test_flow_wait.py`): 1264 passed, 61 deselected; the fresh-clone run of `test_flow_wait.py` is left to the final verification.
+
+Deviations from the plan: none in approach. Local choices:
+
+- The agent's prompt contract has one optional line beyond the plan, `ANSWER:` (the developer's answer to the agent's previous `NEEDS_DECISION`), so the skill can re-spawn the agent once after asking; the agent's report date is taken from the `REPORT` file name instead of an extra `DATE=` line.
+- The agent escalates only when the review cannot be done (missing or unreadable input, a gate denial, an unwritable report); doubts about an edit go under `## Proposed, not applied`. On a second pass (`FEEDBACK:`) it may give a changed non-target file its `BASE_COMMIT` content again with its write tools; it never runs a writing git command.
+- Report only (second rejection): besides `changedTargets`, the skill also restores the other changed paths that exist at `baseCommit` (not the report or the log), then runs the check once more and requires `ok` before delivering; otherwise the run fails (section 9). `record` and `finish` always get `--base-commit <baseCommit>` (a headless run records no launch). A second `check-claude-md --report` after `record` provides `prBody` and confirms the log change.
+- Merge delivery also falls back to a PR when the base moved since `baseCommit` and changed one of the changed targets, so a person reviews the combined file; a rejected push is not retried (any push failure falls back to a PR).
+- Headless (`plain` host) with `--force` reads `maint.py status` first and stops while a review runs or its PR is open, as the launcher would.
+- The skill test parses every `maint.py" <command>` span with `MaintCli.parse_args` (an instance method, so the test builds a `MaintCli` with dummy callables).
