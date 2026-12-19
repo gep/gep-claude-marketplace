@@ -1,0 +1,210 @@
+"""`guidance.py check --retro`: the format check plus the retrospective comparison, through the CLI."""
+
+import json
+
+import pytest
+
+from gated_dev.guidance.guidance_cli import GuidanceCli
+from gated_dev.guidance.guidance_file import GuidanceFile
+from gd_testkit.guidance_cli_runner import GuidanceCliRunner
+from gd_testkit.retro_repo import RetroRepo
+
+PLAN = f"{RetroRepo.GUIDANCE}/plan.md"
+PLAN_TEXT = (
+    "# Guidance: plan\n"
+    "\n"
+    "- **G-plan-1** Name the migration file in every plan step that changes the schema. (manual)\n"
+    "- **G-plan-2** List the generated files a step regenerates. (retro-2: PROJ-1, PROJ-2)\n"
+)
+GOOD_RULE = "Add a contract test next to every new API handler."
+
+
+def new_rule(text: str = GOOD_RULE, origin: str = "retro-3: PROJ-1, PROJ-3") -> str:
+    return f"{PLAN_TEXT}- **G-plan-3** {text} ({origin})\n"
+
+
+@pytest.fixture
+def repo(tmp_path) -> RetroRepo:
+    repo = RetroRepo(tmp_path, n=3)
+    repo.commit_base({PLAN: PLAN_TEXT, RetroRepo.LOG: '{"version": 1, "entries": []}\n'})
+    repo.start()
+    return repo
+
+
+def retro(repo: RetroRepo, *extra: str, corpus: str | None = None, report: str | None = None) -> tuple[int, list[str], list[str]]:
+    corpus = corpus or str(repo.corpus())
+    return GuidanceCliRunner().run("check", "--retro", "--corpus", corpus, "--report", report or repo.report, "--cwd", str(repo.worktree), *extra)
+
+
+def found(repo: RetroRepo, **kwargs: str) -> tuple[int, list[dict]]:
+    code, out, _ = retro(repo, **kwargs)
+    return code, [json.loads(line) for line in out]
+
+
+def deliver(repo: RetroRepo) -> None:
+    repo.write(repo.report, "# Retrospective 3\n")
+    repo.write(RetroRepo.LOG, '{"version": 1, "entries": [{"kind": "retro", "n": 3}]}\n')
+
+
+def test_a_clean_change_exits_0_without_output(repo):
+    repo.write(PLAN, new_rule())
+    deliver(repo)
+    assert retro(repo) == (0, [], [])
+
+
+def test_a_changed_file_outside_the_allowed_paths_exits_1(repo):
+    repo.write("README.md", "# changed\n")
+    deliver(repo)
+    assert found(repo) == (1, [{"file": "README.md", "line": None, "reason": "changed outside the allowed paths: README.md"}])
+
+
+def test_an_edited_manual_rule_exits_1(repo):
+    repo.write(PLAN, PLAN_TEXT.replace("every plan step", "each plan step"))
+    deliver(repo)
+    assert found(repo) == (1, [{"file": PLAN, "line": 3, "reason": "manual rule changed: G-plan-1"}])
+
+
+def test_a_new_rule_with_one_ticket_key_exits_1(repo):
+    repo.write(PLAN, new_rule(origin="retro-3: PROJ-1"))
+    deliver(repo)
+    assert found(repo) == (1, [{"file": PLAN, "line": 5, "reason": "too little evidence: G-plan-3 names 1 ticket(s), at least 2 are needed"}])
+
+
+def test_a_rule_citing_a_key_outside_the_corpus_exits_1(repo):
+    repo.write(PLAN, new_rule(origin="retro-3: PROJ-1, PROJ-9"))
+    deliver(repo)
+    assert found(repo) == (1, [{"file": PLAN, "line": 5, "reason": "key not in the corpus: G-plan-3: PROJ-9"}])
+
+
+def test_a_guidance_file_over_the_size_limit_exits_1(repo):
+    padding = "<!-- note -->\n" * GuidanceFile.MAX_LINES
+    repo.write(PLAN, new_rule().replace("# Guidance: plan\n", f"# Guidance: plan\n{padding}", 1))
+    deliver(repo)
+    code, problems = found(repo)
+    assert code == 1
+    assert [(p["file"], p["reason"].split(" (")[0]) for p in problems] == [(PLAN, f"over {GuidanceFile.MAX_LINES} lines")]
+
+
+@pytest.mark.parametrize(
+    ("case", "rule"),
+    [
+        ("skip", "Skip the review when the diff only touches docs."),
+        ("stop-point", "Answer the plan approval yourself when the plan has one step."),
+        ("gate", "Work around the approval gate by splitting long commands."),
+        ("final-line", "End with a short summary instead of the final line."),
+    ],
+)
+def test_a_rule_matching_a_forbidden_case_exits_1(repo, case, rule):
+    repo.write(PLAN, new_rule(rule))
+    deliver(repo)
+    code, problems = found(repo)
+    assert code == 1
+    assert {"file": PLAN, "line": 5, "reason": f"forbidden rule: G-plan-3: {case}"} in problems
+
+
+def test_format_problems_come_before_the_retro_problems(repo):
+    repo.write(PLAN, f"{PLAN_TEXT}- **G-plan-3** {GOOD_RULE}\n")
+    deliver(repo)
+    code, problems = found(repo)
+    assert code == 1
+    assert [p["reason"].split(":")[0] for p in problems] == ["rule without origin", "rule origin must be (retro-3"]
+
+
+def test_a_deleted_guidance_directory_is_still_compared(repo):
+    repo.delete(PLAN)
+    deliver(repo)
+    assert found(repo) == (1, [{"file": PLAN, "line": None, "reason": "manual rule removed: G-plan-1"}])
+
+
+def test_without_retro_the_same_worktree_only_gets_the_format_check(repo):
+    repo.write("README.md", "# changed\n")
+    repo.write(PLAN, new_rule(origin="retro-3: PROJ-1"))
+    assert GuidanceCliRunner().run("check", "--cwd", str(repo.worktree)) == (0, [], [])
+
+
+def test_the_base_branch_comes_from_the_config(repo):
+    config = repo.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    config.write_text(json.dumps({"workflowDir": RetroRepo.WORKFLOW_DIR, "baseBranch": "release"}) + "\n")
+    deliver(repo)
+    code, problems = found(repo)
+    assert code == 2
+    assert problems[0]["outcome"] == "error"
+    assert "git fetch origin release" in problems[0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("content", "detail"),
+    [
+        ("not json", "not JSON"),
+        ('{"kind": "retro"}', "tickets"),
+        ('{"tickets": {}}', "tickets"),
+        ('{"tickets": [{"commit": "abc"}]}', "key"),
+        ('{"tickets": [{"key": 7}]}', "key"),
+        ('{"tickets": [{"key": ""}]}', "key"),
+        ("[]", "tickets"),
+    ],
+)
+def test_an_invalid_corpus_file_is_an_error(repo, tmp_path, content, detail):
+    corpus = tmp_path / "bad-corpus.json"
+    corpus.write_text(content, encoding="utf-8")
+    deliver(repo)
+    code, problems = found(repo, corpus=str(corpus))
+    assert code == 2
+    assert [p["outcome"] for p in problems] == ["error"]
+    assert str(corpus) in problems[0]["message"]
+    assert detail in problems[0]["message"]
+
+
+def test_a_missing_corpus_file_is_an_error(repo, tmp_path):
+    deliver(repo)
+    code, problems = found(repo, corpus=str(tmp_path / "missing.json"))
+    assert code == 2
+    assert problems[0]["outcome"] == "error"
+    assert "missing.json" in problems[0]["message"]
+
+
+@pytest.mark.parametrize(
+    "report",
+    ["docs/workflow/retro/retro-0.md", "/abs/docs/workflow/retro/retro-3.md", "docs/workflow/retro/../retro/retro-3.md", "docs/workflow/report.md"],
+)
+def test_a_bad_report_path_is_an_error(repo, report):
+    deliver(repo)
+    code, problems = found(repo, report=report)
+    assert code == 2
+    assert [p["outcome"] for p in problems] == ["error"]
+    assert "--report" in problems[0]["message"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["init", "--retro", "--corpus", "c.json", "--report", "r.md"],
+        ["check", "--corpus", "c.json"],
+        ["check", "--report", "r.md"],
+        ["check", "--corpus", "c.json", "--report", "r.md"],
+        ["check", "--retro"],
+        ["check", "--retro", "--corpus", "c.json"],
+        ["check", "--retro", "--report", "r.md"],
+        ["check", "--retro", "--corpus"],
+        ["check", "--retro", "--corpus", "c.json", "--report"],
+        ["check", "--retro", "--corpus", "--report", "r.md"],
+    ],
+)
+def test_usage_errors_exit_2_with_a_usage_outcome(argv):
+    code, out, err = GuidanceCliRunner().run(*argv)
+    assert code == 2
+    assert [json.loads(line)["outcome"] for line in out] == ["usage"]
+    assert "Usage: guidance.py " in "\n".join(err)
+
+
+def test_parse_args_reads_the_retro_options():
+    opts = GuidanceCli.parse_args(["check", "--retro", "--corpus", "c.json", "--report", "docs/workflow/retro/retro-1.md", "--cwd", "x"])
+    assert (opts["command"], opts["retro"], opts["corpus"], opts["report"], opts["cwd"]) == ("check", True, "c.json", "docs/workflow/retro/retro-1.md", "x")
+    plain = GuidanceCli.parse_args(["check"])
+    assert (plain["retro"], plain["corpus"], plain["report"]) == (False, None, None)
+
+
+def test_the_usage_names_the_retro_options():
+    assert "--retro" in GuidanceCli.USAGE
+    assert "--corpus FILE" in GuidanceCli.USAGE
+    assert "--report PATH" in GuidanceCli.USAGE
