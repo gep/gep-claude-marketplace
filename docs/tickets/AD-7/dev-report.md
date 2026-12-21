@@ -100,3 +100,17 @@ Run from `<WORKTREE>` in a launcher-started session, so with `env -u TICKET_FLOW
 ## Deviations from the plan
 
 Small deviations are listed per task above (T1: `run.sh`/`bootstrap.sh` details; T2: stub message path and probe; T3: see its section; T4: install command, a `### Headless runs` subsection). No decision outside the plan was needed.
+
+## Review fixes round 1
+
+Fixed (the `## Important` finding; `## Critical` was empty, `## Minor` left alone):
+
+- `plugins/gated-dev-simple-workflow/skills/ticket/references/maintenance.md` (the `## Scheduling` yaml example, workflow-level `env:` block, `PLUGIN: ${{ runner.temp }}/...`): `de1c109`. The workflow-level `PLUGIN` entry is gone. The install step now writes `PLUGIN` to `$GITHUB_ENV` right after the clone (`echo "PLUGIN=$RUNNER_TEMP/gep-claude-marketplace/plugins/gated-dev-simple-workflow" >> "$GITHUB_ENV"`). A sentence under the example says why. In `tests/test_scheduling_example.py`, the `runner.temp` assertion in `test_the_example_grants_what_the_sessions_need` is removed. A new test, `test_plugin_is_set_in_a_step_before_its_first_use`, checks three things: the example has no `${{ runner.` and no `PLUGIN:` env key; the `$GITHUB_ENV` line is present; and that line comes after the clone and before the first use of `$PLUGIN`. Before the fix, this new test failed.
+
+Verification (from `<WORKTREE>`, launcher-started session, so with `env -u TICKET_FLOW_KEY` as in the earlier runs):
+
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `uv run ruff check .`: passed.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 1765 passed.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 2432 passed, 1 skipped, 64 deselected (live markers).
