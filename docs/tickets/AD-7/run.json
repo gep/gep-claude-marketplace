@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "ticket": "AD-7",
+  "title": "Portability: project-local Python in `.gep-sw-venv` and headless maintenance",
+  "baseBranch": "main",
+  "startedAt": "2026-12-21T13:09:56Z",
+  "completedAt": "2026-12-21T15:04:49Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "godzilla",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T2",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T4",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 2,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 1,
+      "minor": 3,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 2,
+      "critical": 0,
+      "important": 0,
+      "minor": 3,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 1,
+    "byStage": {
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "guidance": {
+    "commit": null,
+    "files": []
+  },
+  "pluginVersion": "1.7.0"
+}

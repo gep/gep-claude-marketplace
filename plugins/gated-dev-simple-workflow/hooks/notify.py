@@ -10,8 +10,8 @@ import sys
 
 if sys.version_info < (3, 14):
     sys.stderr.write(
-        "Requires Python 3.14+, found %d.%d at %s. Fix: uv venv --python 3.14 ~/.venvs/gated-dev && export GATE_INFRA_PYTHON=~/.venvs/gated-dev/bin/python\n"
-        % (sys.version_info[0], sys.version_info[1], sys.executable)
+        "Requires Python 3.14+, found %d.%d at %s. Fix: bash %s\n"
+        % (sys.version_info[0], sys.version_info[1], sys.executable, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "scripts", "bootstrap.sh")))
     )
     sys.exit(3)
 

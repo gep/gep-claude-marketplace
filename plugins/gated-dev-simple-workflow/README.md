@@ -705,7 +705,10 @@ due check is called by `/ticket` (after a merge for the retrospective, at
 kickoff for the CLAUDE.md review) and `/ticket-flow` (at start, and for the
 retrospective when a slot frees), or by a cloud schedule or a CI cron job.
 `due --fetch` runs `git fetch origin <base>` first, so a PR merged on the
-remote counts. The log, the state, the due rules, every command and the
+remote counts. Outside Orca and iTerm2 there is no tab to open: `/ticket-retro
+--force` and `/claude-md-review --force` create the worktree themselves under
+`<root>/.claude/worktrees/` and run in the same session (see the CI example in
+the scheduling section of the reference). The log, the state, the due rules, every command and the
 scheduling options are in `skills/ticket/references/maintenance.md`.
 
 ### Retrospective
@@ -737,7 +740,16 @@ later commit (`null` without `gh`, with one warning). The result is passed to
 the agent and not written to `run.json`.
 
 `/ticket` and `/ticket-flow` start it themselves when it is due, without a
-stop and without waiting for it: a failure is one warning line. What it may
+stop and without waiting for it: a failure is one warning line. On a plain host
+(no Orca, no iTerm2) there is no tab, so they run it in their own session as
+`/ticket-retro --force` instead (and print `Retrospective run in this session:
+<branch> (...)`); `/ticket-retro --force` also does this when you start it by
+hand there: it creates a worktree on `maint/retro-<id>` under
+`<root>/.claude/worktrees/` from `origin/<base>`, never switches your checkout
+and records no launch. When nobody can answer a question of the retrospective (a
+CI job, a scheduled task), it takes the Abort option. The scheduling section of
+`skills/ticket/references/maintenance.md` has a tested GitHub Actions example
+that runs both maintenance kinds headless. What it may
 change: the report, the maintenance log and the files in `<workflowDir>/guidance/`.
 A rule it adds or changes names its origin `(retro-<n>: KEY, KEY)` with at
 least two tickets of the window; `(manual)` rules are never edited (changes to
@@ -817,8 +829,10 @@ comes from the event (a generic text when it has none). Sessions started
 by hand are never notified by the hook. While a session only watches its PR,
 Claude Code's idle notice fires once too. A merge sends `<KEY> merged` from
 any session. Set `GATED_DEV_NOTIFY=0` to turn all of it off. The hook needs Python >= 3.14
-(`GATE_INFRA_PYTHON`, else `python3.14`, else `python3`); without it the hook
-stays silent.
+(`GATE_INFRA_PYTHON`, else `<main checkout>/.gep-sw-venv/bin/python`, else
+`python3.14`, else `python3`; one older than 3.14 is skipped); without it the
+hook stays silent. Its message for a session without Python names
+`scripts/bootstrap.sh`.
 
 ## Agents
 
@@ -1586,9 +1600,58 @@ Decisions:
   runs missing from the first 200 of the branch also give `null`, never a false
   `false`.
 
+### Project-local Python and headless maintenance (1.9.0, December 2026)
+
+The plugin needs Python 3.14 and many machines have none on the `PATH`. The
+only options used to be an environment variable or a system install. Decisions:
+
+- **`.gep-sw-venv` in the main checkout.** `scripts/bootstrap.sh` creates
+  `<main checkout>/.gep-sw-venv` (the parent of the git common dir), not one
+  folder per worktree, so a worktree created for a ticket finds the interpreter
+  without another download. It is git-ignored through `.git/info/exclude`, like
+  the config, and a repository that is not an ordinary checkout (bare,
+  `--separate-git-dir`, a submodule) skips it: `run.sh` falls back to the
+  `PATH`, `bootstrap.sh` refuses with one line.
+- **Why `--no-bin`.** `uv python install` links `python3.14` into
+  `~/.local/bin` by default. The script passes `--no-bin` and an install dir
+  inside the folder, so it touches nothing outside `.gep-sw-venv` and `uv`'s
+  cache; it never installs `uv`, never runs `--default` and never edits a shell
+  profile. `--no-bin` exists since uv 0.8; an older uv fails with that hint.
+  `--no-config` keeps a project's `uv.toml` or `UV_PYTHON` pin out of it.
+- **`GATE_INFRA_PYTHON` does not fall through.** When it is set and unusable,
+  `run.sh` exits 3 instead of trying the folder: an explicit choice that is
+  wrong is an error, not a hint. The message names the variable, so the skills
+  do not offer to create the folder in that case.
+- **Probes with `-I -B`.** Every candidate is run once with `-I -B -c` to check
+  its version (about 30 ms), so `PYTHONPATH`, a `sitecustomize` or a stray
+  `.pyc` of the project cannot change the answer; an old `python3` is skipped
+  instead of failing later on a syntax error. Every script and the hook start
+  through `run.sh`, so the order is in one place.
+- **Ask on first use, never silently.** The skills ask once before running
+  `bootstrap.sh` (it downloads a Python); `--auto-approve` does not answer that
+  question, and the read-only modes only show the line. `launch.py
+  --ensure-config` prints which Python it found (`python: <exe> (<version>,
+  <source>)`) or why the folder is broken.
+- **A retrospective in the session on a plain host.** The launcher only opens
+  tabs in Orca or iTerm2. `/ticket-retro --force` now creates its worktree
+  itself, as `/claude-md-review --force` does, and the retro triggers of
+  `/ticket` and `/ticket-flow` use it there, so a plain terminal, a cloud task
+  or a CI job gets the retrospective instead of a `skipped` line. It blocks the
+  session while it runs, and a question nobody can answer ends as Abort. The
+  CLAUDE.md triggers stay a `skipped` line on a plain host; only the explicit
+  `/claude-md-review --force` runs headless.
+
 ## Requirements
 
-`git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook (`scripts/run.sh` takes `GATE_INFRA_PYTHON`, else `python3.14`, else `python3`; simplest: `uv venv --python 3.14 ~/.venvs/gated-dev` and `export GATE_INFRA_PYTHON=~/.venvs/gated-dev/bin/python` in your shell profile; or `brew install python@3.14` or python.org); optional `notify-send` (Linux) for notifications (silent without Python).
+`git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook; optional `notify-send` (Linux) for notifications (silent without Python).
+
+`scripts/run.sh` looks for the interpreter in this order and takes the first that is 3.14 or newer: `GATE_INFRA_PYTHON` (when set it is the only candidate), `<main checkout>/.gep-sw-venv/bin/python`, `python3.14`, `python3`. A Python older than 3.14 is skipped. Simplest, with [`uv`](https://docs.astral.sh/uv/) (0.8 or newer) installed:
+
+```bash
+bash <plugin>/scripts/bootstrap.sh --cwd <your project>   # creates <main checkout>/.gep-sw-venv with a managed Python 3.14
+```
+
+`/ticket`, `/ticket-flow` and `/launch` offer it themselves the first time they find no Python 3.14. The folder is git-ignored through `.git/info/exclude`, shared by every worktree of the clone, and `bootstrap.sh --force` rebuilds a broken one. Without `uv`, use one of the manual ways: `uv venv --python 3.14 ~/.venvs/gated-dev` and `export GATE_INFRA_PYTHON=~/.venvs/gated-dev/bin/python` in your shell profile; or `brew install python@3.14` or python.org.
 
 ## Install
 

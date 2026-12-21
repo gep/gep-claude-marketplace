@@ -156,6 +156,60 @@ def test_started_by_hand_it_launches_and_force_skips_only_the_due_check():
     assert "retro.enabled: false" in where
 
 
+def _headless() -> str:
+    where = _section("3. Where it runs")
+    assert "Host `plain`" in where
+    return where.split("Host `plain`", 1)[1]
+
+
+def test_section_0_has_the_base_branch_the_host_rule_and_the_abort_rule():
+    rules = _section("0. Rules")
+    assert "`<base>`" in rules
+    assert "git symbolic-ref --short refs/remotes/origin/HEAD" in rules
+    assert "`baseBranch`" in rules
+    assert "`TERM_PROGRAM=Orca`" in rules
+    assert "`ORCA_TERMINAL_HANDLE`" in rules
+    assert "`iTerm.app`" in rules
+    assert "`ITERM_SESSION_ID`" in rules
+    assert "`plain`" in rules
+    assert "When nobody can answer a question" in rules
+    assert "take its Abort option (section 10)" in rules
+
+
+def test_a_plain_host_runs_the_retrospective_in_this_session():
+    where = _section("3. Where it runs")
+    assert "Host `orca` or `iterm`" in where
+    assert 'launch.py" --maint retro --cwd <root>' in where.split("Host `plain`", 1)[0]
+    plain = _headless()
+    assert 'maint.py" status --cwd <root>' in plain
+    assert "`running` or `prOpen`" in plain
+    assert "`--force` never overrides" in plain
+    assert "git -C <root> fetch origin <base>" in plain
+    assert "+ 1" in plain
+    assert "`origin`" in plain
+    assert "<root>/.claude/worktrees/maint-retro-<id>" in plain
+    assert "`/.claude/worktrees/`" in plain
+    assert "git -C <root> worktree add --no-track -b maint/retro-<id> <root>/.claude/worktrees/maint-retro-<id> origin/<base>" in plain
+    assert "never switched" in plain
+    assert "section 5" in plain and "in this session" in plain
+    assert "No launch is recorded" in plain
+    assert "the retrospective runs in the new tab" in _section("3. Where it runs")
+
+
+def test_the_plain_host_steps_come_in_order():
+    plain = _headless()
+    marks = ["status", "fetch origin <base>", "+ 1", "maint-retro-<id>` exists", "`/.claude/worktrees/`", "worktree add --no-track", "section 5"]
+    positions = [plain.index(mark) for mark in marks]
+    assert positions == sorted(positions)
+
+
+def test_section_5_takes_the_worktree_of_section_3_when_headless():
+    intro = _section("5. Session input").split("\n1. ", 1)[0]
+    assert "worktree of section 3" in intro
+    assert "git rev-parse --show-toplevel" in intro
+    assert "git -C <wt> rev-parse HEAD" in _section("5. Session input")
+
+
 def test_dry_run_writes_and_delivers_nothing():
     dry = _section("4. Dry run")
     assert "scratchpad" in dry

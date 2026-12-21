@@ -5,7 +5,8 @@ of `git worktree list`). Sessions in a worktree, the launcher and `/ticket-flow`
 all read this one file. It is local and never committed. The first run of
 `/ticket`, the launcher or `/ticket-flow` in a clone adds
 `/.claude/gated-dev-simple-workflow/` to the repository's `.git/info/exclude`
-and creates the file: it moves the old `.claude/gated-dev.json` there when
+(the project-local Python of `scripts/bootstrap.sh`, `.gep-sw-venv`, sits next
+to it in the main checkout and is git-ignored the same way) and creates the file: it moves the old `.claude/gated-dev.json` there when
 that file exists, and otherwise copies the plugin's template
 [`templates/config.json`](../../../templates/config.json), which lists every
 key with its default (`null` where the default is "not set"; `keyPattern` is
@@ -246,7 +247,7 @@ rules, log and state: [maintenance.md](maintenance.md). The retrospective
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due, so neither trigger of `/ticket` or `/ticket-flow` starts it (for `retro`: after a merge, at the flow start and when a slot frees; for `claudeMd`: at kickoff and the flow start). This turns the retrospective or the weekly CLAUDE.md review off; `/ticket-retro --force` and `/claude-md-review --force` still run one, which is also how a cloud task or CI cron job starts the review. A boolean. |
+| `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due, so neither trigger of `/ticket` or `/ticket-flow` starts it (for `retro`: after a merge, at the flow start and when a slot frees; for `claudeMd`: at kickoff and the flow start). This turns the retrospective or the weekly CLAUDE.md review off; `/ticket-retro --force` and `/claude-md-review --force` still run one, which is also how a cloud task or CI cron job starts them (the CI clone has no local config, so the defaults apply there: a developer who leaves maintenance to CI sets `false` in their own clone). A boolean. |
 | `retro.every` | `10` | The retrospective is due when at least this many tickets (`run.json` records) came into the base branch since the last run. A positive integer. |
 | `retro.autoApply` | `true` | Delivery of the retrospective. `true`: one `--no-ff` merge commit (`Maint-Merge: retro-<n>`) on the base branch, no PR (a conflict or a rejected push falls back to a PR). `false`: always a PR. A boolean. |
 | `retro.outcomeDays` | `14` | Days after the merge that `run_record.py outcome` looks at (reverts, follow-up fixes, CI) for the retrospective. A positive integer. |

@@ -6,7 +6,9 @@ description: Open one new Claude Code session per ticket, each running /ticket <
 # Launch ticket sessions
 
 Script: `${CLAUDE_PLUGIN_ROOT}/scripts/launch.py` (Python 3.14+; opens tabs in
-Orca with the `orca` CLI or in iTerm2 with `osascript`). If a script prints `Requires Python 3.14+`, show that line and stop.
+Orca with the `orca` CLI or in iTerm2 with `osascript`).
+
+**No Python 3.14 (first use).** When a script exits 3 with a line starting `Requires Python 3.14+`, do not stop at once. When the line names `GATE_INFRA_PYTHON`, there is nothing to create: show it and stop. Otherwise ask with `AskUserQuestion`: **Create `.gep-sw-venv` now (recommended)** · **Abort**. `--auto-approve` does not answer this question. Create: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/bootstrap.sh" --cwd <root>` (`<root>` is the main checkout, the first `worktree` entry of `git worktree list --porcelain`; add `--force` when the line says `bootstrap.sh --force`), print its JSON line, run the failed command again and go on. Abort, a bootstrap exit 3 (no `uv`) or any other failure, or a second `Requires Python 3.14+`: show the line and stop. The question may come at the dry run of step 1, because that is the start of the launch.
 
 1. Run a dry run first and show the user what would open:
 

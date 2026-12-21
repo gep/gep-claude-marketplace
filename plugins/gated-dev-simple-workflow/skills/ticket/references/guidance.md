@@ -96,7 +96,7 @@ unexpected heading, text outside a rule, unknown file name, unreadable file.
 | 0 | No problems, or no `guidance/` directory; no output. |
 | 1 | Problems; one JSON line each. |
 | 2 | Usage error (`{"outcome": "usage", ...}`) or another failure such as an invalid `workflowDir` or a directory outside a git repository (`{"outcome": "error", ...}`). |
-| 3 | `Requires Python 3.14+` (from `run.sh`). |
+| 3 | `Requires Python 3.14+` (from `run.sh`; the line names `scripts/bootstrap.sh`, which creates `.gep-sw-venv`). |
 
 `init` creates the missing files of the five roles, each with the title and
 one comment line that shows the rule format, and prints
