@@ -32,3 +32,18 @@ Deviations from the plan:
 - Step 11: `VersionGuard`, with tests (`b552cee`, `Plan-Step: 11`). `uv run pytest release -q` gives 127 passed and `uv run ruff check .` is clean.
 
 Deviations from the plan: none. Small choices: `VersionGuard.ADVICE` holds the fixed message text; a plugin directory without a `plugin.json` at the merge-base counts as new and is not compared; a catalog that cannot be read at the merge-base is not compared either (nothing to compare with).
+
+## Task T5
+
+- Step 12: `ReleaseRun` (fetch, checkout, hard reset, plan, bump, manifest check, checks, commit, tags, atomic push, retry) and the `RacingReleaseRun` test helper, with tests (`d10c6d3`, `Plan-Step: 12`). The tests cover the exact message and tag on the remote, nothing to release, a failing check, manifest problems after the bump, checks that see the new versions, two consecutive releases, one release after two merges, the race (second attempt releases `alpha` and `beta` on top of the racing commit) and exhausted attempts (exit 1, no tags on the remote).
+- Step 13: `ReleaseCli` and the entry `release/release.py`, with tests (`3dcf422`, `Plan-Step: 13`). `pyproject.toml` gets the `UP031`/`UP036` per-file ignore for `release/release.py`, because ruff flags the version check. `uv run pytest release -q` gives 161 passed and `uv run ruff check .` is clean. `uv run python release/release.py plan` in the worktree prints an empty plan (nothing under `plugins/` changed on this branch yet) and changes no file. With Python 3.9 the entry prints the `Requires Python 3.14+` line and exits 3.
+
+Deviations from the plan, all inside the planned files:
+- Local tags from an earlier attempt are deleted **before** the fetch, not after it. Deleting them after the fetch could remove a tag of the same name that another run had already pushed, and the planner would then miss it.
+- When the manifest check or a `--check` command fails, the bumped manifests are restored with `git checkout HEAD -- <paths>`, so the working tree stays clean. There is still no commit and the exit is 1.
+- Without `--push`, `ReleaseRun` refuses to run (raises `ReleaseError`) when the manifests have uncommitted changes, because it would otherwise plan from and commit those changes.
+- Retries cover rejected pushes only. A failing fetch, a `gh api` error or a failing check ends the run with exit 1 (the CLI prints `release: ...`), as step 9 specifies.
+- `out` defaults to `None` (meaning `sys.stdout` at call time) instead of `sys.stdout` bound at definition time, so captured output works in tests. `attempts < 1` raises `ReleaseError`.
+- `push(tags)` takes the tag list and raises `ReleaseError` when the push is rejected. `RacingReleaseRun(racer, racer_pulls, *args, races=1, **kwargs)` merges a `feat:` change under `plugins/beta/` in a clone and pushes it before each of its first `races` pushes, registering the racing PR in the `FakePulls`.
+- The CLI finds the repo root with `git rev-parse --show-toplevel`, so it also works from a subdirectory. Outside a repository it exits 1 with `release: ...`. `ReleaseCli(argv, cwd, out=None, err=None)` takes optional streams.
+- The CLI tests put the `FakeGh` stub first on `PATH`, because the entry script calls `gh` by name, and they set `GIT_CEILING_DIRECTORIES`. No test reaches GitHub.
