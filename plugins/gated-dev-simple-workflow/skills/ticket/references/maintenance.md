@@ -186,12 +186,26 @@ the worktree directory exists), created from `origin/<base>`:
 - **Refused** (exit 1, nothing opened, dry run included) while a launch of the
   kind is running or its PR is open. A kind that is merely not due can still be
   launched by hand. Outside Orca and iTerm2 only `--dry-run` works, as for
-  tickets.
+  tickets; `/ticket-retro --force` and `/claude-md-review --force` do not need
+  the launcher there (see [Headless runs](#headless-runs)).
 - `--dry-run` prints the worktree, branch, model, command and
   `TICKET_FLOW_KEY`; it runs only read-only git and Orca commands and writes no
   state, no worktree and no config.
 - `--maint` combined with ticket keys, `--all`, `--mode`, `--resume`,
   `--auto-approve`, `--auto-merge` or `--ensure-config` is a usage error.
+
+### Headless runs
+
+Outside Orca and iTerm2 (a cloud task, a CI cron job, a plain terminal) there
+is no tab to open. `/ticket-retro --force` and `/claude-md-review --force`
+then create the worktree themselves, under `<root>/.claude/worktrees/` on
+`maint/<kind>-<id>` (`git worktree add --no-track -b maint/<kind>-<id>
+<root>/.claude/worktrees/maint-<kind>-<id> origin/<base>`, after `git fetch
+origin <base>`), and run in the same session; the checkout the session started
+in is never switched. The status refusal (a running launch or an open PR)
+still applies, `--force` never overrides it. No launch is recorded in the local
+state, so a second headless start in parallel is not refused as `running`;
+the branch and directory checks still give it a new `<id>`.
 
 ## Cleanup
 
@@ -313,7 +327,11 @@ Nothing in the plugin runs a session by itself. The options:
    `skipped (<error>)`). Neither ever adds a stop point: any failure (a non-zero
    exit, output that is not JSON, no Python 3.14, a launch refusal) is one
    warning line and the skill carries on as without it. Both need Orca or
-   iTerm2 to open the tab; elsewhere they are skipped with that line.
+   iTerm2 to open the tab. On a plain host (no Orca, no iTerm2) the retro
+   trigger runs the retrospective in the session itself
+   (`/ticket-retro --force`, see [Headless runs](#headless-runs)) and prints
+   `Retrospective run in this session: <branch> (...)`; the CLAUDE.md trigger is
+   still only a `skipped` line there.
 2. **A cloud scheduled task** that runs `/claude-md-review --force` once a week
    in a clone, with `claudeMd.enabled: false` in the config so that the local
    check of option 1 never also launches it. The session needs permission to
@@ -321,10 +339,67 @@ Nothing in the plugin runs a session by itself. The options:
    branch). The same works for the retrospective with `maint.py due --kind
    retro` and `/ticket-retro`.
 3. **A CI cron job** that runs the same commands in the same way, with the same
-   permissions.
+   permissions. The example below is a GitHub Actions workflow for the project
+   repository. It creates the project-local Python with `bootstrap.sh`, asks
+   `maint.py due` for each kind and, only when it is due, runs the skill with
+   `--force` in a headless session (the [headless path](#headless-runs)). The
+   CI clone has no local config, so the defaults apply; a developer who leaves
+   maintenance to CI sets `retro.enabled: false` and `claudeMd.enabled: false`
+   in their own clone, so that the local triggers of option 1 never also run it.
 
-Options 2 and 3 are documented only: the project provides the runner and its
-credentials.
+```yaml
+name: maintenance
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+env:
+  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  GH_TOKEN: ${{ github.token }}
+  PLUGIN: ${{ runner.temp }}/gep-claude-marketplace/plugins/gated-dev-simple-workflow
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Claude Code and the plugin
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          git clone --depth 1 https://github.com/gep/gep-claude-marketplace "$RUNNER_TEMP/gep-claude-marketplace"
+      - name: Create .gep-sw-venv
+        run: bash "$PLUGIN/scripts/bootstrap.sh" --cwd "$GITHUB_WORKSPACE"
+      - name: Git identity
+        run: |
+          git config user.name "maintenance"
+          git config user.email "maintenance@users.noreply.github.com"
+      - name: Retrospective
+        run: |
+          if bash "$PLUGIN/scripts/run.sh" "$PLUGIN/scripts/maint.py" due --kind retro --fetch --cwd "$GITHUB_WORKSPACE" | jq -e '.due' >/dev/null; then
+            claude -p "/gated-dev-simple-workflow:ticket-retro --force" --plugin-dir "$PLUGIN" --permission-mode acceptEdits --allowedTools "Bash Read Edit Write Glob Grep Agent Skill"
+          fi
+      - name: CLAUDE.md review
+        run: |
+          if bash "$PLUGIN/scripts/run.sh" "$PLUGIN/scripts/maint.py" due --kind claude-md --fetch --cwd "$GITHUB_WORKSPACE" | jq -e '.due' >/dev/null; then
+            claude -p "/gated-dev-simple-workflow:claude-md-review --force" --plugin-dir "$PLUGIN" --permission-mode acceptEdits --allowedTools "Bash Read Edit Write Glob Grep Agent Skill"
+          fi
+```
+
+   Nobody can answer a question in CI, so a stop point of the skill (for
+   example a failed guidance check) ends as its Abort option and the job fails
+   with it. Check the flags against `claude --help` of the version you install;
+   `-p`, `--plugin-dir`, `--permission-mode` and `--allowedTools` exist today.
+   The test `test_scheduling_example.py` checks the script paths, the `maint.py`
+   arguments, the order (bootstrap first) and the prompts, not Claude Code's
+   own syntax.
+
+Option 2 is documented only: the project provides the runner and its
+credentials. The example of option 3 is a starting point for the same.
 
 ## Retrospective session
 
@@ -333,9 +408,13 @@ retrospective over the tickets finished since the last one. Started by hand in
 the main checkout it does not work there: unless `--force` is given it runs
 `maint.py due --kind retro --fetch`, and when due (or forced) it opens the
 session with `launch.py --maint retro`; the work happens in the new tab, in a
-worktree on `maint/retro-<n>`. `--force` runs it when it is not due, also with
-`retro.enabled: false`; it never overrides a refusal (a running launch, an open
-PR of the last run).
+worktree on `maint/retro-<n>`. On a plain host (no Orca, no iTerm2) there is no
+tab: with `--force` the skill creates the worktree itself and runs the session
+in place (see [Headless runs](#headless-runs)). `--force` runs it when it is
+not due, also with `retro.enabled: false`; it never overrides a refusal (a
+running launch, an open PR of the last run). When nobody can answer a question
+(a CI job or a scheduled task), the skill takes the Abort option of that
+question.
 
 The session:
 
