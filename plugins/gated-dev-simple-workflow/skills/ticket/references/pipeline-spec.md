@@ -3,7 +3,7 @@
 ## 1. Goal
 
 A developer types `/ticket <KEY>` (or "start working on ticket <KEY>"). The
-ticket then runs through **kickoff → spec → plan → dev → review → complete**,
+ticket then runs through **kickoff → spec → (design) → plan → dev → review → complete**,
 each stage in its own subagent, in its own git worktree. After the PR is open
 the session watches it: new review feedback is addressed in a follow-up round
 (§5a), and a merge removes the worktree. With auto-merge (`autoMerge` or
@@ -14,9 +14,11 @@ its own and stops for the developer only at the points in §3.
 
 How many stages a ticket runs depends on its mode, decided once at kickoff
 ([modes.md](modes.md)): `heavy` runs spec → plan → dev → review, `medium`
-plan → dev → review, `light` plan → dev. Plan approval (H2) is a stop in
-every mode, unless plan auto-approval is turned on (`autoApprovePlan` or
-`--auto-approve`, off by default).
+plan → dev → review, `light` plan → dev. A ticket that changes what a user
+sees can also get the optional design stage before the plan (UI/UX concepts,
+one of which the developer picks at H8; SKILL.md §5a). Plan approval (H2) is a
+stop in every mode, unless plan auto-approval is turned on (`autoApprovePlan`
+or `--auto-approve`, off by default).
 
 ## 2. Principles
 
@@ -44,6 +46,7 @@ from the orchestrator, recommended option first, except H4.
 | H5 | Review loop limit (no review stage in light mode unless raised) (2 fix rounds) with critical or important findings open | Remaining findings | Accept as is · One more round · Take over manually |
 | H6 | Verification still fails after 2 dev fix attempts on the top tier (§5b), or an infrastructure blocker | Failing command and output excerpt | Retry · Skip this check (listed in the PR) · Abort |
 | H7 | Subagent failure (crash, empty result, missing file) after 1 automatic retry, or a scope-check failure | Error summary | Retry · Abort |
+| H8 | **Design ready (optional design stage; skipped only by `design.autoApprove`, see SKILL.md §5a)** | The concepts with a one-line summary each, the recommendation and why, open questions, paths of `design.md` and the mockups | The concepts (recommended first) · Abort; free text is Revise (the designer runs again with the text) |
 
 Approving the plan also authorises the run's normal actions afterwards: local
 commits, pushing the ticket branch and opening the PR, or with auto-merge
@@ -77,7 +80,7 @@ their stage file) and end with:
 
 ```
 NEEDS_DECISION
-stage: spec|plan|dev|review
+stage: spec|design|plan|dev|review
 question: <one sentence>
 context: <at most 5 lines>
 options:
@@ -102,6 +105,7 @@ Stages per mode ([modes.md §1](modes.md#1-the-modes)):
 | --- | --- | --- | --- |
 | kickoff | yes | yes | yes |
 | spec | yes | no | no |
+| design | when the rules of SKILL.md §5a say so: after the spec (its `## Design` section) | when the rules say so, at kickoff | as medium, and the mode is raised to medium (R6) |
 | plan | yes, from `spec.md` | yes, from `ticket.md`, writes the acceptance criteria | as medium |
 | dev | yes | yes | yes |
 | review | yes | yes | no, unless the mode is raised (`riskPaths` in the diff, or an explicit raise) |
@@ -114,7 +118,8 @@ The mode can be raised during the run, never lowered
 | --- | --- | --- | --- | --- |
 | kickoff | orchestrator | `ticket.md`, config | worktree, `state.json`, `decisions.md` | worktree exists, setup ran |
 | spec (heavy) | spec agent (read-only) | `ticket.md`, repo docs, code | `spec.md` (goal, context, in/out of scope, testable acceptance criteria, assumptions, open questions tagged blocking/non-blocking) | no blocking questions left |
-| plan | planner (read-only) | `spec.md` (heavy) or `ticket.md` (medium, light), `decisions.md`, repo | `plan.md` (steps with files and checks, gated operations table, verification, risks, `## Mode`; in medium and light also `## Acceptance criteria`) | **H2 approval**; then `ticket.md`, `spec.md` (when it exists), `plan.md`, `decisions.md` are committed |
+| design (optional) | designer (writes only `design.md` and `design/`) | `spec.md` (heavy) or `ticket.md`, `decisions.md`, repo UI code and design docs (`design.systemDocs`) | `design.md` (context, two or three concepts, recommendation, open questions; `Chosen: <letter>` appended by the orchestrator), with `design.mockups` one static `design/concept-<letter>.html` per concept | **H8 choice** (or `design.autoApprove`); a Revise runs the designer again |
+| plan | planner (read-only) | `spec.md` (heavy) or `ticket.md` (medium, light), `design.md` (when it exists, the chosen concept), `decisions.md`, repo | `plan.md` (steps with files and checks, gated operations table, verification, risks, `## Mode`; in medium and light also `## Acceptance criteria`) | **H2 approval**; then `ticket.md`, `spec.md` and `design.md` (with `design/`) when they exist, `plan.md`, `decisions.md` are committed |
 | dev | `ticket-dev-godzilla` / `-workhorse` / `-pawn` (all tools), one agent per task of the plan's `## Tasks`, in order, tier per task (§5b) | `plan.md`, `spec.md` (when it exists), `decisions.md` | one commit per step (`Plan-Step: N`), `dev-report.md` (a `## Task T<n>` section per task) | steps done, verification passes (2 fix attempts, then promotion or H6) |
 | review (heavy, medium) | reviewer (read-only) | diff vs base, `spec.md` (when it exists), `plan.md`, `dev-report.md` | `review.md`: critical / important / minor findings, `VERDICT: PASS|CHANGES_REQUIRED` | PASS, or H5 after 2 fix rounds |
 | complete | orchestrator | `plan.md`, `review.md` (every committed round), `state.json` | `run.json` (own commit, before the push or the auto-merge), push, PR; with auto-merge a `--no-ff` merge commit (`Ticket-Merge: <KEY>`) pushed to the base branch, no PR (conflicts: asked, or resolved in that commit with `autoResolveConflicts`) | PR open, stage `done`; auto-merge: stage `merged` |
@@ -124,7 +129,10 @@ The mode can be raised during the run, never lowered
 
 Read-only stages may change only the ticket directory (`<workflowDir>`, the
 project guidance, is outside it like any other path); the orchestrator checks
-`git status --porcelain` after them (scope check → H7). Review fix rounds run
+`git status --porcelain` after them (scope check → H7). The design stage may
+write only `design.md` and `design/` in it: the orchestrator fingerprints the
+other files of the ticket directory before the designer runs and fails the stage
+when one of them, or any path outside the directory, changed. Review fix rounds run
 the dev agent with `MODE=fix-review` (critical and important only, commits
 with `Review-Fix: <n>`; tier per §5b). Minor findings go into the PR. The reviewer runs on a
 stronger model when the diff touches `riskPaths`; in light mode that diff
@@ -137,7 +145,7 @@ runs `guidance.py check` on the worktree's `<workflowDir>/guidance/` when it
 exists; each problem is a `guidance` warning (never a stop), and a flagged
 file is not used in the run. Every stage prompt then carries
 `PROJECT_GUIDANCE=<abs path>` when the file of the stage's role (`spec`,
-`plan`, `dev` for every dev tier and mode, `review`) is usable; otherwise the
+`design`, `plan`, `dev` for every dev tier and mode, `review`) is usable; otherwise the
 line is absent. The reviewer prompt carries `WORKFLOW_DIR=<workflowDir>` when
 the branch changes files there, and the reviewer names each such path as a
 critical finding.
@@ -151,6 +159,7 @@ warning and never stops the run.
 | intake | kickoff, before the worktree | none | none; `ticket.md` is generated, the issue is assigned |
 | `started` | end of kickoff | yes | to In Progress |
 | `spec-done` | spec exit (heavy) | yes | none |
+| `design-done` | H8 answered: a concept chosen (by the developer or by `design.autoApprove`) | yes | none |
 | `plan-approved` | after H2 | yes | none |
 | `dev-done` | dev exit | yes | none |
 | `review-done` | review exit (not in light unless raised) | yes | none |
@@ -251,15 +260,16 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "branch": "PROJ-1/export-reports-as-csv",
   "worktree": "/abs/repo/.claude/worktrees/proj-1-export-reports-as-csv",
   "host": "orca | iterm | plain",
-  "stage": "spec | plan | awaiting_plan_approval | dev | review | complete | done | addressing_review | merged | aborted",
+  "stage": "spec | design | awaiting_design_choice | plan | awaiting_plan_approval | dev | review | complete | done | addressing_review | merged | aborted",
   "mode": "heavy | medium | light",
   "modeReason": "light: one area (apps/web copy), clear result, one file",
   "startedAt": "ISO-8601 (kickoff)",
   "guidanceCommit": "sha | null",
   "guidanceFiles": ["plan.md"],
-  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | developer | riskPaths | autoMerge", "stage": "awaiting_plan_approval", "reason": "...", "at": "ISO-8601" }],
+  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | design | developer | riskPaths | autoMerge", "stage": "awaiting_plan_approval | design", "reason": "...", "at": "ISO-8601" }],
   "abortedFrom": "dev",
   "reviewRound": 0,
+  "design": { "needed": true, "reason": "adds a settings screen", "by": "frontMatter | config | spec | kickoff | fallback", "concept": "A | B | C | null", "revisions": 0, "autoApproved": false },
   "devTier": "godzilla | workhorse | pawn",
   "devTierReason": "planner: 6 steps, one schema change already decided",
   "devTierHistory": [{ "from": "pawn", "to": "workhorse", "reason": "tier too low: step 3 needs a choice", "stage": "dev", "at": "ISO-8601" }],
@@ -281,6 +291,12 @@ changed `<workflowDir>/guidance/` in the worktree at kickoff (`null` when there
 is none). `guidanceFiles` lists the guidance files passed to a stage agent
 (`plan.md`, ...). A state without them counts as `startedAt: null`,
 `guidanceCommit: null` and `guidanceFiles: []`.
+
+`design` exists only once the design question is settled for the run (a rule
+said yes, or front matter or config said no); a state without it means no
+design stage ran, and leaves the post-plan fallback open (SKILL.md §5a).
+`concept` is `null` until H8 is answered, `revisions` counts the Revise
+rounds and `autoApproved` is true when `design.autoApprove` chose the concept.
 
 `tracker` exists only when a tracker is configured; every writer of
 `state.json` keeps it, as it keeps `watch`. `mode`, `modeReason` and
@@ -311,8 +327,9 @@ in this order; `version` is 1):
   "startedAt": "2026-12-01T10:00:00Z",
   "completedAt": "2026-12-01T12:30:00Z",
   "mode": "heavy",
-  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner", "stage": "awaiting_plan_approval", "reason": "..." }],
+  "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | design", "stage": "awaiting_plan_approval | design", "reason": "..." }],
   "planAutoApproved": false,
+  "design": { "ran": true, "concept": "A", "revisions": 0, "autoApproved": false },
   "delivery": "pr",
   "devTier": "workhorse",
   "tasks": [{ "task": "T1", "tier": "pawn" }],
@@ -329,7 +346,14 @@ in this order; `version` is 1):
 
 Sources: `mode`, `modeHistory`, `devTier`, `devTierHistory`, `decisions`,
 `warnings`, `startedAt` and the guidance fields come from `state.json`;
-`planAutoApproved` is `state.planAutoApproved`; `delivery` is `merge` when
+`planAutoApproved` is `state.planAutoApproved`; `design` comes from
+`state.design`: `ran` is true when the design stage ran and a concept was chosen
+(`concept` is its letter, else `null`), `revisions` counts the Revise rounds at
+the design choice and `autoApproved` is true when it was approved without
+asking; a run without `state.design` records `{ "ran": false, "concept": null,
+"revisions": 0, "autoApproved": false }`, and a record without the `design` key
+(written before it existed) is still valid and reads as that default;
+`delivery` is `merge` when
 `state.autoMerge` is true, else `pr`; `tasks` come from `taskTiers` in natural
 task order; `findings` and `reviewRounds` come from the git history of
 `review.md` in `<baseRef>..HEAD` (one entry per commit that adds or changes it,

@@ -29,6 +29,7 @@ def valid() -> dict:
         "mode": "heavy",
         "modeHistory": [{"from": "light", "to": "heavy", "by": "orchestrator", "stage": "plan", "reason": "risk path"}],
         "planAutoApproved": True,
+        "design": {"ran": True, "concept": "B", "revisions": 1, "autoApproved": False},
         "delivery": "pr",
         "devTier": "workhorse",
         "tasks": [{"task": "T1", "tier": "pawn"}, {"task": "T2", "tier": "workhorse"}],
@@ -74,6 +75,7 @@ def test_a_valid_record_exposes_every_field():
     assert record.mode == "heavy"
     assert record.mode_history == data["modeHistory"]
     assert record.plan_auto_approved is True
+    assert record.design == data["design"]
     assert record.delivery == "pr"
     assert record.dev_tier == "workhorse"
     assert record.tasks == data["tasks"]
@@ -149,9 +151,43 @@ def test_an_unknown_version_is_rejected(version):
     reject(text(data), "this plugin reads version 1")
 
 
-@pytest.mark.parametrize("key", [k for k in RunRecord.KEYS if k != "version"])
+@pytest.mark.parametrize("key", [k for k in RunRecord.KEYS if k != "version" and k not in RunRecord.OPTIONAL_KEYS])
 def test_a_missing_key_is_rejected(key):
     reject(text(mutated([key], KeyError)), f"missing key {key}")
+
+
+def test_the_design_key_is_the_only_optional_key_and_follows_plan_auto_approved():
+    assert RunRecord.OPTIONAL_KEYS == ("design",)
+    assert RunRecord.KEYS[RunRecord.KEYS.index("planAutoApproved") + 1] == "design"
+    assert RunRecord.VERSION == 1
+
+
+def test_a_record_without_design_is_valid_and_reads_as_the_default():
+    data = mutated(["design"], KeyError)
+    record = RunRecord(text(data))
+    assert RunRecord.DESIGN_DEFAULT == {"ran": False, "concept": None, "revisions": 0, "autoApproved": False}
+    assert record.design == RunRecord.DESIGN_DEFAULT
+    assert "design" not in record.data()
+    assert record.data() == data
+
+
+def test_the_design_property_returns_copies():
+    record = RunRecord(text(mutated(["design"], KeyError)))
+    record.design["ran"] = True
+    assert record.design["ran"] is False
+    assert RunRecord.DESIGN_DEFAULT["ran"] is False
+    full = RunRecord(text(valid()))
+    full.design["concept"] = "Z"
+    assert full.design["concept"] == "B"
+
+
+def test_a_design_concept_may_be_null_and_the_mode_history_may_name_design():
+    data = valid()
+    data["design"] = {"ran": False, "concept": None, "revisions": 0, "autoApproved": True}
+    data["modeHistory"] = [{"from": "light", "to": "medium", "by": "design", "stage": "design", "reason": "ui change"}]
+    record = RunRecord(text(data))
+    assert record.design["concept"] is None
+    assert record.mode_history[0]["by"] == "design"
 
 
 def test_an_unknown_key_is_rejected():
@@ -175,6 +211,16 @@ def test_an_unknown_key_is_rejected():
         (["modeHistory"], [{"from": 1}], "modeHistory[0].from: expected string"),
         (["planAutoApproved"], "yes", "planAutoApproved: expected boolean"),
         (["planAutoApproved"], 1, "planAutoApproved: expected boolean"),
+        (["design"], "yes", "design: expected object"),
+        (["design"], None, "design: expected object"),
+        (["design", "ran"], KeyError, "design: missing key ran"),
+        (["design", "extra"], 1, "design: unknown key extra"),
+        (["design", "ran"], "yes", "design.ran: expected boolean"),
+        (["design", "ran"], 1, "design.ran: expected boolean"),
+        (["design", "concept"], 3, "design.concept: expected string or null"),
+        (["design", "revisions"], -1, "design.revisions: expected non-negative integer"),
+        (["design", "revisions"], True, "design.revisions: expected non-negative integer"),
+        (["design", "autoApproved"], "no", "design.autoApproved: expected boolean"),
         (["delivery"], "push", "delivery: expected pr or merge"),
         (["devTier"], 3, "devTier: expected string or null"),
         (["tasks"], "T1", "tasks: expected list"),
@@ -270,6 +316,42 @@ def test_a_raised_mode_keeps_the_history_entry_without_its_time(repo):
     entry = {"from": "light", "to": "medium", "by": "planner", "stage": "awaiting_plan_approval", "reason": "two areas", "at": "2026-12-01T10:00:00Z"}
     record = built(repo, mode="medium", modeHistory=[entry])
     assert record["modeHistory"] == [{"from": "light", "to": "medium", "by": "planner", "stage": "awaiting_plan_approval", "reason": "two areas"}]
+
+
+def test_a_state_without_design_gives_the_default(repo):
+    assert built(repo)["design"] == RunRecord.DESIGN_DEFAULT
+
+
+def test_a_design_that_ran_is_recorded_from_the_state(repo):
+    design = {"needed": True, "reason": "r", "by": "kickoff", "concept": "A", "revisions": 2, "autoApproved": True}
+    assert built(repo, design=design)["design"] == {"ran": True, "concept": "A", "revisions": 2, "autoApproved": True}
+
+
+def test_a_design_that_was_decided_against_is_recorded_as_not_run(repo):
+    design = {"needed": False, "reason": "never", "by": "config", "concept": None, "revisions": 0, "autoApproved": False}
+    assert built(repo, design=design)["design"] == {"ran": False, "concept": None, "revisions": 0, "autoApproved": False}
+
+
+@pytest.mark.parametrize(
+    ("design", "expected"),
+    [
+        ({"needed": True, "concept": "", "revisions": 1}, {"ran": False, "concept": None, "revisions": 1, "autoApproved": False}),
+        ({"needed": True, "concept": 3}, {"ran": False, "concept": None, "revisions": 0, "autoApproved": False}),
+        ({"needed": True, "concept": "C", "revisions": -1}, {"ran": True, "concept": "C", "revisions": 0, "autoApproved": False}),
+        ({"needed": True, "concept": "C", "revisions": True}, {"ran": True, "concept": "C", "revisions": 0, "autoApproved": False}),
+        ({"needed": True, "concept": "C", "autoApproved": "yes"}, {"ran": True, "concept": "C", "revisions": 0, "autoApproved": False}),
+        ({"needed": "yes", "concept": "C"}, {"ran": False, "concept": None, "revisions": 0, "autoApproved": False}),
+        ("A", {"ran": False, "concept": None, "revisions": 0, "autoApproved": False}),
+    ],
+)
+def test_a_malformed_state_design_falls_back_to_safe_values(repo, design, expected):
+    assert built(repo, design=design)["design"] == expected
+
+
+def test_a_design_mode_raise_keeps_the_history_entry_without_its_time(repo):
+    entry = {"from": "light", "to": "medium", "by": "design", "stage": "design", "reason": "ui change", "at": "2026-12-01T10:00:00Z"}
+    record = built(repo, mode="medium", modeHistory=[entry])
+    assert record["modeHistory"] == [{"from": "light", "to": "medium", "by": "design", "stage": "design", "reason": "ui change"}]
 
 
 def test_a_tier_promotion_keeps_the_history_and_the_tasks_in_natural_order(repo):
@@ -412,6 +494,18 @@ def test_a_changed_state_rewrites_the_file_with_the_new_time(repo):
     outcome, path = writer(repo, FIRST + timedelta(hours=2)).write()
     record = RunRecord(path.read_text())
     assert (outcome, record.review_rounds, record.completed_at) == ("written", 1, "2026-12-01T14:00:00Z")
+
+
+def test_an_existing_file_without_design_is_rewritten(repo):
+    repo.write_state()
+    writer(repo).write()
+    old = json.loads(repo.run_json().read_text())
+    del old["design"]
+    repo.run_json().write_text(json.dumps(old, indent=2) + "\n")
+    outcome, path = writer(repo, FIRST + timedelta(hours=1)).write()
+    assert outcome == "written"
+    assert RunRecord(path.read_text()).design == RunRecord.DESIGN_DEFAULT
+    assert "design" in json.loads(path.read_text())
 
 
 @pytest.mark.parametrize("existing", ["not json", "[]", "{}", '{"version": 2}'])

@@ -134,7 +134,7 @@ Next: <the next stage, or "waiting for plan approval">
 Blockers: <none, or the open question or warning>
 ```
 
-Events: `started`, `spec-done`, `plan-approved`, `dev-done`, `review-done`,
+Events: `started`, `spec-done`, `design-done` (only when a design ran), `plan-approved`, `dev-done`, `review-done`,
 `pr-opened` (with the PR link; also add a remote link when the tools support
 one), `pr-feedback-addressed`, `merged` and `aborted`, plus one for every
 H-answer that changes scope.

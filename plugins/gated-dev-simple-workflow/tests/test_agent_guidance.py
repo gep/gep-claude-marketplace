@@ -1,4 +1,4 @@
-"""The guidance contract of the six stage agents and of the orchestrator docs (PROJECT_GUIDANCE, WORKFLOW_DIR, guidance.md)."""
+"""The guidance contract of the seven stage agents and of the orchestrator docs (PROJECT_GUIDANCE, WORKFLOW_DIR, guidance.md)."""
 
 import re
 

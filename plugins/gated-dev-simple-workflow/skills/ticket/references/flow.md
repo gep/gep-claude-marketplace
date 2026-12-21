@@ -46,7 +46,7 @@ status: todo
 
 ## Slots
 
-A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `plan`, `awaiting_plan_approval`, `dev`, `review`, `complete` and `addressing_review`, plus a launched ticket with no `state.json` yet. `awaiting_plan_approval` holds a slot (it waits for a person, and more work on top of an unapproved plan is not wanted). `done` (PR open, waiting for review), `merged` and `aborted` free it. `max` defaults to 1.
+A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `design`, `awaiting_design_choice`, `plan`, `awaiting_plan_approval`, `dev`, `review`, `complete` and `addressing_review`, plus a launched ticket with no `state.json` yet. `awaiting_plan_approval` and `awaiting_design_choice` hold a slot (they wait for a person, and more work on top of an unapproved plan or an unchosen design is not wanted). `done` (PR open, waiting for review), `merged` and `aborted` free it. `max` defaults to 1.
 
 ## Flow state
 
@@ -93,7 +93,7 @@ A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `p
 | `slot-free` | a slot-holding run reached `done`, `merged` or `aborted` | `key`, `status`, `stage`, `prUrl` |
 | `lost-watch` | a `done` run, PR open, watch heartbeat older than `flow.lostWatchMinutes` | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
 | `merged-orphan` | PR merged, the run (its worktree) still exists in stage `done` or `addressing_review`, and its watch is gone; never a run that is gone or an auto-merge | as `lost-watch` |
-| `stale` | a slot-holding run unchanged for `flow.staleHours` (once per run) | `key`, `stage`, `idleHours` |
+| `stale` | a slot-holding run unchanged for `flow.staleHours` (once per run; a run waiting for plan approval or for the design choice is never stale) | `key`, `stage`, `idleHours` |
 | `error` | `gh` or git failed 5 polls in a row, or the state is unreadable (exit 1) | none; the line has `message` |
 
 The driver relaunches with `launch.py --resume KEY`, which refuses a key without a run instead of starting it again. At most 3 relaunches per ticket; the next one comes back once with `capped: true` and is then left alone.

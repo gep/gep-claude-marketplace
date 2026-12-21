@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from gated_dev.launch.config_fill import ConfigFill
+from gated_dev.launch.design_config import DesignConfig
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch_error import LaunchError
 from gated_dev.maint.maint_kinds import MaintKinds
@@ -25,7 +26,7 @@ class TicketProject:
         (
             "ticketsDir", "workflowDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
             "orchestratorRules", "tracker", "flow", "autoApprovePlan", "autoMerge", "autoResolveConflicts", "mode", "modes",
-            "modeRules", "devTier", "remoteControl", "retro", "claudeMd",
+            "modeRules", "design", "devTier", "remoteControl", "retro", "claudeMd",
         )
     )
     # Keys of earlier versions: accepted in an old config and ignored (destructive-guard 3.0 has no dry run).
@@ -33,6 +34,7 @@ class TicketProject:
     DEV_TIERS = frozenset(("auto", "godzilla", "workhorse", "pawn"))
     MODEL_DEFAULTS: ClassVar[dict[str, str]] = {
         "spec": "sonnet",
+        "design": "opus",
         "plan": "opus",
         "review": "sonnet",
         "reviewRisk": "opus",
@@ -214,6 +216,7 @@ class TicketProject:
         dev_tier = raw.get("devTier", "auto")
         if dev_tier not in TicketProject.DEV_TIERS:
             raise LaunchError(f"{file}: devTier must be one of {', '.join(sorted(TicketProject.DEV_TIERS))}")
+        design = DesignConfig(raw.get("design"), file).checked()
         models = TicketProject._read_models(raw.get("models"), file)
         maintenance = MaintSettings(file).read(raw)
         return {
@@ -233,6 +236,7 @@ class TicketProject:
             "modes": modes,
             "modeRules": mode_rules,
             "devTier": dev_tier,
+            "design": design,
             "models": models,
         }
 
