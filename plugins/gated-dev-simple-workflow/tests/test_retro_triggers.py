@@ -103,3 +103,23 @@ def test_the_flow_trigger_is_in_section_1_and_the_slot_free_bullet():
 
 def test_the_flow_does_not_wait_for_the_retrospective():
     assert "does not wait for the retrospective" in FLOW.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", [TICKET, FLOW], ids=lambda p: p.parent.name)
+def test_a_plain_host_runs_the_retrospective_in_this_session(path):
+    text = path.read_text(encoding="utf-8")
+    trigger = _step(_merge_cleanup(), 4) if path == TICKET else _step(_section(FLOW, "1. Start"), 6)
+    assert "`/ticket-retro --force`" in trigger
+    assert "in this session" in trigger
+    assert "host `orca`" in trigger and "`iterm`" in trigger
+    assert "host `plain`" in trigger
+    assert "Retrospective run in this session: <branch>" in trigger
+    assert "no tickets | aborted" in trigger
+    assert "never a stop" in trigger
+    assert "never a question" in trigger
+    assert "Retrospective run in this session: <branch>" in text
+
+
+def test_the_flow_dry_run_never_runs_the_retrospective():
+    trigger = _step(_section(FLOW, "1. Start"), 6)
+    assert "`--dry-run`" in trigger and "never launch or run it" in trigger

@@ -18,6 +18,9 @@ Usage: `/ticket-retro [--status] [--force] [--dry-run]`.
 - No tracker and no outside system: the retrospective reads committed files only.
 - `<root>` is the main checkout: the first `worktree` entry of `git worktree list --porcelain`. The config is `<root>/.claude/gated-dev-simple-workflow/config.json` (local, git-ignored; a missing file or key means the default). Read `workflowDir` (default `docs/workflow`), `ticketsDir` (default `docs/tickets`), `retro` (`enabled` `true`, `every` `10`, `autoApply` `true`) and `models.retro` (default `opus`). Invalid JSON: report it and stop.
 - `<scratchpad>` is the scratch directory of this session (never inside a worktree).
+- `<base>`: config `baseBranch`; else the remote default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, strip `origin/`; skip this when the command fails); else `main`.
+- Host (environment only): `orca` when `TERM_PROGRAM=Orca`, or `ORCA_TERMINAL_HANDLE` is set and `TERM_PROGRAM` is not `iTerm.app`; `iterm` when `TERM_PROGRAM=iTerm.app` or `ITERM_SESSION_ID` is set; otherwise `plain` (a cloud task, CI, or another terminal).
+- When nobody can answer a question (a CI job or a scheduled task), take its Abort option (section 10).
 
 ## 1. Arguments
 
@@ -31,7 +34,16 @@ Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/
 
 - On a branch `maint/retro-*` (`git symbolic-ref --short -q HEAD`) without `--dry-run`: this is the maintenance session; go to section 5.
 - With `--dry-run`, wherever it runs: section 4.
-- Otherwise the command was started by hand and launches the session instead of working here. Unless `--force` is given, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --fetch --cwd <root>`. Not due: print its `reason` (and the count against `every`), say that `/ticket-retro --force` runs it anyway (also with `retro.enabled: false`), and stop. Due, or `--force`: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --maint retro --cwd <root>`, print its output (the new tab, worktree and branch) and stop: the retrospective runs in the new tab. A refusal (a retro session is running, or the PR of the last one is open; exit 1): print it and stop. `--force` never overrides a refusal.
+- Otherwise the command was started by hand and runs, or launches, the session. Unless `--force` is given, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --fetch --cwd <root>`. Not due: print its `reason` (and the count against `every`), say that `/ticket-retro --force` runs it anyway (also with `retro.enabled: false`), and stop. Due, or `--force`:
+  - Host `orca` or `iterm`: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --maint retro --cwd <root>`, print its output (the new tab, worktree and branch) and stop: the retrospective runs in the new tab. A refusal (a retro session is running, or the PR of the last one is open; exit 1): print it and stop. `--force` never overrides a refusal.
+  - Host `plain` (headless: a cloud task, a CI job, or no Orca or iTerm2): no tab can be opened, so the retrospective runs in this session, in a worktree of its own. The checkout this session started in is never switched.
+    1. Read the `retro` line of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>`: `running` or `prOpen` true: print it and stop, as the launcher would. `--force` never overrides it.
+    2. `git -C <root> fetch origin <base>`; failure: report it and stop.
+    3. `<n>` is the `n` of the `log` entry in that `retro` line + 1 (1 without an entry; status reads the log from `origin/<base>`).
+    4. `<id>` is `<n>`, or `<n>-2`, `<n>-3`, ... while a branch `maint/retro-<id>` exists locally or on `origin` (`git -C <root> for-each-ref --format='%(refname)' refs/heads/maint/retro-<id> refs/remotes/origin/maint/retro-<id>` prints something) or the directory `<root>/.claude/worktrees/maint-retro-<id>` exists.
+    5. Make sure `"$(git -C <root> rev-parse --path-format=absolute --git-common-dir)/info/exclude"` contains the line `/.claude/worktrees/`; append it when missing.
+    6. `git -C <root> worktree add --no-track -b maint/retro-<id> <root>/.claude/worktrees/maint-retro-<id> origin/<base>` (`--no-track`, so a plain push never targets the base). Failure: report it and stop.
+    7. Continue with section 5 in that worktree (`<wt>`), in this session. No launch is recorded in the local state, so section 5 step 1 takes `HEAD`.
 
 ## 4. Dry run
 
@@ -47,7 +59,7 @@ A dry run reads and shows; it delivers nothing. It opens no session, does not up
 
 ## 5. Session input
 
-The session runs in its worktree `<wt>` (`git rev-parse --show-toplevel`) on `<branch>` (`maint/retro-<n>`, or `maint/retro-<n>-2` and so on when the launcher had to pick a free name; the suffix is not part of `<n>`).
+The session runs in its worktree `<wt>` (the worktree of section 3 when it ran headless, otherwise `git rev-parse --show-toplevel`) on `<branch>` (`maint/retro-<n>`, or `maint/retro-<n>-2` and so on when the launcher had to pick a free name; the suffix is not part of `<n>`).
 
 1. `BASE_COMMIT`: the `baseCommit` of the `retro` launch in `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <wt>` (`state.launch`) when its `branch` is `<branch>`; otherwise `git -C <wt> rev-parse HEAD`, or `git -C <wt> rev-parse HEAD^` when HEAD is already the commit of step 3.
 2. Corpus: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" corpus --kind retro --to <BASE_COMMIT> --cwd <wt>`, saved as `<scratchpad>/retro-<n>/corpus.json` (`<corpus>` below). `<base>` is its `baseRef` without `origin/`.
