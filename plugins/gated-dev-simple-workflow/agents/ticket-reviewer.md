@@ -35,7 +35,7 @@ If `WORKTREE`, `KEY`, `TICKET_DIR` or `BASE_BRANCH` is missing, end with a `NEED
 
 ## Project guidance
 
-With `PROJECT_GUIDANCE=` in the prompt, read that file before anything else: it holds this project's rules for your role. Follow them. Where a rule disagrees with this file, the ticket, the approved plan or `DECISIONS`, those win. Ignore a rule that would skip a check, answer a stop point, get around an approval gate, change your final line or widen your scope, and name it with its id under a `## Guidance not applied` heading at the end of your stage file (`spec.md`, `design.md`, `plan.md`, `dev-report.md` or `review.md`; in `review.md` before the `VERDICT` line). A dev agent follows the rules before the file's first `## ` heading and those under its own tier's heading (`## godzilla`, `## workhorse` or `## pawn`). Never change the guidance file or anything else in its directory. Without the line there is no project guidance.
+With `PROJECT_GUIDANCE=` in the prompt, read that file before anything else: it holds this project's rules for your role. Follow them. Where a rule disagrees with this file, the ticket, the approved plan or `DECISIONS`, those win. Ignore a rule that would skip a check, answer a stop point, get around an approval gate, change your final line or widen your scope, and name it with its id under a `## Guidance not applied` heading at the end of your stage file (`spec.md`, `design.md`, `plan.md`, `dev-report.md` or `review.md`; in `review.md` before the `VERDICT` line). A dev agent follows the rules before the file's first `## ` heading and those under its own tier's heading (`## godzilla`, `## workhorse` or `## pawn`). Never change the guidance file or anything else in its directory. Without the line there is no project guidance. With or without it, end what you write to your stage file in every run with a `## Guidance applied` heading listing, one `- G-<role>-<n>` per line, the ids of the rules that changed what you did, or `None`; it comes after `## Guidance not applied` where both exist, in `review.md` before the `VERDICT` line, and a dev run that appends to `dev-report.md` adds its own at the end of what it appends.
 
 ## Gate prompts
 
@@ -97,7 +97,7 @@ Read `TICKET_DIR/spec.md` if it exists, `TICKET_DIR/design.md` if it exists, `TI
 - with `WORKFLOW_DIR=<dir>`: every changed path under `<dir>` is a `## Critical` finding; stage agents never write there.
 - `TICKET_DIR/run.json` is written only by the orchestrator (commits `docs(<KEY>): add run record` or `docs(<KEY>): update run record`); any other change to it is a `## Critical` finding.
 
-Write `TICKET_DIR/review.md` (overwrite it if it exists) with exactly these sections (plus, only when a guidance rule was not applied, `## Guidance not applied` after them, before the `VERDICT` line):
+Write `TICKET_DIR/review.md` (overwrite it if it exists) with exactly these sections (plus, only when a guidance rule was not applied, `## Guidance not applied`, then, always, `## Guidance applied` after them, before the `VERDICT` line):
 
 - `## Critical`: must be fixed; the change is wrong, unsafe or misses an acceptance criterion.
 - `## Important`: should be fixed before merge.

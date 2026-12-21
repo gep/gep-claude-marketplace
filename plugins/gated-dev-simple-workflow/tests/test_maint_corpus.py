@@ -1,5 +1,6 @@
 """BaseBranch and TicketCorpus on a real repository with a bare origin."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -91,6 +92,17 @@ def test_a_later_change_to_run_json_does_not_list_the_ticket_twice_or_move_it(re
     assert [t["key"] for t in after].count("PROJ-1") == 1
     # a window that starts after the first commit does not recount PROJ-1 either
     assert "PROJ-1" not in [t["key"] for t in corpus(repo).tickets(from_commit=repo.commits["PROJ-1"])]
+
+
+def test_a_window_with_version_1_and_version_2_run_records_lists_both(repo):
+    version_2 = {"version": 2, "ticket": "PROJ-3", "stages": [], "guidance": {"commit": None, "files": [], "applied": {}}}
+    repo.change_file("PROJ-3", "run.json", json.dumps(version_2) + "\n", at=at(12))
+    base = BaseBranch(repo.root, repo.run, "main")
+    versions = {key: json.loads(base.show(f"{DIR}/{key}/run.json"))["version"] for key in ("PROJ-1", "PROJ-3")}
+    assert versions == {"PROJ-1": 1, "PROJ-3": 2}
+    found = corpus(repo).tickets()
+    assert [t["key"] for t in found] == ["PROJ-1", "PROJ-2", "PROJ-3"]
+    assert all(f"{DIR}/{t['key']}/run.json" in t["files"] for t in found)
 
 
 def test_a_run_json_added_again_counts_at_its_newest_addition(repo):

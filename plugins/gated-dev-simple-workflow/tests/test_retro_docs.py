@@ -23,6 +23,19 @@ def test_the_readme_documents_the_retrospective():
     assert "### Retrospective (1.7.0, December 2026)" in README
 
 
+def test_the_readme_documents_the_richer_run_record():
+    for needle in ("run_record.py outcome", "retro.outcomeDays", "## Guidance applied", "guidance.applied", "### Richer run record (1.8.0, December 2026)", "(until 1.8.0, see below)"):
+        assert needle in README, needle
+    assert '"outcomeDays": 14' in README
+
+
+def test_claude_md_describes_the_richer_run_record():
+    assert "## Guidance applied" in CLAUDE_MD
+    assert "run_record.py outcome" in CLAUDE_MD
+    assert "retro.outcomeDays" in CLAUDE_MD
+    assert "reader accepts 1 and 2" in CLAUDE_MD
+
+
 def test_the_readme_no_longer_says_the_maintenance_sessions_have_no_logic():
     assert "none of their own\nlogic" not in README
     assert "later kinds" not in README.lower()
@@ -42,6 +55,14 @@ def test_config_reference_says_what_auto_apply_does():
     assert "merge commit" in row
     assert "PR" in row
     assert "neither trigger" in CONFIG
+
+
+def test_config_reference_documents_retro_outcome_days():
+    row = next(line for line in CONFIG.splitlines() if line.startswith("| `retro.outcomeDays`"))
+    assert row.split("|")[2].strip() == "`14`"
+    assert "run_record.py outcome" in row
+    assert "positive integer" in row
+    assert CONFIG.count('"outcomeDays": 14') >= 2  # both JSON snippets with `retro`
 
 
 def test_maintenance_reference_documents_the_retrospective_session():
@@ -69,9 +90,12 @@ def test_plugin_json_and_catalog_agree_on_the_release():
     plugin = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     catalog = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     entry = next(p for p in catalog["plugins"] if p["name"] == plugin["name"])
-    assert plugin["version"] == "1.7.0"
+    assert plugin["version"] == "1.8.0"
     assert entry["version"] == plugin["version"]
     assert entry["description"] == plugin["description"]
-    assert catalog["metadata"]["version"] == "1.8.0"
+    assert catalog["metadata"]["version"] == "1.9.0"
+    assert "stage times" in plugin["description"]
+    assert "after the merge" in plugin["description"]
+    assert "Commits a small run record (run.json) per finished ticket for later retrospectives." not in plugin["description"]
     assert "/ticket-retro" in plugin["description"]
     assert "Provides the base of maintenance sessions for the retrospective" not in plugin["description"]

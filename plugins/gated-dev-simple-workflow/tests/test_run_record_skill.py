@@ -39,13 +39,13 @@ def _step(section: str, number: int) -> str:
 
 def test_rules_everywhere_keep_the_new_state_keys_and_name_the_script():
     rules = _text(SKILL).split("Rules that hold everywhere:")[1].split("## 0. Configuration")[0]
-    for needle in ("`startedAt`", "`guidanceCommit`", "`guidanceFiles`", "`scripts/run_record.py`"):
+    for needle in ("`startedAt`", "`guidanceCommit`", "`guidanceFiles`", "`stageRuns`", "`scripts/run_record.py`"):
         assert needle in rules, needle
 
 
 def test_kickoff_writes_started_at_and_the_guidance_commit():
     step = _step(_section(_text(SKILL), "3. Kickoff"), 6)
-    for needle in ("`startedAt`", "`guidanceCommit`", "`guidanceFiles: []`", "log -1 --format=%H -- <workflowDir>/guidance/"):
+    for needle in ("`startedAt`", "`guidanceCommit`", "`guidanceFiles: []`", "`stageRuns: []`", "log -1 --format=%H -- <workflowDir>/guidance/"):
         assert needle in step, needle
 
 
@@ -194,3 +194,78 @@ def test_pipeline_spec_shape_block_lists_exactly_the_record_keys_in_order():
 def test_no_new_config_key():
     template = json.loads(_text(GD / "templates" / "config.json"))
     assert not any("run" in key.lower() and "record" in key.lower() for key in template)
+
+
+def _prompt() -> str:
+    return _subsection(_section(_text(SKILL), "4. Stage prompt and result handling"), "Prompt")
+
+
+def _stage_runs_paragraph() -> str:
+    text = _prompt()
+    assert "**Stage runs.**" in text
+    return text.split("**Stage runs.**")[1].split("\n\n")[0]
+
+
+def test_prompt_has_a_stage_runs_paragraph_after_the_spawn_sentence():
+    text = _prompt()
+    assert text.index("Foreground only.") < text.index("**Stage runs.**") < text.index("**Project guidance**")
+
+
+def test_stage_runs_paragraph_names_the_entry_and_the_rules():
+    paragraph = _stage_runs_paragraph()
+    for needle in (
+        "`state.stageRuns`",
+        "`startedAt`",
+        "`finishedAt`",
+        "`model`",
+        "`tier`",
+        "`tokens`",
+        "`fix-review`",
+        "`fix-pr`",
+        "section 9b",
+        "never estimate",
+        "`null`",
+        "section 9a step 2",
+    ):
+        assert needle in paragraph, needle
+
+
+def test_pipeline_spec_state_block_has_stage_runs():
+    text = _text(PIPELINE_SPEC)
+    state_block = next(block for block in re.findall(r"```json\n(.*?)```", text, re.DOTALL) if '"guidanceFiles"' in block)
+    assert '"stageRuns"' in state_block
+    assert "`stageRuns`" in text
+    assert "counts as `[]`" in text
+
+
+def _record_block() -> dict:
+    blocks = re.findall(r"```json\n(.*?)```", _text(PIPELINE_SPEC), re.DOTALL)
+    return json.loads(next(block for block in blocks if '"pluginVersion"' in block))
+
+
+def test_pipeline_spec_record_block_is_version_2_with_stages_and_applied_guidance():
+    record = _record_block()
+    assert record["version"] == RunRecord.VERSION == 2
+    assert len(record["stages"]) >= 1
+    assert all(tuple(stage) == RunRecord.STAGE_KEYS for stage in record["stages"])
+    assert tuple(record["guidance"]) == ("commit", "files", "applied")
+
+
+def test_pipeline_spec_describes_the_version_2_sources_reader_and_outcome():
+    text = _subsection(_text(PIPELINE_SPEC), "Run record (`run.json`)")
+    for needle in (
+        "`state.stageRuns`",
+        "`## Guidance applied`",
+        "`guidance.applied`",
+        "`stages: []`",
+        "`guidance.applied: {}`",
+        "versions 1 and 2",
+        "`run_record.py outcome`",
+        "`retro.outcomeDays`",
+        "`Ticket-Merge:`",
+        "`ciFailedAfterMerge`",
+        "`reverted`",
+        "`followUpFixes`",
+    ):
+        assert needle in text, needle
+    assert "never written to `run.json`" in text
