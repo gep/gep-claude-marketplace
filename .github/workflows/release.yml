@@ -1,0 +1,54 @@
+name: release
+
+# Versions are set here, after the merge, never in a pull request (the
+# `version-guard` job of test.yml enforces that). The run reads the first-parent
+# history of main, derives one bump per changed plugin from the merged pull
+# requests, commits `chore(release): ...`, tags `<plugin>/vX.Y.Z` and pushes
+# commit and tags together (git push --atomic).
+#
+# Token decision: the built-in GITHUB_TOKEN with `contents: write` pushes to
+# main, which has no branch protection today. Pushes made with GITHUB_TOKEN
+# start no new workflow runs, so the release commit does not trigger itself;
+# the `if:` below is a second guard for a later switch to an app token.
+# `[skip ci]` is not used. If main is protected later, the push is rejected and
+# the run fails visibly after its attempts: see "Releases" in the README for the
+# GitHub App token fallback.
+
+on:
+  push:
+    branches: [main]
+  # Re-run a release that failed.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          uv run python release/release.py run --repo "$GITHUB_REPOSITORY" --branch main --push --attempts 3 --check "jq -e . .claude-plugin/marketplace.json" --check "uv run pytest -q -p no:cacheprovider release/tests/test_manifests_agree.py"

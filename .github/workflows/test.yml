@@ -20,6 +20,27 @@ jobs:
           jq -e . .claude-plugin/marketplace.json > /dev/null
           for f in plugins/*/.claude-plugin/plugin.json; do jq -e . "$f" > /dev/null; done
 
+  # Versions are set by the release workflow after the merge; a pull request
+  # must not change them (the bot's own release commit is exempt). The
+  # expressions go through env:, never into the script.
+  version-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Check that no version changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTOR: ${{ github.actor }}
+        run: python -I release/release.py guard --base "$BASE_SHA" --head "$HEAD_SHA" --actor "$ACTOR"
+
   python:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest

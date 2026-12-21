@@ -77,6 +77,8 @@ Full description, diagrams and configuration:
 .claude-plugin/
   marketplace.json       # Marketplace catalog
 plugins/<name>/          # One directory per plugin
+release/                 # Release tooling and its tests (not a plugin)
+.github/workflows/       # test.yml (tests, version guard), release.yml
 ```
 
 ## Add a plugin
@@ -89,15 +91,73 @@ In Claude Code, add this repository as a marketplace:
 
 1. Create a directory for the plugin.
 2. Add a `.claude-plugin/plugin.json` manifest with a unique plugin name,
-   version, and description.
+   description, and the plugin's first version (the only version you set by
+   hand).
 3. Add the plugin to `.claude-plugin/marketplace.json`, using a relative
    `source` path to its directory.
 4. Put skills in `skills/<skill-name>/SKILL.md` within the plugin. Each
    `SKILL.md` needs YAML frontmatter with a `name` and `description`.
-5. Keep the plugin and marketplace versions and descriptions up to date, then
-   validate the JSON manifests before submitting.
+5. Keep the descriptions in `plugin.json` and the catalog entry equal, never
+   change a version afterwards (see [Releases](#releases)), then validate the
+   JSON manifests before submitting.
 
 After a plugin has been added to the catalog, install it with
 `/plugin install <plugin-name>@gep-claude-marketplace`. Plugins can also
 provide other Claude Code extensions, such as commands, agents, hooks, and MCP
 server configuration.
+
+## Releases
+
+Versions are set by CI after a merge, never in a pull request. The `release`
+workflow (`.github/workflows/release.yml`) runs on every push to `main`, one run
+at a time (a later push waits, nothing is cancelled). It reads the first-parent
+history of `main`, finds the pull request of each commit, and for every plugin
+with changes since its last release it raises `version` in `plugin.json` and in
+the catalog entry. It commits `chore(release): <plugin> vX.Y.Z` and pushes the
+commit together with one tag `<plugin>/vX.Y.Z` per released plugin
+(`git push --atomic`).
+
+**Bump level.** Set by a label on the pull request:
+
+| Label | Effect |
+| --- | --- |
+| `release:major` | `X+1.0.0` |
+| `release:minor` | `X.Y+1.0` |
+| `release:patch` | `X.Y.Z+1` |
+| `release:none` | no release for that pull request |
+
+With several labels the highest wins. Without a label the title decides: a
+conventional prefix with `!` (`feat!:`, `fix(scope)!:`) is major, `feat` is
+minor, anything else (including a title without a prefix) is patch. A plugin
+takes the highest level among its merged pull requests since the last release.
+
+**What releases a plugin.** Only changes under `plugins/<name>/`. Changes to the
+repo README, `CLAUDE.md`, CI, `docs/tickets/` or `release/` release nothing.
+`metadata.version` of the catalog moves once per release run, at the highest
+level among the plugins released in that run, and not at all when nothing is
+released.
+
+**Last release.** The highest tag `<plugin>/vX.Y.Z` merged into `main`. Before
+the first tag exists, it is the newest commit on `main` that changed the
+plugin's `version`.
+
+**Moved `main`.** If `main` moves while a release runs, the push is rejected and
+the run starts again from the new head (up to three attempts). Nothing is
+pushed partly: commit and tags go together. To re-run a failed release, start
+the `release` workflow by hand (`workflow_dispatch`).
+
+**Pull request guard.** The `version-guard` job of `test.yml` fails a pull
+request that changes a `version` (in a `plugin.json`, a catalog entry or
+`metadata.version`) relative to the point where it branched off `main`. A new
+plugin may bring its first version.
+
+**Labels.** The four labels must exist in the GitHub repository once; a
+maintainer creates them, for example `gh label create release:minor`. Without
+labels the title prefix still decides.
+
+**Token.** The workflow pushes with the built-in `GITHUB_TOKEN`
+(`permissions: contents: write`), which works while `main` has no branch
+protection or rulesets. If protection is added later, create a GitHub App that
+may bypass it, mint its token in the job with `actions/create-github-app-token`
+and pass it to `actions/checkout` (`token:`). An app token does start workflows,
+so the `chore(release):` skip in `release.yml` then prevents a loop.

@@ -84,7 +84,9 @@ uv run pytest -m live_jev                                  # optional: tests aga
 
 `destructive-guard` needs Python >= 3.14 (standard library only; tests: `uv run pytest plugins/destructive-guard`). Keep existing tests green and add tests with every behaviour change. `gated-dev-simple-workflow` needs Python >= 3.14 too (launcher, PR watcher, notification hook; tests: `uv run pytest plugins/gated-dev-simple-workflow`); tests also cover the text of its skills and agents (Markdown), for example `tests/test_retro_skill.py`.
 
-All tests live in the plugin they test (`plugins/<name>/tests/`), each with its own `conftest.py` and helper package (`dg_testkit`, `gd_testkit`); the repo root has no tests. The two helper packages are copies where they overlap (`isolated_env`, `fake_bin`, `pythons`, `entry_stubs`), so each plugin's tests run on their own.
+All tests live in the plugin they test (`plugins/<name>/tests/`), each with its own `conftest.py` and helper package (`dg_testkit`, `gd_testkit`); the repo root has no other tests. The two helper packages are copies where they overlap (`isolated_env`, `fake_bin`, `pythons`, `entry_stubs`), so each plugin's tests run on their own.
+
+The release tooling (`release/`, not a plugin and not in the catalog) keeps its tests in `release/tests/` with the helper package `rl_testkit`; `uv run pytest release` runs them.
 
 ## Adding or changing a plugin
 
@@ -95,7 +97,13 @@ Every plugin lives in two places that must stay in sync:
    - Agents in `agents/`, hooks in `hooks/hooks.json` (reference files via `${CLAUDE_PLUGIN_ROOT}`); commands and MCP config are also allowed.
 2. **Catalog entry** in `.claude-plugin/marketplace.json` under `plugins`, with `source: "./plugins/<name>"` and the same `version` and `description`.
 
-When a plugin changes, bump its `version` and update its description in **both** `plugin.json` and the catalog entry, and bump `metadata.version` in `marketplace.json`.
+## Versions (binding)
+
+- Never change a semver version by hand: not in `plugin.json`, a catalog entry or `metadata.version` of `marketplace.json`, and not in code, tests, docs or PRs. The release workflow (`.github/workflows/release.yml`, `release/release.py`) sets them on `main` after each merge, with per-plugin tags `<plugin>/vX.Y.Z`. The `version-guard` CI job fails a PR that changes one.
+- The level comes from the merged PR: a label `release:major`, `release:minor`, `release:patch` or `release:none` when the default is wrong; otherwise the title prefix (`feat` minor, `type!:` major, anything else patch). Only changes under `plugins/<name>/` release that plugin; `metadata.version` moves once per release.
+- A new plugin brings its first version in `plugin.json` and the catalog entry; after that only the workflow changes it.
+- Descriptions still change in the PR, in `plugin.json` and the catalog entry together.
+- Tests compare versions with each other and check the `X.Y.Z` format, never an exact number. A new "Design decisions and history" heading names the month, not a version; existing headings keep theirs.
 
 ## Git
 
