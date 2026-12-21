@@ -126,7 +126,8 @@ class RunRecordWriter:
             "decisions": self._decisions(state.get("decisions")),
             "warnings": self._entries(state.get("warnings"), self.WARNING_FIELDS),
             "prFeedbackRounds": self._feedback_rounds(top, prefix),
-            "guidance": {"commit": state.get("guidanceCommit"), "files": sorted(set(state.get("guidanceFiles") or []))},
+            "stages": [],
+            "guidance": {"commit": state.get("guidanceCommit"), "files": sorted(set(state.get("guidanceFiles") or [])), "applied": {}},
             "pluginVersion": json.loads(self.plugin_json.read_text(encoding="utf-8"))["version"],
         }
         return PathScrubber(top, self.home).value(self._rebased(record, state.get("worktree"), top))
