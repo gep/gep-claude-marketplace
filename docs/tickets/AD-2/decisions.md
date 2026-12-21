@@ -11,3 +11,15 @@ Answer: Real tickets, no simulation: the loop runs in the developer's sessions (
 Question: plan approval
 
 Answer: auto-approved (config)
+
+## 2026-12-21T21:55:36Z (review)
+
+Question: defect issues
+
+Answer: Yes: issues #70 to #76 created (01 to 07 in order)
+
+## 2026-12-21T21:55:36Z (review)
+
+Question: report path
+
+Answer: Keep the path, accept
