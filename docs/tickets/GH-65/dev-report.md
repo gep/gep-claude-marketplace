@@ -13,3 +13,15 @@ Deviations from the plan: none. `ruff format` is not used in this repo (the exis
 - Step 6: `Manifests` and the `ManifestCopy` test helper, with tests (`706e533`, `Plan-Step: 6`). `uv run pytest release -q` gives 75 passed and `uv run ruff check .` is clean. No `version` value in the real manifests changed.
 
 Deviations from the plan: none. Small choices: `Manifests.plugins()` lists only directories with a `plugin.json`, while `problems()` also reports a `plugins/<dir>` without one; `apply()` writes only files whose version actually changes and raises `ReleaseError` for a plugin without a catalog entry.
+
+## Task T3
+
+- Step 7: `ReleasePlan` (versions, metadata, commit message, tags, `as_json`), with tests (`e21a2c3`, `Plan-Step: 7`).
+- Step 8: `GitRunner`, `MergedCommit`, `LastRelease`, `MainHistory` and the `ReleaseRepo` test helper, with tests (`751577d`, `Plan-Step: 8`).
+- Step 9: `GitHubPulls` and the `FakeGh` test helper, with tests (`28f4bdb`, `Plan-Step: 9`). `uv run pytest release -q` gives 105 passed and `uv run ruff check .` is clean.
+
+Deviations from the plan:
+- The module of `GitHubPulls` is `release/marketplace_release/git_hub_pulls.py`, not `github_pulls.py`: `test_one_class_per_file.py` requires the module name to follow the class name (`GitHubPulls` -> `git_hub_pulls`). Import it as `marketplace_release.git_hub_pulls`. The test file keeps the name `test_github_pulls.py`.
+- `GitRunner` takes an optional second argument `env` (an overlay on the process environment) so tests can run git with an isolated config; `GitRunner(cwd)` works as planned. `run()` also takes an optional `stdin=` (for `git commit -F -` in step 12) and returns stdout unstripped. `ReleaseRepo.runner()` returns a `GitRunner` with the isolated env, and `ReleaseRepo.env` holds the overlay for subprocesses.
+- `ReleaseRepo` has two extra helpers, `set_version(plugin, version, subject)` and `set_description(plugin, text, subject)`, and `clone(path)` returns a `ReleaseRepo` on the clone.
+- `FakeGh` answers per sha with `pulls(sha, entries)`, `raw(...)` and `fail(sha)`; a sha without an answer gets `[]`. `calls()` gives the recorded argv lists.
