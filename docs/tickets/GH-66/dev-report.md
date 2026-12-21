@@ -63,3 +63,35 @@ None
 ## Guidance applied
 
 None
+
+## Steps done
+
+- Step 1, `ClaudeMdLimit` class: `7610a0c`
+- Step 2, `over-limit` problem in `check-claude-md`: `99e8770`
+- Step 3, `maint.py check-claude-md-limit`: `992ee89`
+- Step 4, CLAUDE.md review: `fbfa189`
+- Step 5, the limit in the agent instructions: `8ae2bc1`
+- Step 6, limit check in `/ticket`: `d82c953`
+- Step 7, binding rule in the root `CLAUDE.md` (102 lines) and CI step: `010c612`
+- Step 8, documentation: `d358ba9`
+- Step 9, plugin description in `plugin.json` and the catalog entry: `7f2e01d`
+
+## Verification
+
+Run at `7f2e01d`.
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 2751 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: passed.
+- `jq -e . .claude-plugin/marketplace.json`: exit 0.
+- `bash plugins/gated-dev-simple-workflow/scripts/run.sh plugins/gated-dev-simple-workflow/scripts/maint.py check-claude-md-limit --ref HEAD`: `{"command": "check-claude-md-limit", "outcome": "ok"}`, exit 0.
+
+## Deviations from the plan
+
+- Tasks T1 to T3: see their sections above.
+- Step 9 took the plan's second branch. Issue 65 is merged into `origin/main` (release `343943d`), where the root `CLAUDE.md` forbids changing a version by hand. No version was changed, only the two descriptions; `test_retro_docs.py` is untouched (the base branch no longer pins versions); the README history heading names the month only.
+- Not part of the plan, needed before the merge: the ticket branch is behind `origin/main`, so its own `CLAUDE.md` still shows the old version rule. A dry-run merge (`git merge-tree`) conflicts in `plugins/gated-dev-simple-workflow/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` only, because the base changed the `version` line next to the changed `description` line. Resolution: keep the base branch's versions and this branch's descriptions. On a scratch copy of the tree merged that way, `release/tests` and the doc tests of the plugin passed (345 tests) and `CLAUDE.md` has 110 lines. The branch itself was not merged.
+
+## Guidance applied
+
+None
