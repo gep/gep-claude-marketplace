@@ -1,0 +1,137 @@
+{
+  "version": 2,
+  "ticket": "GH-66",
+  "title": "CLAUDE.md never exceeds 200 lines (unbreakable rule)",
+  "baseBranch": "main",
+  "startedAt": "2026-12-21T21:07:51Z",
+  "completedAt": "2026-12-21T22:28:11Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "workhorse",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T4",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 1,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 0,
+      "minor": 3,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 2,
+    "byStage": {
+      "complete": 1,
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-21T21:07:56Z",
+      "finishedAt": "2026-12-21T21:09:04Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-21T21:09:11Z",
+      "finishedAt": "2026-12-21T21:18:39Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-21T21:18:52Z",
+      "finishedAt": "2026-12-21T21:32:22Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-21T21:32:28Z",
+      "finishedAt": "2026-12-21T21:34:19Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-21T21:34:19Z",
+      "finishedAt": "2026-12-21T21:43:45Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 4,
+      "startedAt": "2026-12-21T21:43:46Z",
+      "finishedAt": "2026-12-21T21:58:44Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-21T21:58:44Z",
+      "finishedAt": "2026-12-21T22:14:09Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "d7727e4294a6030d8db0931d07f186af14f29513",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.9.0"
+}
