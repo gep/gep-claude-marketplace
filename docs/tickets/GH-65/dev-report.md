@@ -25,3 +25,10 @@ Deviations from the plan:
 - `GitRunner` takes an optional second argument `env` (an overlay on the process environment) so tests can run git with an isolated config; `GitRunner(cwd)` works as planned. `run()` also takes an optional `stdin=` (for `git commit -F -` in step 12) and returns stdout unstripped. `ReleaseRepo.runner()` returns a `GitRunner` with the isolated env, and `ReleaseRepo.env` holds the overlay for subprocesses.
 - `ReleaseRepo` has two extra helpers, `set_version(plugin, version, subject)` and `set_description(plugin, text, subject)`, and `clone(path)` returns a `ReleaseRepo` on the clone.
 - `FakeGh` answers per sha with `pulls(sha, entries)`, `raw(...)` and `fail(sha)`; a sha without an answer gets `[]`. `calls()` gives the recorded argv lists.
+
+## Task T4
+
+- Step 10: `ReleasePlanner` and the `FakePulls` test helper, with tests (`dfceb6a`, `Plan-Step: 10`).
+- Step 11: `VersionGuard`, with tests (`b552cee`, `Plan-Step: 11`). `uv run pytest release -q` gives 127 passed and `uv run ruff check .` is clean.
+
+Deviations from the plan: none. Small choices: `VersionGuard.ADVICE` holds the fixed message text; a plugin directory without a `plugin.json` at the merge-base counts as new and is not compared; a catalog that cannot be read at the merge-base is not compared either (nothing to compare with).
