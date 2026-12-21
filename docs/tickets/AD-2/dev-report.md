@@ -36,3 +36,21 @@ Defect candidates of the plan checked against the evidence: kept 7 (helper `TICK
 ## Guidance applied
 
 None
+
+## Review fixes round 1
+
+- `docs/workflow/dogfood-1.md:95` (Important, AC5): the 7 `draft:` cells of `## Defects` now carry the issue numbers #70 to #76 (01=#70 to 07=#76, as in the decisions), the draft files are kept, and a line after the table says the issues are filed. Commit `8c04456`. The same commit also updates the wording of failure 4 (defect #4): the review of round 1 saw the `WORKFLOW_DIR` finding as `## Critical` and the developer accepted it at H5, so "not yet seen in a review" is gone.
+- Critical finding (`docs/workflow/dogfood-1.md:1`, `WORKFLOW_DIR`): not fixed on purpose; the developer accepted it and the report stays at `docs/workflow/dogfood-1.md`.
+- Minor `dev-report.md:38` (Guidance applied `None`): left as `None`. G-plan-1 is a plan-role rule (`docs/workflow/guidance/plan.md`); the dev guidance file `docs/workflow/guidance/dev.md` holds no rule. The dev ran the pytest command the way the plan wrote it, so G-plan-1 acted through the plan and not through the dev's own reading, and it changed nothing in what the dev did.
+- Minor `dogfood-1.md:13` (verdict on one rule): no change needed, as the review says.
+
+### Verification
+
+- `bash plugins/gated-dev-simple-workflow/scripts/run.sh plugins/gated-dev-simple-workflow/scripts/guidance.py check --cwd <WORKTREE>`: exit 0.
+- `git diff --name-only origin/main...HEAD`: only `docs/workflow/dogfood-1.md` and paths under `docs/tickets/AD-2/`; no plugin file.
+- Hygiene grep on `dogfood-1.md`: no hit.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow -q`: `1967 passed in 341.27s`.
+
+### Guidance applied
+
+None
