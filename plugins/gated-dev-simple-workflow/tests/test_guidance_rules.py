@@ -64,3 +64,19 @@ def test_normalised_is_the_same_for_the_same_rule_wrapped_differently():
     assert one.normalised == wrapped.normalised == "**G-plan-1** Split big tasks in two. (manual)"
     other = rules("plan", "# Guidance: plan\n\n- **G-plan-1** Split big tasks in three. (manual)\n")[0]
     assert other.normalised != one.normalised
+
+
+def test_origin_bootstrap_and_its_evidence():
+    text = "# Guidance: plan\n\n- **G-plan-1** One. (bootstrap: Makefile, #12,\n  src/app)\n- **G-plan-2** Two. (bootstrap: #7)\n"
+    mixed, single = rules("plan", text)
+    assert (mixed.bootstrap, mixed.manual, mixed.retro, mixed.keys) == (True, False, None, ())
+    assert mixed.evidence == ("Makefile", "#12", "src/app")
+    assert (single.bootstrap, single.evidence) == (True, ("#7",))
+    assert mixed.body == "One."
+
+
+def test_other_and_malformed_origins_have_no_evidence():
+    text = "# Guidance: plan\n\n" + "".join(
+        f"- **G-plan-{n}** Rule. {origin}\n" for n, origin in enumerate(["(manual)", "(retro-1: PROJ-1)", "(bootstrap:)", "(bootstrap: a b)"], 1)
+    )
+    assert [(r.bootstrap, r.evidence) for r in rules("plan", text)] == [(False, ())] * 4

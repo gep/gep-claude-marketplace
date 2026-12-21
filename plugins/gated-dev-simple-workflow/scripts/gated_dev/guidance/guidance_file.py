@@ -12,12 +12,15 @@ class GuidanceFile:
 
     A title line `# Guidance: <role>`, free text, then rules: list items `- **G-<role>-<n>** <rule> (<origin>)` whose
     continuation lines are indented. `dev.md` may also hold the sections `## godzilla`, `## workhorse` and `## pawn`.
+    The origin is `(manual)`, `(retro-<n>: KEY, ...)` or `(bootstrap: <evidence>, ...)`; an evidence item is `#<n>` of a
+    pull request or a path without spaces, commas or parentheses. Only its format is checked here, never whether it exists.
     """
 
     MAX_LINES = 80
     MAX_CHARS = 6000
     KEY = r"[A-Za-z][A-Za-z0-9._-]*"
-    ORIGIN = re.compile(rf"\((manual|retro-[1-9]\d*: {KEY}(, {KEY})*)\)$")
+    EVIDENCE = GuidanceRule.EVIDENCE
+    ORIGIN = re.compile(rf"\((manual|retro-[1-9]\d*: {KEY}(, {KEY})*|bootstrap: {EVIDENCE}(, {EVIDENCE})*)\)$")
 
     def __init__(self, label: str, role: str, text: str) -> None:
         self.label = label
@@ -122,9 +125,9 @@ class GuidanceFile:
         return []
 
     def _finish(self, rule: tuple[int, list[str]] | None) -> list[GuidanceProblem]:
-        """The origin check of a finished rule: its text, continuation lines joined, ends with `(manual)` or `(retro-<n>: KEY, ...)`."""
+        """The origin check of a finished rule: its text, continuation lines joined, ends with a known origin."""
         if rule is None:
             return []
         if self.ORIGIN.search(" ".join(rule[1]).strip()):
             return []
-        return [self._problem("rule without origin: end it with (manual) or (retro-<n>: KEY)", rule[0])]
+        return [self._problem("rule without origin: end it with (manual), (retro-<n>: KEY) or (bootstrap: <path or #PR>)", rule[0])]
