@@ -69,9 +69,11 @@ def test_plugin_json_and_catalog_agree_on_the_release():
     plugin = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     catalog = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     entry = next(p for p in catalog["plugins"] if p["name"] == plugin["name"])
-    assert plugin["version"] == "1.7.0"
+    assert plugin["version"] == "1.8.0"
     assert entry["version"] == plugin["version"]
     assert entry["description"] == plugin["description"]
-    assert catalog["metadata"]["version"] == "1.8.0"
+    assert catalog["metadata"]["version"] == "1.9.0"
     assert "/ticket-retro" in plugin["description"]
+    assert ".gep-sw-venv" in plugin["description"]
+    assert "scripts/bootstrap.sh" in plugin["description"]
     assert "Provides the base of maintenance sessions for the retrospective" not in plugin["description"]

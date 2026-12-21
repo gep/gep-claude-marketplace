@@ -87,3 +87,17 @@ def test_launch_asks_at_the_dry_run_of_step_1():
     text = _text("launch")
     assert "dry run" in text
     assert text.index("No Python 3.14 (first use)") < text.index("1. Run a dry run first")
+
+
+def test_the_readme_documents_the_project_local_python():
+    readme = (GD / "README.md").read_text(encoding="utf-8")
+    for needle in ("bootstrap.sh", ".gep-sw-venv", "GATE_INFRA_PYTHON", "### Project-local Python and headless maintenance (1.8.0, December 2026)"):
+        assert needle in readme, needle
+    requirements = readme[readme.index("## Requirements") : readme.index("## Install")]
+    assert requirements.index(".gep-sw-venv") < requirements.index("python3.14")
+
+
+def test_the_root_claude_md_names_bootstrap():
+    claude_md = (GD.parents[1] / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "bootstrap.sh" in claude_md
+    assert ".gep-sw-venv" in claude_md
