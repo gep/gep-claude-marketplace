@@ -41,3 +41,25 @@ None
 ## Guidance applied
 
 None
+
+## Task T3
+
+### Steps done
+
+- Step 5, the limit in the agent instructions (three dev tiers, planner, reviewer, retrospective): `8ae2bc1`
+- Step 6, limit check in `/ticket` (section `## 8a. CLAUDE.md limit check` and its call sites): `d82c953`
+
+### Checks
+
+- Step 5: `test_claude_md_limit_text.py`, `test_dev_agents.py`, `test_agent_guidance.py`, `test_design_agent.py` and `test_retro_agent.py`: 134 passed (the 12 new tests failed before the edits).
+- Step 6: the files of the step's `Check:` plus `test_retro_skill.py`, `test_agent_guidance.py`, `test_no_named_mcp.py`, `test_flow_skill.py` and `test_one_class_per_file.py`: 236 passed (the 10 new tests failed before the edit).
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 2073 passed.
+- `uv run ruff check plugins/gated-dev-simple-workflow`: all checks passed.
+
+### Deviations from the plan
+
+- None in approach or files. Small wording choices the plan left open: section 8a says that the review detour of an auto-merge run belongs to the same push or merge attempt (so it gets no second fix round), and section 9e step 5 says that a **Retry** there also goes through steps 2 to 4 again.
+
+## Guidance applied
+
+None
