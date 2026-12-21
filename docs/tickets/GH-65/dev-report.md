@@ -47,3 +47,9 @@ Deviations from the plan, all inside the planned files:
 - `push(tags)` takes the tag list and raises `ReleaseError` when the push is rejected. `RacingReleaseRun(racer, racer_pulls, *args, races=1, **kwargs)` merges a `feat:` change under `plugins/beta/` in a clone and pushes it before each of its first `races` pushes, registering the racing PR in the `FakePulls`.
 - The CLI finds the repo root with `git rev-parse --show-toplevel`, so it also works from a subdirectory. Outside a repository it exits 1 with `release: ...`. `ReleaseCli(argv, cwd, out=None, err=None)` takes optional streams.
 - The CLI tests put the `FakeGh` stub first on `PATH`, because the entry script calls `gh` by name, and they set `GIT_CEILING_DIRECTORIES`. No test reaches GitHub.
+
+## Task T6
+
+- Step 14: `.github/workflows/release.yml` (push to `main` and `workflow_dispatch`, `contents: write`, `concurrency` without cancelling, skip of `chore(release):` heads, `GITHUB_TOKEN` as `GH_TOKEN`, the CLI `run --push --attempts 3` with the `jq` and manifest-agreement checks), the `version-guard` job in `.github/workflows/test.yml` (expressions only through `env:`), and `release/tests/test_workflows.py` (`1e2939a`, `Plan-Step: 14`). `uv run pytest release -q` gives 174 passed and `uv run ruff check .` is clean. Both workflow files parse as YAML (checked with Ruby; `actionlint` is not installed).
+
+Deviations from the plan: none. Note: the release workflow's second check runs `release/tests/test_manifests_agree.py`, which step 15 (task T7) creates; until then that check would fail, so the PR is not mergeable before T7 lands. No `version` value changed.
