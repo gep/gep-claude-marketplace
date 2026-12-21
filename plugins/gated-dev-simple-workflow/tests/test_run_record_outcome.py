@@ -1,14 +1,22 @@
 """The outcome after a ticket's merge: TicketMerge, MergeOutcome and CiRuns on real repositories with a bare origin."""
 
 import json
+import os
+import subprocess
 from datetime import UTC, datetime
 
 import pytest
 
 from gated_dev.run_record.ci_runs import CiRuns
 from gated_dev.run_record.merge_outcome import MergeOutcome
+from gated_dev.run_record.run_record_cli import RunRecordCli
 from gated_dev.run_record.run_record_error import RunRecordError
 from gated_dev.run_record.ticket_merge import TicketMerge
+from gd_testkit import GD
+from gd_testkit.entrypoints import Entrypoints
+from gd_testkit.fake_bin import FakeBin
+from gd_testkit.git_repo import GitRepo
+from gd_testkit.isolated_env import IsolatedEnv
 from gd_testkit.outcome_repo import OutcomeRepo
 
 DIR = "docs/tickets"
@@ -245,3 +253,140 @@ def test_a_gh_failure_is_raised_to_the_caller(error):
 def test_output_that_is_not_a_list_of_runs_raises_value_error(out):
     with pytest.raises(ValueError):
         CiRuns(gh(out), "/repo", "main").failed({A})
+
+
+# --- The outcome command --------------------------------------------------------
+
+RUNS = [{"headSha": A, "status": "completed", "conclusion": "success"}]
+OUTCOME_FIELDS = ["reverted", "followUpFixes", "ciFailedAfterMerge"]
+
+
+def outcome_cli(repo: OutcomeRepo, *argv: str, gh_run=None) -> tuple[int, list[str], list[str]]:
+    out: list[str] = []
+    err: list[str] = []
+    code = RunRecordCli.main(["outcome", *argv, "--cwd", str(repo.root)], run=repo.run, gh_run=gh_run or gh([]), out=out.append, err=err.append)
+    return code, out, err
+
+
+def failing_gh(cmd: str, args: list[str], *, cwd: str | None = None) -> str:
+    raise RuntimeError(f"{cmd} {' '.join(args)} failed: exit status 1")
+
+
+def test_outcome_prints_exactly_the_three_fields_on_one_line(repo):
+    merged(repo)
+    code, out, err = outcome_cli(repo, "--key", "PROJ-1")
+    assert (code, err) == (0, [])
+    assert len(out) == 1
+    assert list(json.loads(out[0])) == OUTCOME_FIELDS
+    assert json.loads(out[0]) == {"reverted": False, "followUpFixes": 0, "ciFailedAfterMerge": None}
+
+
+def test_outcome_reports_a_revert_and_a_follow_up_fix(repo):
+    merge = merged(repo)
+    repo.revert(merge, at=at(2))
+    repo.commit({APP: "fixed\n"}, "fix: one", at=at(3))
+    code, out, _ = outcome_cli(repo, "--key", "PROJ-1")
+    assert code == 0
+    result = json.loads(out[0])
+    assert result["reverted"] is True
+    assert result["followUpFixes"] >= 1
+
+
+def test_outcome_asks_gh_for_the_ci_runs_of_the_period(repo):
+    merge = merged(repo)
+    calls: list = []
+    runs = [{"headSha": merge, "status": "completed", "conclusion": "failure"}]
+    code, out, err = outcome_cli(repo, "--key", "PROJ-1", gh_run=gh(runs, calls))
+    assert (code, err) == (0, [])
+    assert json.loads(out[0])["ciFailedAfterMerge"] is True
+    assert calls[0][2] == str(repo.root)
+    code, out, _ = outcome_cli(repo, "--key", "PROJ-1", gh_run=gh([{"headSha": merge, "status": "completed", "conclusion": "success"}]))
+    assert json.loads(out[0])["ciFailedAfterMerge"] is False
+
+
+def test_days_overrides_the_config_and_the_config_overrides_the_default(repo):
+    merged(repo)
+    repo.commit({APP: "x\n"}, "fix: later", at=at(5))
+    assert json.loads(outcome_cli(repo, "--key", "PROJ-1")[1][0])["followUpFixes"] == 1  # the default period is 14 days
+    assert json.loads(outcome_cli(repo, "--key", "PROJ-1", "--days", "3")[1][0])["followUpFixes"] == 0
+    config = repo.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"retro": {"outcomeDays": 3}}))
+    assert json.loads(outcome_cli(repo, "--key", "PROJ-1")[1][0])["followUpFixes"] == 0
+    assert json.loads(outcome_cli(repo, "--key", "PROJ-1", "--days", "10")[1][0])["followUpFixes"] == 1
+
+
+@pytest.mark.parametrize("error", [RuntimeError("gh run list failed: not logged in\nrun gh auth login"), OSError("no gh")])
+def test_a_gh_failure_gives_null_and_exactly_one_warning(repo, error):
+    merged(repo)
+
+    def run(cmd, args, *, cwd=None):
+        raise error
+
+    code, out, err = outcome_cli(repo, "--key", "PROJ-1", gh_run=run)
+    assert code == 0
+    assert json.loads(out[0])["ciFailedAfterMerge"] is None
+    assert len(err) == 1
+    assert err[0].startswith("warning: ciFailedAfterMerge unknown: ")
+    assert "\n" not in err[0]
+
+
+def test_output_of_gh_that_is_not_json_gives_null_and_one_warning(repo):
+    merged(repo)
+    code, out, err = outcome_cli(repo, "--key", "PROJ-1", gh_run=gh("not json"))
+    assert (code, json.loads(out[0])["ciFailedAfterMerge"], len(err)) == (0, None, 1)
+    assert err[0].startswith("warning:")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["outcome"],
+        ["outcome", "--key"],
+        ["outcome", "--key", "PROJ-1", "--days", "0"],
+        ["outcome", "--key", "PROJ-1", "--days", "x"],
+        ["outcome", "--key", "PROJ-1", "--days", "-2"],
+        ["outcome", "--key", "PROJ-1", "--days", "1.5"],
+        ["outcome", "--key", "PROJ-1", "--state", "state.json"],
+        ["write", "--state", "state.json", "--key", "PROJ-1"],
+        ["write", "--state", "state.json", "--days", "3"],
+        ["outcome", "--key", "PROJ-1", "--other"],
+        ["outcome", "--key", "PROJ-1", "extra"],
+    ],
+)
+def test_outcome_usage_errors_exit_2(argv):
+    out: list[str] = []
+    err: list[str] = []
+    assert RunRecordCli.main(argv, out=out.append, err=err.append) == 2
+    assert json.loads(out[0])["outcome"] == "usage"
+    assert err and err[0].startswith("Usage: run_record.py ")
+
+
+def test_a_key_without_a_merge_is_an_error_line(repo):
+    merged(repo)
+    code, out, _ = outcome_cli(repo, "--key", "PROJ-2")
+    assert code == 2
+    document = json.loads(out[0])
+    assert document["outcome"] == "error"
+    assert "PROJ-2" in document["message"]
+    assert "origin/main" in document["message"]
+
+
+def test_a_key_that_is_not_a_ticket_key_is_an_error_line(repo):
+    code, out, _ = outcome_cli(repo, "--key", "not a key")
+    assert (code, json.loads(out[0])["outcome"]) == (2, "error")
+
+
+def test_the_outcome_of_the_run_sh_entry_has_a_null_ci_and_one_warning_without_a_working_gh(repo, tmp_path):
+    merged(repo)
+    fake = FakeBin(tmp_path / "fake")
+    fake.add("gh", stderr="gh: not logged in\n", status=1)
+    env = IsolatedEnv.clean(Entrypoints.env(), GitRepo.git_env(repo.repo.tmp), {"PATH": f"{fake.path}{os.pathsep}{os.environ['PATH']}"})
+    command = ["bash", str(GD / "scripts" / "run.sh"), str(GD / "scripts" / "run_record.py"), "outcome", "--key", "PROJ-1", "--cwd", str(repo.root)]
+    proc = subprocess.run(command, capture_output=True, text=True, env=env, cwd=repo.root, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == {"reverted": False, "followUpFixes": 0, "ciFailedAfterMerge": None}
+    warnings = [line for line in proc.stderr.splitlines() if line]
+    assert len(warnings) == 1
+    assert warnings[0].startswith("warning:")
+    assert [call["argv"][:2] for call in fake.calls("gh")] == [["run", "list"]]

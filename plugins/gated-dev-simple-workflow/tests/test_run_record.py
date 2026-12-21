@@ -763,7 +763,20 @@ def test_help_prints_the_usage_and_exits_0():
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["bogus"], ["write"], ["write", "--state"], ["write", "--state", "--help-not"], ["write", "--state", "x", "--other"], ["write", "extra"]],
+    [
+        [],
+        ["bogus"],
+        ["write"],
+        ["write", "--state"],
+        ["write", "--state", "--help-not"],
+        ["write", "--state", "x", "--other"],
+        ["write", "extra"],
+        ["write", "--state", "x", "--key", "PROJ-1"],
+        ["outcome"],
+        ["outcome", "--key"],
+        ["outcome", "--key", "PROJ-1", "--days", "0"],
+        ["outcome", "--key", "PROJ-1", "--state", "x"],
+    ],
 )
 def test_usage_errors_exit_2_with_the_usage_on_stderr(argv):
     code, out, err = cli(*argv)
