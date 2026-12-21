@@ -14,6 +14,7 @@ from gated_dev.run_record.path_scrubber import PathScrubber
 from gated_dev.run_record.review_history import ReviewHistory
 from gated_dev.run_record.run_record import RunRecord
 from gated_dev.run_record.run_record_error import RunRecordError
+from gated_dev.run_record.stage_runs import StageRuns
 from gated_dev.ticket_key import TicketKey
 
 
@@ -126,7 +127,7 @@ class RunRecordWriter:
             "decisions": self._decisions(state.get("decisions")),
             "warnings": self._entries(state.get("warnings"), self.WARNING_FIELDS),
             "prFeedbackRounds": self._feedback_rounds(top, prefix),
-            "stages": [],
+            "stages": StageRuns(state.get("stageRuns")).stages(),
             "guidance": {"commit": state.get("guidanceCommit"), "files": sorted(set(state.get("guidanceFiles") or [])), "applied": {}},
             "pluginVersion": json.loads(self.plugin_json.read_text(encoding="utf-8"))["version"],
         }

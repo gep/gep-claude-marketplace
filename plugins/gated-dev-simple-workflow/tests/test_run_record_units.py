@@ -1,9 +1,11 @@
-"""The parsing units of the run record: ReviewFile counts and verdict, PathScrubber."""
+"""The parsing units of the run record: ReviewFile counts and verdict, PathScrubber, StageRuns."""
 
 import pytest
 
 from gated_dev.run_record.path_scrubber import PathScrubber
 from gated_dev.run_record.review_file import ReviewFile
+from gated_dev.run_record.run_record import RunRecord
+from gated_dev.run_record.stage_runs import StageRuns
 
 REVIEW = """# Review: PROJ-1
 
@@ -129,3 +131,128 @@ def test_value_walks_dicts_and_lists_and_returns_a_new_object():
     scrubbed = scrubber().value(original)
     assert scrubbed == {f"{WT}/key": ["a", {"inner": "~/b", "n": 3, "flag": True, "none": None}], "plain": "ok"}
     assert original[f"{WT}/key"][0] == f"{WT}/a"
+
+
+# --- StageRuns ---
+
+
+def run(stage: str, start: str, end: str, **extra) -> dict:
+    return {"stage": stage, "startedAt": start, "finishedAt": end, **extra}
+
+
+def test_stage_runs_give_entries_in_start_order_with_derived_rounds():
+    entries = [
+        run("spec", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", model="opus"),
+        run("plan", "2026-12-01T10:06:00Z", "2026-12-01T10:10:00Z"),
+        run("dev", "2026-12-01T10:11:00Z", "2026-12-01T11:00:00Z", tier="workhorse", tokens={"input": 1200, "output": 340}),
+        run("review", "2026-12-01T11:01:00Z", "2026-12-01T11:10:00Z"),
+        run("fix-review", "2026-12-01T11:11:00Z", "2026-12-01T11:30:00Z", tier="godzilla"),
+        run("review", "2026-12-01T11:31:00Z", "2026-12-01T11:40:00Z"),
+    ]
+    stages = StageRuns(entries).stages()
+    assert [(s["stage"], s["round"]) for s in stages] == [
+        ("spec", 1),
+        ("plan", 1),
+        ("dev", 1),
+        ("review", 1),
+        ("fix-review", 1),
+        ("review", 2),
+    ]
+    assert all(tuple(s) == RunRecord.STAGE_KEYS for s in stages)
+    assert stages[0]["model"] == "opus"
+    assert stages[2]["tier"] == "workhorse"
+    assert stages[2]["tokens"] == {"input": 1200, "output": 340}
+    assert stages[4]["tier"] == "godzilla"
+    assert stages[3] | {"model": None} == stages[3]
+    assert all(s["startedAt"] <= s["finishedAt"] for s in stages)
+
+
+def test_entries_out_of_order_are_sorted_by_start_and_a_round_in_the_state_is_ignored():
+    entries = [
+        run("review", "2026-12-01T12:00:00Z", "2026-12-01T12:10:00Z", round=7),
+        run("review", "2026-12-01T11:00:00Z", "2026-12-01T11:10:00Z", round=9),
+    ]
+    stages = StageRuns(entries).stages()
+    assert [(s["startedAt"], s["round"]) for s in stages] == [("2026-12-01T11:00:00Z", 1), ("2026-12-01T12:00:00Z", 2)]
+
+
+def test_times_with_an_offset_are_normalised_to_utc_seconds():
+    stage = StageRuns([run("plan", "2026-12-01T12:00:00.750+02:00", "2026-12-01T13:30:05+02:00")]).stages()[0]
+    assert (stage["startedAt"], stage["finishedAt"]) == ("2026-12-01T10:00:00Z", "2026-12-01T11:30:05Z")
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "spec",
+        None,
+        {"stage": "spec", "startedAt": "2026-12-01T10:00:00Z"},
+        {"stage": "spec", "startedAt": "2026-12-01T10:00:00Z", "finishedAt": None},
+        {"stage": "spec", "finishedAt": "2026-12-01T10:00:00Z"},
+        run("spec", "yesterday", "2026-12-01T10:00:00Z"),
+        run("spec", "2026-12-01T10:00:00Z", "later"),
+        run("spec", "2026-12-01T10:00:00", "2026-12-01T10:05:00"),  # no time zone
+        run("spec", 5, 6),
+        run("spec", "2026-12-01T10:05:00Z", "2026-12-01T10:00:00Z"),
+        run("lunch", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z"),
+        run(None, "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z"),
+    ],
+)
+def test_an_unusable_entry_is_dropped(entry):
+    good = run("plan", "2026-12-01T11:00:00Z", "2026-12-01T11:05:00Z")
+    assert [s["stage"] for s in StageRuns([entry, good]).stages()] == ["plan"]
+
+
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        None,
+        "many",
+        {},
+        {"input": 1},
+        {"output": 1},
+        {"input": -1, "output": 2},
+        {"input": 1, "output": True},
+        {"input": 1.5, "output": 2},
+        {"input": "1", "output": 2},
+        {"total": 3},
+    ],
+)
+def test_unusable_tokens_give_null_and_nothing_is_computed(tokens):
+    entry = run("dev", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", tokens=tokens)
+    assert StageRuns([entry]).stages()[0]["tokens"] is None
+    assert StageRuns([run("dev", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z")]).stages()[0]["tokens"] is None
+
+
+def test_extra_keys_inside_valid_tokens_are_dropped_and_zero_is_kept():
+    entry = run("dev", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", tokens={"input": 0, "output": 5, "total": 5, "cache": 1})
+    assert StageRuns([entry]).stages()[0]["tokens"] == {"input": 0, "output": 5}
+
+
+@pytest.mark.parametrize(
+    ("stage", "tier", "expected"),
+    [
+        ("dev", "pawn", "pawn"),
+        ("fix-review", "godzilla", "godzilla"),
+        ("fix-pr", "workhorse", "workhorse"),
+        ("dev", "titan", None),
+        ("dev", 3, None),
+        ("dev", None, None),
+        ("review", "godzilla", None),
+        ("spec", "pawn", None),
+    ],
+)
+def test_a_tier_is_kept_only_for_dev_stages_and_only_when_it_is_a_tier(stage, tier, expected):
+    entry = run(stage, "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", tier=tier)
+    assert StageRuns([entry]).stages()[0]["tier"] == expected
+
+
+@pytest.mark.parametrize(("model", "expected"), [("sonnet", "sonnet"), ("", None), (None, None), (3, None)])
+def test_a_model_is_a_non_empty_string_or_null(model, expected):
+    entry = run("plan", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", model=model)
+    assert StageRuns([entry]).stages()[0]["model"] == expected
+
+
+@pytest.mark.parametrize("entries", [None, {}, "spec", 3, []])
+def test_no_list_gives_no_stages(entries):
+    assert StageRuns(entries).stages() == []

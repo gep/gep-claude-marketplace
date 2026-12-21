@@ -626,6 +626,39 @@ def test_an_unreadable_existing_file_is_replaced(repo, existing):
     assert RunRecord(path.read_text()).ticket == "PROJ-1"
 
 
+def test_stage_runs_of_the_state_become_the_stages_of_the_record(repo):
+    runs = [
+        {"stage": "review", "startedAt": "2026-12-01T11:30:00Z", "finishedAt": "2026-12-01T11:40:00Z", "model": "opus", "tier": None, "tokens": None},
+        {"stage": "spec", "startedAt": "2026-12-01T10:00:00Z", "finishedAt": "2026-12-01T10:05:00Z", "model": "opus", "tier": None, "tokens": None},
+        {"stage": "dev", "startedAt": "2026-12-01T10:30:00Z", "finishedAt": "2026-12-01T11:00:00Z", "model": "sonnet", "tier": "workhorse", "tokens": {"input": 1200, "output": 340}},
+        {"stage": "review", "startedAt": "2026-12-01T11:10:00Z", "finishedAt": "2026-12-01T11:20:00Z", "model": "opus", "tier": None, "tokens": None},
+        {"stage": "plan", "startedAt": "2026-12-01T10:10:00Z", "finishedAt": "2026-12-01T10:20:00Z", "model": "opus"},
+        {"stage": "fix-review", "startedAt": "2026-12-01T11:21:00Z", "finishedAt": "2026-12-01T11:29:00Z", "model": "opus", "tier": "godzilla"},
+    ]
+    repo.write_state(stageRuns=runs)
+    outcome, path = writer(repo).write()
+    assert outcome == "written"
+    record = RunRecord(path.read_text())  # the written file passes the reader
+    assert [(s["stage"], s["round"]) for s in record.stages] == [
+        ("spec", 1),
+        ("plan", 1),
+        ("dev", 1),
+        ("review", 1),
+        ("fix-review", 1),
+        ("review", 2),
+    ]
+    assert record.stages[2]["tokens"] == {"input": 1200, "output": 340}
+    assert record.stages[2]["tier"] == "workhorse"
+    assert record.stages[4]["tier"] == "godzilla"
+    assert all(s["startedAt"] <= s["finishedAt"] for s in record.stages)
+
+
+def test_a_state_without_stage_runs_gives_no_stages(repo):
+    assert built(repo)["stages"] == []
+    assert built(repo, stageRuns="spec")["stages"] == []
+    assert built(repo, stageRuns=[{"stage": "spec"}, 3])["stages"] == []
+
+
 def test_base_ref_defaults_to_origin_and_the_base_branch(repo):
     state = repo.write_state()
     data = json.loads(state.read_text())
