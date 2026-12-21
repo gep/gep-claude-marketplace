@@ -1,4 +1,4 @@
-"""The `retro` and `claudeMd` sections of the project config."""
+"""The `retro`, `claudeMd` and `bootstrap` sections of the project config."""
 
 import os
 import re
@@ -19,7 +19,7 @@ class MaintSettings:
 
     DELIVERIES = ("pr", "merge")
     BOOLEANS = frozenset(("enabled", "autoApply"))
-    INTERVALS = frozenset(("every", "everyDays", "firstAfter", "outcomeDays"))
+    INTERVALS = frozenset(("every", "everyDays", "firstAfter", "outcomeDays", "prs"))
 
     def __init__(self, file: Path | str, kinds: MaintKinds | None = None) -> None:
         self.file = file

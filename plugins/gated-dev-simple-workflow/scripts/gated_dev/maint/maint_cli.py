@@ -1,4 +1,4 @@
-"""Command line of the maintenance sessions (retrospective, CLAUDE.md review).
+"""Command line of the maintenance sessions (retrospective, CLAUDE.md review, bootstrap).
 
     maint.py due [--kind K] [--fetch]
     maint.py corpus --kind K [--from SHA] [--to SHA]
@@ -86,11 +86,13 @@ class MaintCli:
     USAGE = """Usage: maint.py <command> [options]
 
     due     [--kind K] [--fetch]             is a maintenance session due? one JSON line per kind
-    corpus  --kind K [--from SHA] [--to SHA] the completed tickets of the window (--from: a count kind only)
+    corpus  --kind K [--from SHA] [--to SHA] the completed tickets of the window (--from: a count kind only;
+                                             bootstrap has no window)
     record  --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH | --report-only] [--base-commit SHA]
                                              append the run to <workflowDir>/maint/log.json (in a maint/K-* worktree)
                                              and mark the run delivered; retro needs --tickets, claude-md --changed
-                                             or --report-only (no CLAUDE.md changed: the entry gets changed: [])
+                                             or --report-only (no CLAUDE.md changed: the entry gets changed: []),
+                                             bootstrap only --report
     finish  --kind K --outcome no-change|failed [--base-commit SHA]
                                              end the run in the local state only (the log is not touched)
     pr      --kind K --url URL               remember the PR of the current run
@@ -99,7 +101,7 @@ class MaintCli:
                                              check the CLAUDE.md review's change in this worktree against the merge
                                              base with origin/<base> (or --base-commit); exit 1 when rejected
 
-      --kind K          retro or claude-md
+      --kind K          retro, claude-md or bootstrap
       --fetch           (due) run git fetch origin <base> first; a failure only warns on stderr
       --budget N        lines a target may grow by, net (default 40)
       --cwd DIR         a directory inside the repository (default: current)"""
@@ -166,6 +168,8 @@ class MaintCli:
             if command == "record":
                 key = self.kinds.log_key(kind)
                 allowed &= {"kind", "report", "baseCommit", "cwd", *self.ENTRY_OPTIONS.get(key, ()), *self.ENTRY_FLAGS.get(key, ())}
+            if command == "corpus" and self.kinds.spec(kind).get("once"):
+                raise LaunchError(f"corpus: the {kind} kind has no ticket window")
             if command == "corpus" and self.kinds.spec(kind)["id"] != "number":
                 allowed -= {"from"}
         for name in sorted(seen - allowed):
@@ -295,7 +299,7 @@ class MaintCli:
             self._emit(
                 {
                     "kind": kind,
-                    "enabled": bool(due.settings(kind)["enabled"]),
+                    "enabled": bool(due.settings(kind).get("enabled", True)),
                     "log": log.last(kind),
                     "state": {"launch": entry["launch"], "finished": entry["finished"], "covered": entry["covered"], "prUrl": entry["prUrl"]},
                     "running": due.running(kind) is not None,

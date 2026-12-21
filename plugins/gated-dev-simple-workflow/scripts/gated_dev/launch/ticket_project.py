@@ -27,7 +27,7 @@ class TicketProject:
         (
             "ticketsDir", "workflowDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
             "orchestratorRules", "tracker", "flow", "autoApprovePlan", "autoMerge", "autoResolveConflicts", "mode", "modes",
-            "modeRules", "design", "devTier", "remoteControl", "retro", "claudeMd",
+            "modeRules", "design", "devTier", "remoteControl", "retro", "claudeMd", "bootstrap",
         )
     )
     # Keys of earlier versions: accepted in an old config and ignored (destructive-guard 3.0 has no dry run).

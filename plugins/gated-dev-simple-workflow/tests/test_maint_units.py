@@ -94,6 +94,16 @@ def test_an_entry_missing_a_field_raises(field):
         make_log({"version": 1, "retro": [entry]})
 
 
+def test_a_bootstrap_entry_has_only_the_common_fields():
+    entry = {"at": "2026-11-24T09:00:00Z", "baseCommit": SHA, "report": "docs/workflow/bootstrap/report.md"}
+    log = make_log({"version": 1, "retro": [RETRO], "bootstrap": [entry]})
+    assert log.last("bootstrap") == entry
+    with pytest.raises(MaintError, match=r"bootstrap\[0\]\.report"):
+        make_log({"version": 1, "bootstrap": [{**entry, "report": "/abs/report.md"}]})
+    with pytest.raises(MaintError, match='"bootstrap" must be a list'):
+        make_log({"version": 1, "bootstrap": {}})
+
+
 def test_a_claude_md_entry_needs_changed():
     entry = {key: value for key, value in CLAUDE_MD.items() if key != "changed"}
     with pytest.raises(MaintError, match=r"claudeMd\[0\]\.changed"):

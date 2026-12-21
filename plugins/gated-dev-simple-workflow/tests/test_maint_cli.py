@@ -107,7 +107,7 @@ def test_due_prints_one_line_per_kind_or_one_for_a_kind(h):
     h.tickets(10)
     code, docs, _ = h.run("due", "--cwd", str(h.repo.root))
     assert code == 0
-    assert [d["kind"] for d in docs] == ["retro", "claude-md"]
+    assert [d["kind"] for d in docs] == ["retro", "claude-md", "bootstrap"]
     assert (docs[0]["due"], docs[0]["tickets"], docs[0]["every"], docs[0]["since"]) == (True, 10, 10, None)
     assert docs[1]["due"] is True
     code, docs, out = h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))
@@ -319,8 +319,9 @@ def test_status_prints_one_line_per_kind_with_log_state_running_and_pr(h):
     h.run("pr", "--kind", "claude-md", "--url", PR, "--cwd", str(h.repo.root))
     h.pr_states[PR] = "OPEN"
     code, docs, out = h.run("status", "--cwd", str(h.repo.root))
-    assert (code, len(out)) == (0, 2)
-    retro, claude_md = docs
+    assert (code, len(out)) == (0, 3)
+    retro, claude_md, bootstrap = docs
+    assert (bootstrap["kind"], bootstrap["enabled"], bootstrap["log"], bootstrap["running"], bootstrap["prOpen"]) == ("bootstrap", True, None, False, False)
     assert (retro["kind"], retro["log"], retro["running"], retro["prOpen"]) == ("retro", None, True, False)
     assert retro["state"]["launch"]["branch"] == "maint/retro-1"
     assert (retro["state"]["finished"], retro["state"]["prUrl"]) == (None, None)
@@ -528,6 +529,61 @@ def test_fetch_applies_only_to_due(h, command):
     assert "--fetch does not apply" in docs[0]["message"]
 
 
+# --- bootstrap --------------------------------------------------------------------------
+
+BOOTSTRAP_REPORT = "docs/workflow/bootstrap/report.md"
+
+
+def test_record_of_bootstrap_writes_an_entry_that_due_status_and_corpus_read(h):
+    h.tickets(3)
+    h.launch("bootstrap", h.commits[1], "maint/bootstrap-2026-11-22")
+    wt = h.worktree("maint/bootstrap-2026-11-22")
+    code, docs, _ = h.run("record", "--kind", "bootstrap", "--report", BOOTSTRAP_REPORT, "--cwd", str(wt))
+    assert code == 0, docs
+    entry = {"at": "2026-11-22T09:00:00Z", "baseCommit": h.commits[1], "report": BOOTSTRAP_REPORT}
+    assert json.loads((wt / LOG).read_text()) == {"version": 1, "bootstrap": [entry]}
+    assert docs[0]["entry"] == entry
+    assert h.state().kind("bootstrap")["finished"]["outcome"] == "delivered"
+    h.publish(wt, "docs: bootstrap")
+
+    code, docs, _ = h.run("due", "--cwd", str(h.repo.root))
+    assert code == 0, docs
+    retro, _, bootstrap = docs
+    assert (retro["due"], retro["tickets"], retro["needed"], retro["since"]) == (True, 3, 3, None)  # no retro entry yet
+    assert (bootstrap["due"], bootstrap["lastAt"], bootstrap["report"]) == (False, entry["at"], BOOTSTRAP_REPORT)
+    assert bootstrap["reason"] == f"already ran on {entry['at']} ({BOOTSTRAP_REPORT})"
+    code, docs, _ = h.run("status", "--cwd", str(h.repo.root))
+    assert (code, docs[2]["log"]) == (0, entry)
+    code, docs, _ = h.run("corpus", "--kind", "retro", "--cwd", str(h.repo.root))
+    assert (code, [t["key"] for t in docs[0]["tickets"]]) == (0, ["PROJ-1", "PROJ-2", "PROJ-3"])
+
+
+def test_record_of_bootstrap_outside_its_branch_exits_1_and_writes_nothing(h):
+    h.tickets(1)
+    for root in (h.repo.root, h.worktree("maint/retro-1")):
+        code, docs, _ = h.run("record", "--kind", "bootstrap", "--report", BOOTSTRAP_REPORT, "--cwd", str(root))
+        assert (code, docs[0]["outcome"]) == (1, "error")
+        assert "maint/bootstrap-*" in docs[0]["message"]
+        assert not (root / LOG).exists()
+    assert h.state().kind("bootstrap")["finished"] is None
+
+
+def test_finish_and_pr_work_for_bootstrap(h):
+    h.tickets(1)
+    h.launch("bootstrap", h.commits[0], "maint/bootstrap-2026-11-22")
+    assert h.run("finish", "--kind", "bootstrap", "--outcome", "failed", "--cwd", str(h.repo.root))[0] == 0
+    assert h.state().kind("bootstrap")["finished"]["outcome"] == "failed"
+    assert h.run("pr", "--kind", "bootstrap", "--url", PR, "--cwd", str(h.repo.root))[0] == 0
+    h.pr_states[PR] = "OPEN"
+    report = h.run("due", "--kind", "bootstrap", "--cwd", str(h.repo.root))[1][0]
+    assert (report["due"], report["reason"]) == (False, "pr-open")
+
+
+def test_corpus_of_bootstrap_is_a_usage_error_that_says_why(h):
+    code, docs, _ = h.run("corpus", "--kind", "bootstrap", "--cwd", str(h.repo.root))
+    assert (code, docs[0]["outcome"], docs[0]["message"]) == (2, "usage", "corpus: the bootstrap kind has no ticket window")
+
+
 # --- usage ---------------------------------------------------------------------------
 
 REPORT = ["--report", "retro/retro-1.md"]
@@ -571,6 +627,12 @@ REPORT = ["--report", "retro/retro-1.md"]
         ["record", "--kind", "retro", "--tickets", "PROJ-1", *REPORT, "--report-only"],
         ["record", "--report", "r.md", "--report-only"],
         ["due", "--report-only"],
+        ["corpus", "--kind", "bootstrap", "--from", "abcdef1"],
+        ["record", "--kind", "bootstrap"],
+        ["record", "--kind", "bootstrap", "--report", "r.md", "--tickets", "PROJ-1"],
+        ["record", "--kind", "bootstrap", "--report", "r.md", "--changed", "CLAUDE.md"],
+        ["record", "--kind", "bootstrap", "--report", "r.md", "--report-only"],
+        ["record", "--kind", "bootstrap", "--report", "r.md", "--n", "1"],
     ],
 )
 def test_usage_errors_exit_2(h, argv):
