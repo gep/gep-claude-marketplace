@@ -7,10 +7,13 @@
     maint.py pr --kind K --url URL
     maint.py status
     maint.py check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
+    maint.py check-claude-md-limit [--ref REF]
 
 Every command prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the others one
 document. Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
 `check-claude-md` exits 1 with `{"outcome": "rejected"}` when the review's change breaks a rule; it writes nothing.
+`check-claude-md-limit` reads no config and writes nothing: `{"outcome": "ok"}` and exit 0, or one line per `CLAUDE.md` over
+the line limit (`"outcome": "over-limit"`, `file`, `lines`, `limit`) and exit 1.
 """
 
 import json
@@ -29,6 +32,7 @@ from gated_dev.launch_error import LaunchError
 from gated_dev.locked_state_file import LockedStateFile
 from gated_dev.maint.base_branch import BaseBranch
 from gated_dev.maint.claude_md_check import ClaudeMdCheck
+from gated_dev.maint.claude_md_limit import ClaudeMdLimit
 from gated_dev.maint.claude_md_targets import ClaudeMdTargets
 from gated_dev.maint.due_check import DueCheck
 from gated_dev.maint.maint_error import MaintError
@@ -43,7 +47,7 @@ from gated_dev.watch.pr_client import PrClient
 class MaintCli:
     """Parses the arguments and runs one maintenance command."""
 
-    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md")
+    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md", "check-claude-md-limit")
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
         "--kind": "kind",
         "--from": "from",
@@ -57,6 +61,7 @@ class MaintCli:
         "--url": "url",
         "--budget": "budget",
         "--cwd": "cwd",
+        "--ref": "ref",
     }
     BOOLEAN_OPTIONS: ClassVar[dict[str, str]] = {"--fetch": "fetch", "--report-only": "reportOnly"}
     FLAGS: ClassVar[dict[str, str]] = {name: flag for flag, name in {**VALUE_OPTIONS, **BOOLEAN_OPTIONS}.items()}
@@ -68,6 +73,7 @@ class MaintCli:
         "pr": frozenset(("kind", "url", "cwd")),
         "status": frozenset(("cwd",)),
         "check-claude-md": frozenset(("report", "budget", "baseCommit", "cwd")),
+        "check-claude-md-limit": frozenset(("ref", "cwd")),
     }
     REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
         "corpus": ("kind",),
@@ -98,6 +104,8 @@ class MaintCli:
     check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
                                              check the CLAUDE.md review's change in this worktree against the merge
                                              base with origin/<base> (or --base-commit); exit 1 when rejected
+    check-claude-md-limit [--ref REF]        is any CLAUDE.md of this worktree (--ref: of that commit) over the line
+                                             limit? one JSON line per file over it and exit 1; reads no config
 
       --kind K          retro or claude-md
       --fetch           (due) run git fetch origin <base> first; a failure only warns on stderr
@@ -210,12 +218,16 @@ class MaintCli:
                 raise LaunchError(f"{self.FLAGS[name]} must be a commit hash (7 to 40 hex characters), got {opts[name]!r}")
         if command == "finish" and opts["outcome"] not in self.FINISH_OUTCOMES:
             raise LaunchError(f"--outcome must be no-change or failed (record marks a run delivered), got {opts['outcome']!r}")
+        if "ref" in opts and opts["ref"].startswith("-"):
+            raise LaunchError(f"--ref must name a commit, got {opts['ref']!r}")
         if "url" in opts and PrClient.parse_pr_url(opts["url"]) is None:
             raise LaunchError(f"--url must be a pull request URL, got {opts['url']!r}")
 
     def execute(self, opts: Mapping[str, Any]) -> int:
         command = opts["command"]
         cwd = opts.get("cwd") or os.getcwd()
+        if command == "check-claude-md-limit":
+            return self._check_claude_md_limit(opts, cwd)
         self.root = TicketProject.find_root(cwd=cwd, run=self.run)
         project = TicketProject(self.root, self.run)
         notice = project.ensure_config() if command in ("record", "finish", "pr") else None
@@ -352,6 +364,18 @@ class MaintCli:
             }
         )
         return 0 if result["outcome"] == "ok" else 1
+
+    def _check_claude_md_limit(self, opts: Mapping[str, Any], cwd: str) -> int:
+        """Runs `ClaudeMdLimit` on the checkout of `cwd` (with `--ref` on that commit); reads no config, writes nothing."""
+        top = str(self.run("git", ["-C", cwd, "rev-parse", "--show-toplevel"]).stdout).strip()
+        limit = ClaudeMdLimit(top, self.run)
+        found = limit.commit(opts["ref"]) if "ref" in opts else limit.working_tree()
+        for entry in found:
+            self._emit({"command": "check-claude-md-limit", "outcome": limit.REASON, "file": entry["file"], "lines": entry["lines"], "limit": limit.LINES})
+        if found:
+            return 1
+        self._emit({"command": "check-claude-md-limit", "outcome": "ok"})
+        return 0
 
     def _record(self, state: MaintState, base: BaseBranch, config: Mapping[str, Any], opts: Mapping[str, Any], cwd: str) -> int:
         kind = opts["kind"]
