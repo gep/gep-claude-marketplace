@@ -423,10 +423,14 @@ The session:
 1. **Input.** `maint.py corpus --kind retro --to <baseCommit>` into the
    scratchpad. No tickets: `maint.py finish --kind retro --outcome no-change`
    and close. Worktrees of aborted runs add their ticket directories as weaker
-   evidence.
+   evidence. For each ticket of the window it runs `run_record.py outcome --key
+   <KEY>` (reverted, follow-up fixes and CI after the merge, for
+   `retro.outcomeDays` days) and saves the lines as `outcomes.json` in the
+   scratchpad; a ticket that fails gives one warning and `null`, never a stop.
 2. **Agent.** `ticket-retrospective` (model `models.retro`) reads the window
-   from git, writes `<workflowDir>/retro/retro-<n>.md` (sections `Window`,
-   `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Notes for the
+   from git (the stage times, tokens and `guidance.applied` of version 2 run
+   records, and `outcomes.json` as `OUTCOMES`), writes
+   `<workflowDir>/retro/retro-<n>.md` (sections `Window`, `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Notes for the
    CLAUDE.md review`, `Not changed`) and edits only the files in
    `<workflowDir>/guidance/`. `(manual)` rules are never edited; changes to
    them are proposals in the report.

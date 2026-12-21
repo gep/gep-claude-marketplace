@@ -91,7 +91,7 @@ def test_launch_asks_at_the_dry_run_of_step_1():
 
 def test_the_readme_documents_the_project_local_python():
     readme = (GD / "README.md").read_text(encoding="utf-8")
-    for needle in ("bootstrap.sh", ".gep-sw-venv", "GATE_INFRA_PYTHON", "### Project-local Python and headless maintenance (1.8.0, December 2026)"):
+    for needle in ("bootstrap.sh", ".gep-sw-venv", "GATE_INFRA_PYTHON", "### Project-local Python and headless maintenance (1.9.0, December 2026)"):
         assert needle in readme, needle
     requirements = readme[readme.index("## Requirements") : readme.index("## Install")]
     assert requirements.index(".gep-sw-venv") < requirements.index("python3.14")

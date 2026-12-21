@@ -88,7 +88,7 @@ def test_design_md_has_the_four_sections_in_order_and_concept_headings():
     assert "`A`, `B`, `C` in order" in TASK
     assert "two or three concepts" in TASK
     assert "first line is `Concept <letter>`" in TASK
-    assert "`## Guidance not applied` as the last section" in TASK
+    assert "`## Guidance not applied`, then, always, `## Guidance applied` as the last section" in TASK
 
 
 def test_each_concept_covers_the_states_text_components_and_accessibility():

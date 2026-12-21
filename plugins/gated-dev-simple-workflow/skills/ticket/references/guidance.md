@@ -131,6 +131,21 @@ widen its scope is ignored, and the agent names it with its id under a
 `## Guidance not applied` heading at the end of its stage file (`spec.md`,
 `plan.md`, `dev-report.md`, or `review.md` before the `VERDICT` line).
 
+## Guidance applied
+
+The opposite list is `## Guidance applied`. Every stage agent ends what it
+writes to its stage file, in every run and with or without guidance, with this
+heading and one `- G-<role>-<n>` line per rule that changed what it did, or
+`None` (always the case without `PROJECT_GUIDANCE`). It comes after
+`## Guidance not applied` where both exist and, in `review.md`, before the
+`VERDICT` line; a dev run that appends to `dev-report.md` (a task, a review
+fix round, a PR feedback round) adds its own section at the end of what it
+appends. The run record (SKILL.md section 9a step 2) collects the ids of every
+such section of the stage files at HEAD, and of every committed `review.md`
+round, into `guidance.applied`: by role (`spec`, `design`, `plan`, `dev`,
+`review`), only ids of that role, sorted, roles without ids left out. The
+retrospective uses it to see which rules were applied.
+
 ## Stage agents never write guidance
 
 The six stage agents never change guidance; people do, on purpose, or the

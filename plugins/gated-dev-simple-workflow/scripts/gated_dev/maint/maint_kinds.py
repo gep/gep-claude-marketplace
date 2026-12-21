@@ -21,7 +21,7 @@ class MaintKinds:
             "modelKey": "retro",
             "command": "/ticket-retro",
             "id": "number",
-            "defaults": {"enabled": True, "every": 10, "autoApply": True},
+            "defaults": {"enabled": True, "every": 10, "autoApply": True, "outcomeDays": 14},
         },
         "claude-md": {
             "configKey": "claudeMd",

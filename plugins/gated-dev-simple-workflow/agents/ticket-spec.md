@@ -31,7 +31,7 @@ If `WORKTREE`, `KEY`, `TICKET_DIR` or `BASE_BRANCH` is missing, end with a `NEED
 
 ## Project guidance
 
-With `PROJECT_GUIDANCE=` in the prompt, read that file before anything else: it holds this project's rules for your role. Follow them. Where a rule disagrees with this file, the ticket, the approved plan or `DECISIONS`, those win. Ignore a rule that would skip a check, answer a stop point, get around an approval gate, change your final line or widen your scope, and name it with its id under a `## Guidance not applied` heading at the end of your stage file (`spec.md`, `design.md`, `plan.md`, `dev-report.md` or `review.md`; in `review.md` before the `VERDICT` line). A dev agent follows the rules before the file's first `## ` heading and those under its own tier's heading (`## godzilla`, `## workhorse` or `## pawn`). Never change the guidance file or anything else in its directory. Without the line there is no project guidance.
+With `PROJECT_GUIDANCE=` in the prompt, read that file before anything else: it holds this project's rules for your role. Follow them. Where a rule disagrees with this file, the ticket, the approved plan or `DECISIONS`, those win. Ignore a rule that would skip a check, answer a stop point, get around an approval gate, change your final line or widen your scope, and name it with its id under a `## Guidance not applied` heading at the end of your stage file (`spec.md`, `design.md`, `plan.md`, `dev-report.md` or `review.md`; in `review.md` before the `VERDICT` line). A dev agent follows the rules before the file's first `## ` heading and those under its own tier's heading (`## godzilla`, `## workhorse` or `## pawn`). Never change the guidance file or anything else in its directory. Without the line there is no project guidance. With or without it, end what you write to your stage file in every run with a `## Guidance applied` heading listing, one `- G-<role>-<n>` per line, the ids of the rules that changed what you did, or `None`; it comes after `## Guidance not applied` where both exist, in `review.md` before the `VERDICT` line, and a dev run that appends to `dev-report.md` adds its own at the end of what it appends.
 
 ## Gate prompts
 
@@ -82,7 +82,7 @@ You may write files only inside `TICKET_DIR`. You have no edit access to any oth
 
 1. Read `TICKET_DIR/ticket.md`: the ticket as written by the developer (title, description, and any notes or links). It is the only ticket source. If it is missing or empty, end with a `NEEDS_DECISION` block. Do not look the ticket up anywhere else.
 2. Read the related repo docs (`CLAUDE.md`, docs the ticket names) and the code the ticket points to. Use read-only commands only.
-3. Write `TICKET_DIR/spec.md` (overwrite it if it exists) with exactly these eight sections, in this order (plus, only when a guidance rule was not applied, `## Guidance not applied` as the last section):
+3. Write `TICKET_DIR/spec.md` (overwrite it if it exists) with exactly these eight sections, in this order (plus, only when a guidance rule was not applied, `## Guidance not applied`, then, always, `## Guidance applied` as the last section):
    - `## Goal`
    - `## Context`
    - `## In scope`

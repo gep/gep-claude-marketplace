@@ -12,6 +12,7 @@ import pytest
 from gated_dev.guidance.guidance_cli import GuidanceCli
 from gated_dev.launch.launch_cli import LaunchCli
 from gated_dev.maint.maint_cli import MaintCli
+from gated_dev.run_record.run_record_cli import RunRecordCli
 from gd_testkit import GD
 
 SKILL = GD / "skills" / "ticket-retro" / "SKILL.md"
@@ -19,6 +20,7 @@ AGENT = GD / "agents" / "ticket-retrospective.md"
 DOCS = [SKILL, GD / "skills" / "ticket" / "SKILL.md", GD / "skills" / "ticket-flow" / "SKILL.md"]
 # A full command (`.../scripts/maint.py" due ...`); a bare `maint.py due` in prose is a name, not a command.
 SPAN = re.compile(r"(maint|guidance|launch)\.py\"\s+([^`\n]*)")
+OUTCOME_SPAN = re.compile(r"run_record\.py\"\s+(outcome\s+[^`\n]*)")
 PLACEHOLDER = re.compile(r"<[^<>]*>")
 MARK = "__placeholder__"
 SHELL_END = re.compile(r"\s(?:>|\||&&|\|\||;)\s.*$")
@@ -88,6 +90,44 @@ def test_guidance_commands_parse(doc, argv):
 @pytest.mark.parametrize(("doc", "argv"), [item for item in invocations("launch") if item[1][:2] == ["--maint", "retro"]], ids=lambda v: v if isinstance(v, str) else " ".join(v))
 def test_launch_maint_commands_parse(doc, argv):
     assert LaunchCli.parse_args(argv)["maint"] == "retro"
+
+
+def _outcome_argvs(text: str) -> list[list[str]]:
+    return [shlex.split(PLACEHOLDER.sub("x", match.group(1))) for match in OUTCOME_SPAN.finditer(text)]
+
+
+def test_outcome_commands_parse():
+    argvs = _outcome_argvs(_text())
+    assert argvs
+    for argv in argvs:
+        assert RunRecordCli.parse_args(argv)["command"] == "outcome", argv
+        assert "--key" in argv
+
+
+def test_the_session_runs_outcome_for_every_ticket_before_the_agent_and_never_stops_on_it():
+    session = _section("5. Session input")
+    assert len(_outcome_argvs(session)) == 1
+    assert "for each ticket" in session
+    assert "outcomes.json" in session
+    assert "retro-<n>/outcomes.json" in session
+    assert "outcome of <KEY> skipped (<message>)" in session
+    assert "never a stop" in session
+    assert _text().index("## 5. Session input") < _text().index("## 6. Agent and check")
+
+
+def test_the_dry_run_collects_the_outcomes_too_and_stays_read_only():
+    dry = _section("4. Dry run")
+    assert "D/outcomes.json" in dry
+    assert "OUTCOMES=D/outcomes.json" in dry
+    assert "run_record.py" not in " ".join(_code_spans(dry))
+
+
+def test_the_prompt_passes_the_outcomes_file():
+    assert "OUTCOMES=<outcomes>" in _section("6. Agent and check")
+
+
+def test_the_config_line_names_the_outcome_days():
+    assert "`outcomeDays` `14`" in _section("0. Rules")
 
 
 def test_the_skill_uses_every_command_it_needs():

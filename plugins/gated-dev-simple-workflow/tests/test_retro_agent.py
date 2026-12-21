@@ -17,6 +17,7 @@ CONTRACT_LINES = (
     "- `GUIDANCE_DIR=<abs>`",
     "- `REPORTS_DIR=<abs>`",
     "- `MAINT_LOG=<abs>` (optional)",
+    "- `OUTCOMES=<abs>` (optional)",
     "- `REPORT=<abs>`",
     "- `ABORTED:` (optional)",
     "- `CHECK_OUTPUT=<abs>` (optional)",
@@ -125,6 +126,25 @@ def test_effect_of_earlier_rules_uses_both_windows():
     task = _section("Your task")
     assert "previous window" in task
     assert "two windows" in task
+
+
+def test_numbers_use_stage_times_tokens_and_the_outcome():
+    numbers = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Numbers`"))
+    for needle in ("stages", "tokens", "reverted", "followUpFixes", "ciFailedAfterMerge", "not recorded", "OUTCOMES"):
+        assert needle in numbers, needle
+
+
+def test_effect_of_earlier_rules_reads_guidance_applied_over_two_consecutive_windows():
+    effect = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Effect of earlier rules`"))
+    assert "guidance.applied" in effect
+    assert "two consecutive windows" in effect
+    assert "removal candidate" in effect
+    assert "unknown, not as \"not applied\"" in effect
+
+
+def test_window_names_the_run_record_version():
+    window = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Window`"))
+    assert "run record `version`" in window
 
 
 def test_rule_requirements():

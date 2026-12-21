@@ -15,7 +15,7 @@ What ships:
 | `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claude-md-review). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
-| Run record (`scripts/run_record.py`) | Writes the committed `run.json` of a finished run; later tools read it through `RunRecord`. |
+| Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. |
 | `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
 | Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review; `launch.py --maint KIND` opens a session in its own worktree. See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
@@ -438,9 +438,17 @@ ticket worktree. Every stage works on files next to it:
 `run.json` is the small, committed record of a finished run: mode and how it
 changed, dev tiers, review rounds with their finding counts and verdicts,
 decision counts per stage, skipped checks, PR feedback rounds and the guidance
-version. It holds no absolute path, host or user name and no decision texts.
+version. Since 1.8.0 it also holds `stages` (every stage agent run: stage,
+round, start and finish time, model, dev tier, and the input and output token
+counts when the session reported them, else `null`) and `guidance.applied`
+(per role, the rule ids the stage agents named under `## Guidance applied`).
+It holds no absolute path, host or user name and no decision texts.
 The orchestrator writes it with `scripts/run_record.py` before the push; a
-re-run that changes nothing makes no commit.
+re-run that changes nothing makes no commit. A record written before 1.8.0
+(version 1) still reads, as `stages: []` and `guidance.applied: {}`. What
+happens to the ticket after the merge is never written to it:
+`scripts/run_record.py outcome --key KEY [--days N] [--cwd DIR]` reads it from
+the base branch (see [Retrospective](#retrospective)).
 
 `state.json` records the stage, which `--status` prints and `--resume`
 re-enters from its start: `spec` → `design` → `awaiting_design_choice` → `plan` → `awaiting_plan_approval` → `dev`
@@ -507,7 +515,7 @@ the [project guidance](#project-guidance) for the stage agents. It must be a
 relative path inside the repo, not inside `.claude/gated-dev-simple-workflow/`,
 and it and `ticketsDir` must not contain each other or be equal.
 
-The maintenance sessions use `retro` (`{"enabled": true, "every": 10, "autoApply": true}`),
+The maintenance sessions use `retro` (`{"enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14}`),
 `claudeMd` (`{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}`),
 `models.retro` (`opus`) and `models.claudeMd` (`sonnet`; `haiku` is refused for
 both models); see [Maintenance sessions](#maintenance-sessions). An existing
@@ -575,7 +583,9 @@ without the file. A valid file is passed to its agent as `PROJECT_GUIDANCE=`.
 The fixed part, the ticket, the approved plan and the recorded decisions win
 over a rule; a rule that would skip a check, answer a stop point, get around
 an approval gate, change the agent's final line or widen its scope is ignored
-and named under `## Guidance not applied`. Stage agents never write guidance:
+and named under `## Guidance not applied`; every stage file also ends with
+`## Guidance applied`, the ids of the rules that changed what the agent did (or
+`None`), which the run record collects. Stage agents never write guidance:
 a changed path under `workflowDir` fails the scope check or, in the branch, is
 a critical review finding. Only the [retrospective](#retrospective) writes
 guidance, in its own session. Format, limits and the orchestrator side:
@@ -717,6 +727,17 @@ adjusts the [project guidance](#project-guidance) of the stage agents.
 /ticket-retro --dry-run     # show the report and the proposed guidance change; change nothing
 /ticket-retro --status      # last run, running launch, open PR, due or not
 ```
+
+From version 2 run records it also reads the time of each stage, the tokens
+when the session reported them (never estimated) and the guidance rules each
+stage named under `## Guidance applied` (`guidance.applied`). A rule that no
+ticket applied in two consecutive windows becomes a removal candidate. For each
+ticket of the window the session runs `run_record.py outcome --key KEY`, which
+looks at the base branch for `retro.outcomeDays` days (default 14) after the
+merge: whether the merge was reverted, how many later fix commits touched the
+merged files (an indicator, not proof) and whether CI failed on the merge or a
+later commit (`null` without `gh`, with one warning). The result is passed to
+the agent and not written to `run.json`.
 
 `/ticket` and `/ticket-flow` start it themselves when it is due, without a
 stop and without waiting for it: a failure is one warning line. On a plain host
@@ -1494,7 +1515,7 @@ no step where the developer could look at alternatives. Decisions:
 - **Flow.** `design` and `awaiting_design_choice` hold a flow slot like
   `awaiting_plan_approval`, and a run waiting for the design choice is never
   reported stale.
-- **`run.json` keeps version 1.** `design` (`ran`, `concept`, `revisions`,
+- **`run.json` keeps version 1 (until 1.8.0, see below).** `design` (`ran`, `concept`, `revisions`,
   `autoApproved`) is the one optional key: a record written before it existed
   is still valid and reads as "no design stage"; the writer always writes it.
 
@@ -1542,7 +1563,44 @@ of the maintenance base. Decisions:
   final line stage (`retro`); the six stage agents are unchanged and still never
   write guidance.
 
-### Project-local Python and headless maintenance (1.8.0, December 2026)
+### Richer run record (1.8.0, December 2026)
+
+The retrospective could count raises, rounds and findings but not tell whether
+a guidance rule helped, what a stage cost or whether a merged ticket held.
+Decisions:
+
+- **Version 2, and the reader takes both.** `stages` and `guidance.applied` are
+  new required keys of version 2. `RunRecord` reads versions 1 and 2 (version 1
+  reads as `stages: []` and `guidance.applied: {}`), rejects any other version
+  and every unknown key, so a window can mix both and the corpus never parses
+  `run.json`.
+- **The orchestrator records the stage runs, the writer derives the rounds.**
+  Each stage agent spawn is one entry of `state.stageRuns` (stage, `startedAt`,
+  `finishedAt`, model, tier, tokens). The writer drops malformed entries,
+  normalises the times to UTC, sorts by start and counts the round of each
+  stage itself, so a miscount in the state cannot make an invalid record.
+- **Tokens are never estimated.** They are `{input, output}` only when the
+  session reported both counts as separate numbers, else `null`. A total alone
+  is `null`. The retrospective reports the runs without tokens as unknown.
+- **`## Guidance applied`.** Every stage agent ends its stage file with it: the
+  ids of the rules that changed what it did, one `- G-<role>-<n>` per line, or
+  `None`. The writer collects the ids of the files committed at HEAD and of
+  every committed `review.md` round, by role, sorted. A version 1 record has no
+  `applied`, so the retrospective counts it as unknown, not as "not applied".
+- **The outcome stays outside the committed record.** It exists only after the
+  merge, so `run_record.py outcome` computes it from the base branch when the
+  retrospective needs it: the merge (the `Ticket-Merge:` trailer, else the
+  first-parent commit that adds `run.json`), whether it was reverted in the
+  period `retro.outcomeDays`, the follow-up fixes and CI.
+- **Follow-up fixes are an indicator.** A later non-merge commit in the period
+  counts when it touches a file of the merge and either its subject starts with
+  `fix` or its message names the ticket key. Files every ticket touches (a
+  manifest, a catalog) let an unrelated fix count; the number is not proof.
+- **No `gh`, no CI answer.** `ciFailedAfterMerge` is `null` with one warning;
+  runs missing from the first 200 of the branch also give `null`, never a false
+  `false`.
+
+### Project-local Python and headless maintenance (1.9.0, December 2026)
 
 The plugin needs Python 3.14 and many machines have none on the `PATH`. The
 only options used to be an environment variable or a system install. Decisions:
