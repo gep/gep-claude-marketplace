@@ -19,6 +19,38 @@ from gd_testkit.run_record_repo import RunRecordRepo
 
 
 def valid() -> dict:
+    data = valid_v1()
+    data["version"] = 2
+    stages = [
+        {
+            "stage": "dev",
+            "round": 1,
+            "startedAt": "2026-12-01T10:05:00Z",
+            "finishedAt": "2026-12-01T11:00:00Z",
+            "model": "sonnet",
+            "tier": "workhorse",
+            "tokens": {"input": 1200, "output": 340},
+        },
+        {
+            "stage": "review",
+            "round": 1,
+            "startedAt": "2026-12-01T11:05:00Z",
+            "finishedAt": "2026-12-01T11:20:00Z",
+            "model": None,
+            "tier": None,
+            "tokens": None,
+        },
+    ]
+    result = {}
+    for key, value in data.items():
+        if key == "guidance":
+            result["stages"] = stages
+            value = {**value, "applied": {"dev": ["G-dev-2"]}}
+        result[key] = value
+    return result
+
+
+def valid_v1() -> dict:
     return {
         "version": 1,
         "ticket": "PROJ-1",
@@ -66,7 +98,7 @@ def mutated(path: list, value) -> dict:
 def test_a_valid_record_exposes_every_field():
     data = valid()
     record = RunRecord(text(data))
-    assert record.version == 1
+    assert record.version == 2
     assert record.ticket == "PROJ-1"
     assert record.title == "Demo ticket"
     assert record.base_branch == "main"
@@ -85,6 +117,7 @@ def test_a_valid_record_exposes_every_field():
     assert record.decisions == data["decisions"]
     assert record.warnings == data["warnings"]
     assert record.pr_feedback_rounds == 1
+    assert record.stages == data["stages"]
     assert record.guidance == data["guidance"]
     assert record.plugin_version == "1.3.0"
 
@@ -94,19 +127,22 @@ def test_data_round_trips_in_key_order():
     record = RunRecord(text(shuffled))
     assert record.data() == valid()
     assert tuple(record.data()) == RunRecord.KEYS
-    assert RunRecord.VERSION == 1
+    assert RunRecord.VERSION == 2
+    assert RunRecord.VERSIONS == (1, 2)
 
 
 def test_a_record_with_nulls_and_empty_lists_is_valid():
     data = valid()
     data.update(startedAt=None, devTier=None, tasks=[], modeHistory=[], devTierHistory=[], reviewRounds=0, findings=[], warnings=[])
     data["decisions"] = {"count": 0, "byStage": {}}
-    data["guidance"] = {"commit": None, "files": []}
+    data["guidance"] = {"commit": None, "files": [], "applied": {}}
+    data["stages"] = []
     data["findings"] = [{"round": 1, "critical": 0, "important": 0, "minor": 0, "verdict": None}]
     record = RunRecord(text(data))
     assert record.started_at is None
     assert record.dev_tier is None
-    assert record.guidance == {"commit": None, "files": []}
+    assert record.guidance == {"commit": None, "files": [], "applied": {}}
+    assert record.stages == []
     assert record.findings[0]["verdict"] is None
 
 
@@ -114,8 +150,14 @@ def test_the_properties_and_data_return_copies():
     record = RunRecord(text(valid()))
     record.findings.append({})
     record.guidance["files"].append("x.md")
+    record.guidance["applied"]["dev"].append("G-dev-9")
+    record.stages[0]["tokens"]["input"] = 0
+    record.stages.append({})
     record.data()["decisions"]["count"] = 99
     assert len(record.findings) == 2
+    assert len(record.stages) == 2
+    assert record.stages[0]["tokens"] == {"input": 1200, "output": 340}
+    assert record.guidance["applied"] == {"dev": ["G-dev-2"]}
     assert record.guidance["files"] == ["dev.md", "plan.md"]
     assert record.decisions["count"] == 3
 
@@ -143,12 +185,43 @@ def test_a_missing_version_is_rejected():
     reject("{}", "missing version")
 
 
-@pytest.mark.parametrize("version", [2, 0, "1", True, 1.0, None, [1]])
+@pytest.mark.parametrize("version", [0, 3, "2", True, 2.0, None, [2], "1", 1.0])
 def test_an_unknown_version_is_rejected(version):
     data = valid()
     data["version"] = version
     reject(text(data), "unknown version")
-    reject(text(data), "this plugin reads version 1")
+    reject(text(data), "this plugin reads versions 1 and 2")
+
+
+def test_a_version_1_record_reads_with_no_stages_and_no_applied_guidance():
+    data = valid_v1()
+    record = RunRecord(text(data))
+    assert record.version == 1
+    assert record.stages == []
+    assert record.guidance == {**data["guidance"], "applied": {}}
+    assert record.data() == data
+    assert "stages" not in record.data()
+    assert "applied" not in record.data()["guidance"]
+
+
+def test_a_version_1_record_without_design_reads_too():
+    data = valid_v1()
+    del data["design"]
+    assert RunRecord(text(data)).data() == data
+
+
+def test_a_version_1_record_with_stages_or_applied_guidance_is_rejected():
+    with_stages = valid_v1()
+    with_stages["stages"] = []
+    reject(text(with_stages), "unknown key stages")
+    with_applied = valid_v1()
+    with_applied["guidance"]["applied"] = {}
+    reject(text(with_applied), "guidance: unknown key applied")
+
+
+def test_a_version_2_record_needs_stages_and_applied_guidance():
+    reject(text(mutated(["stages"], KeyError)), "missing key stages")
+    reject(text(mutated(["guidance", "applied"], KeyError)), "guidance: missing key applied")
 
 
 @pytest.mark.parametrize("key", [k for k in RunRecord.KEYS if k != "version" and k not in RunRecord.OPTIONAL_KEYS])
@@ -159,7 +232,10 @@ def test_a_missing_key_is_rejected(key):
 def test_the_design_key_is_the_only_optional_key_and_follows_plan_auto_approved():
     assert RunRecord.OPTIONAL_KEYS == ("design",)
     assert RunRecord.KEYS[RunRecord.KEYS.index("planAutoApproved") + 1] == "design"
-    assert RunRecord.VERSION == 1
+    assert RunRecord.KEYS[RunRecord.KEYS.index("prFeedbackRounds") + 1 :][:1] == ("stages",)
+    assert RunRecord.KEYS_V1 == tuple(key for key in RunRecord.KEYS if key != "stages")
+    assert RunRecord.VERSION == 2
+    assert RunRecord.VERSIONS == (1, 2)
 
 
 def test_a_record_without_design_is_valid_and_reads_as_the_default():
@@ -254,6 +330,39 @@ def test_an_unknown_key_is_rejected():
         (["guidance", "files"], "plan.md", "guidance.files: expected list"),
         (["guidance", "files"], [1], "guidance.files[0]: expected string"),
         (["guidance", "extra"], 1, "guidance: unknown key extra"),
+        (["guidance", "applied"], [], "guidance.applied: expected object"),
+        (["guidance", "applied", "ghost"], ["G-ghost-1"], "guidance.applied: unknown role ghost"),
+        (["guidance", "applied", "dev"], "G-dev-2", "guidance.applied.dev: expected list"),
+        (["guidance", "applied", "dev"], [], "guidance.applied.dev: expected non-empty list"),
+        (["guidance", "applied", "dev"], ["G-spec-1"], "guidance.applied.dev[0]: expected G-dev-<n>"),
+        (["guidance", "applied", "dev"], ["G-dev-x"], "guidance.applied.dev[0]: expected G-dev-<n>"),
+        (["guidance", "applied", "dev"], ["G-dev-2 "], "guidance.applied.dev[0]: expected G-dev-<n>"),
+        (["guidance", "applied", "dev"], [2], "guidance.applied.dev[0]: expected G-dev-<n>"),
+        (["stages"], {}, "stages: expected list"),
+        (["stages"], ["x"], "stages[0]: expected object"),
+        (["stages", 0, "stage"], "lunch", "stages[0].stage: expected spec or design or plan or dev or fix-review or fix-pr or review"),
+        (["stages", 0, "round"], 0, "stages[0].round: expected positive integer"),
+        (["stages", 0, "round"], "1", "stages[0].round: expected positive integer"),
+        (["stages", 0, "round"], True, "stages[0].round: expected positive integer"),
+        (["stages", 0, "round"], 1.0, "stages[0].round: expected positive integer"),
+        (["stages", 0, "startedAt"], "yesterday", "stages[0].startedAt: expected ISO-8601 time with a time zone"),
+        (["stages", 0, "startedAt"], "2026-12-01T10:05:00", "stages[0].startedAt: expected ISO-8601 time with a time zone"),
+        (["stages", 0, "startedAt"], None, "stages[0].startedAt: expected ISO-8601 time with a time zone"),
+        (["stages", 0, "finishedAt"], 5, "stages[0].finishedAt: expected ISO-8601 time with a time zone"),
+        (["stages", 0, "startedAt"], "2026-12-01T11:30:00Z", "stages[0]: startedAt is after finishedAt"),
+        (["stages", 1, "startedAt"], "2026-12-01T10:00:00Z", "stages[1]: not ordered by startedAt"),
+        (["stages", 0, "extra"], 1, "stages[0]: unknown key extra"),
+        (["stages", 0, "tokens"], KeyError, "stages[0]: missing key tokens"),
+        (["stages", 0, "model"], 3, "stages[0].model: expected string or null"),
+        (["stages", 0, "tier"], "titan", "stages[0].tier: expected godzilla or workhorse or pawn or null"),
+        (["stages", 0, "tier"], 3, "stages[0].tier: expected godzilla or workhorse or pawn or null"),
+        (["stages", 1, "tier"], "pawn", "stages[1].tier: only a dev stage has a tier"),
+        (["stages", 0, "tokens"], [], "stages[0].tokens: expected object"),
+        (["stages", 0, "tokens", "input"], -1, "stages[0].tokens.input: expected non-negative integer"),
+        (["stages", 0, "tokens", "input"], True, "stages[0].tokens.input: expected non-negative integer"),
+        (["stages", 0, "tokens", "output"], 1.5, "stages[0].tokens.output: expected non-negative integer"),
+        (["stages", 0, "tokens", "total"], 1, "stages[0].tokens: unknown key total"),
+        (["stages", 0, "tokens", "output"], KeyError, "stages[0].tokens: missing key output"),
         (["pluginVersion"], 1.3, "pluginVersion: expected string"),
     ],
 )
@@ -303,7 +412,7 @@ def test_a_light_run_without_review_has_no_rounds(repo):
     record = built(repo, mode="light", stage="complete")
     assert tuple(record) == RunRecord.KEYS
     assert (record["mode"], record["reviewRounds"], record["findings"]) == ("light", 0, [])
-    assert record["version"] == 1
+    assert record["version"] == 2
     assert (record["ticket"], record["title"], record["baseBranch"]) == ("PROJ-1", "Demo ticket", "main")
     assert record["completedAt"] == "2026-12-01T12:00:00Z"
 
@@ -387,13 +496,13 @@ def test_skipped_checks_keep_their_fields_without_the_time(repo):
 def test_a_state_without_started_at_and_guidance_gets_the_defaults(repo):
     record = built(repo)
     assert record["startedAt"] is None
-    assert record["guidance"] == {"commit": None, "files": []}
+    assert record["guidance"] == {"commit": None, "files": [], "applied": {}}
 
 
 def test_guidance_comes_from_the_state_sorted_and_unique(repo):
     record = built(repo, startedAt="2026-12-01T09:00:00Z", guidanceCommit="abc123", guidanceFiles=["plan.md", "dev.md", "plan.md"])
     assert record["startedAt"] == "2026-12-01T09:00:00Z"
-    assert record["guidance"] == {"commit": "abc123", "files": ["dev.md", "plan.md"]}
+    assert record["guidance"] == {"commit": "abc123", "files": ["dev.md", "plan.md"], "applied": {}}
 
 
 def test_pr_feedback_rounds_count_tracked_files_only(repo):
@@ -517,6 +626,88 @@ def test_an_unreadable_existing_file_is_replaced(repo, existing):
     assert RunRecord(path.read_text()).ticket == "PROJ-1"
 
 
+def test_stage_runs_of_the_state_become_the_stages_of_the_record(repo):
+    runs = [
+        {"stage": "review", "startedAt": "2026-12-01T11:30:00Z", "finishedAt": "2026-12-01T11:40:00Z", "model": "opus", "tier": None, "tokens": None},
+        {"stage": "spec", "startedAt": "2026-12-01T10:00:00Z", "finishedAt": "2026-12-01T10:05:00Z", "model": "opus", "tier": None, "tokens": None},
+        {"stage": "dev", "startedAt": "2026-12-01T10:30:00Z", "finishedAt": "2026-12-01T11:00:00Z", "model": "sonnet", "tier": "workhorse", "tokens": {"input": 1200, "output": 340}},
+        {"stage": "review", "startedAt": "2026-12-01T11:10:00Z", "finishedAt": "2026-12-01T11:20:00Z", "model": "opus", "tier": None, "tokens": None},
+        {"stage": "plan", "startedAt": "2026-12-01T10:10:00Z", "finishedAt": "2026-12-01T10:20:00Z", "model": "opus"},
+        {"stage": "fix-review", "startedAt": "2026-12-01T11:21:00Z", "finishedAt": "2026-12-01T11:29:00Z", "model": "opus", "tier": "godzilla"},
+    ]
+    repo.write_state(stageRuns=runs)
+    outcome, path = writer(repo).write()
+    assert outcome == "written"
+    record = RunRecord(path.read_text())  # the written file passes the reader
+    assert [(s["stage"], s["round"]) for s in record.stages] == [
+        ("spec", 1),
+        ("plan", 1),
+        ("dev", 1),
+        ("review", 1),
+        ("fix-review", 1),
+        ("review", 2),
+    ]
+    assert record.stages[2]["tokens"] == {"input": 1200, "output": 340}
+    assert record.stages[2]["tier"] == "workhorse"
+    assert record.stages[4]["tier"] == "godzilla"
+    assert all(s["startedAt"] <= s["finishedAt"] for s in record.stages)
+
+
+def test_a_state_without_stage_runs_gives_no_stages(repo):
+    assert built(repo)["stages"] == []
+    assert built(repo, stageRuns="spec")["stages"] == []
+    assert built(repo, stageRuns=[{"stage": "spec"}, 3])["stages"] == []
+
+
+def applied(repo) -> dict:
+    return built(repo)["guidance"]["applied"]
+
+
+def test_applied_guidance_comes_from_the_committed_dev_report(repo):
+    repo.commit_file("dev-report.md", "# Dev report\n\n## Steps done\n- 1 abc\n\n## Guidance applied\n- G-dev-2\n")
+    assert applied(repo) == {"dev": ["G-dev-2"]}
+    record = built(repo)
+    assert RunRecord(json.dumps(record)).guidance["applied"] == {"dev": ["G-dev-2"]}
+
+
+def test_none_or_no_section_gives_no_role_key(repo):
+    repo.commit_file("dev-report.md", "## Guidance applied\nNone\n")
+    repo.commit_file("spec.md", "# Spec\n")
+    assert applied(repo) == {}
+
+
+def test_every_stage_file_gives_its_role_in_role_order(repo):
+    repo.commit_review("## Critical\nNone\n\n## Guidance applied\n- G-review-1\n\nVERDICT: PASS\n")
+    repo.commit_file("plan.md", "# Plan\n\n## Guidance applied\n- G-plan-2\n- G-plan-10\n")
+    repo.commit_file("spec.md", "## Guidance applied\n- G-spec-1\n")
+    repo.commit_file("design.md", "## Guidance applied\n- G-design-4\n")
+    result = applied(repo)
+    assert list(result) == ["spec", "design", "plan", "review"]
+    assert result == {"spec": ["G-spec-1"], "design": ["G-design-4"], "plan": ["G-plan-2", "G-plan-10"], "review": ["G-review-1"]}
+
+
+def test_ids_of_a_wrong_role_in_a_stage_file_are_ignored(repo):
+    repo.commit_file("spec.md", "## Guidance applied\n- G-dev-1\n")
+    assert applied(repo) == {}
+
+
+def test_ids_of_an_earlier_review_round_are_kept_when_the_last_round_says_none(repo):
+    repo.commit_review("## Critical\n- x\n\n## Guidance applied\n- G-review-2\n\nVERDICT: CHANGES_REQUIRED\n")
+    repo.commit_review("## Critical\nNone\n\n## Guidance applied\nNone\n\nVERDICT: PASS\n")
+    assert applied(repo) == {"review": ["G-review-2"]}
+
+
+def test_an_uncommitted_stage_file_is_not_read(repo):
+    repo.commit_file("dev-report.md", "## Guidance applied\n- G-dev-1\n")
+    (repo.ticket_dir / "dev-report.md").write_text("## Guidance applied\n- G-dev-1\n- G-dev-5\n")
+    (repo.ticket_dir / "plan.md").write_text("## Guidance applied\n- G-plan-1\n")
+    assert applied(repo) == {"dev": ["G-dev-1"]}
+
+
+def test_no_stage_file_gives_an_empty_object(repo):
+    assert applied(repo) == {}
+
+
 def test_base_ref_defaults_to_origin_and_the_base_branch(repo):
     state = repo.write_state()
     data = json.loads(state.read_text())
@@ -572,7 +763,20 @@ def test_help_prints_the_usage_and_exits_0():
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["bogus"], ["write"], ["write", "--state"], ["write", "--state", "--help-not"], ["write", "--state", "x", "--other"], ["write", "extra"]],
+    [
+        [],
+        ["bogus"],
+        ["write"],
+        ["write", "--state"],
+        ["write", "--state", "--help-not"],
+        ["write", "--state", "x", "--other"],
+        ["write", "extra"],
+        ["write", "--state", "x", "--key", "PROJ-1"],
+        ["outcome"],
+        ["outcome", "--key"],
+        ["outcome", "--key", "PROJ-1", "--days", "0"],
+        ["outcome", "--key", "PROJ-1", "--state", "x"],
+    ],
 )
 def test_usage_errors_exit_2_with_the_usage_on_stderr(argv):
     code, out, err = cli(*argv)
@@ -615,7 +819,7 @@ def test_run_sh_writes_run_json_and_a_second_run_changes_nothing(repo):
     assert first.returncode == 0, first.stderr
     assert json.loads(first.stdout) == {"outcome": "written", "file": "docs/tickets/PROJ-1/run.json"}
     record = json.loads(repo.run_json().read_text())
-    assert record["version"] == 1
+    assert record["version"] == 2
     assert tuple(record) == RunRecord.KEYS
     before = repo.run_json().read_bytes()
     second = run()

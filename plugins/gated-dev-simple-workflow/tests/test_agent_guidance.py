@@ -159,3 +159,44 @@ def test_pipeline_spec_mentions_the_guidance_layer():
     assert "PROJECT_GUIDANCE" in text
     assert "workflowDir" in text
     assert "guidance" in re.search(r'"warnings": \[\{ "stage": "([^"]*)"', text).group(1)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_guidance_applied_is_named_in_the_stage_file_contract(name):
+    task = _text(name).split("## Your task")[1]
+    assert "`## Guidance applied`" in task
+
+
+def test_project_guidance_section_names_the_guidance_applied_section():
+    section = _section(_text("ticket-spec"), "Project guidance")
+    assert "## Guidance applied" in section
+    assert "`None`" in section
+    assert "rule ids" in section or "ids of the rules" in section
+    assert section.index("## Guidance not applied") < section.index("## Guidance applied")
+    assert "before the `VERDICT` line" in section.split("## Guidance applied")[1]
+    assert len(section.splitlines()) <= 6
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_guidance_applied_comes_after_guidance_not_applied_in_the_stage_file_text(name):
+    task = _text(name).split("## Your task")[1]
+    assert task.index("`## Guidance not applied`") < task.rindex("`## Guidance applied`")
+
+
+def test_reviewer_guidance_applied_comes_before_the_verdict_line():
+    task = _text("ticket-reviewer").split("## Your task")[1]
+    assert task.index("`## Guidance applied`") < task.index("The last line of the file")
+
+
+@pytest.mark.parametrize("name", [name for name in NAMES if name.startswith("ticket-dev-")])
+def test_dev_agents_end_every_appended_section_with_guidance_applied(name):
+    task = _text(name).split("## Your task")[1]
+    for heading in ("## Task T<n>", "## Review fixes round", "## PR feedback round", "### Report"):
+        part = task.split(heading)[1].split("\n###")[0].split("\n## ")[0]
+        assert "`## Guidance applied`" in part, heading
+
+
+def test_guidance_reference_names_guidance_applied_and_the_run_record_field():
+    text = _doc(REFERENCES / "guidance.md")
+    assert "## Guidance applied" in text
+    assert "guidance.applied" in text

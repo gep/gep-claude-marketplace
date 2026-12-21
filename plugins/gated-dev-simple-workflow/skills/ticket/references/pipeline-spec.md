@@ -266,6 +266,7 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "startedAt": "ISO-8601 (kickoff)",
   "guidanceCommit": "sha | null",
   "guidanceFiles": ["plan.md"],
+  "stageRuns": [{ "stage": "spec | design | plan | dev | fix-review | fix-pr | review", "startedAt": "ISO-8601", "finishedAt": "ISO-8601", "model": "sonnet", "tier": "godzilla | workhorse | pawn | null", "tokens": { "input": 1200, "output": 340 } }],
   "modeHistory": [{ "from": "light", "to": "medium", "by": "planner | design | developer | riskPaths | autoMerge", "stage": "awaiting_plan_approval | design", "reason": "...", "at": "ISO-8601" }],
   "abortedFrom": "dev",
   "reviewRound": 0,
@@ -292,6 +293,15 @@ is none). `guidanceFiles` lists the guidance files passed to a stage agent
 (`plan.md`, ...). A state without them counts as `startedAt: null`,
 `guidanceCommit: null` and `guidanceFiles: []`.
 
+`stageRuns` has one entry per spawn of a stage agent, appended by the
+orchestrator (SKILL.md section 4, **Stage runs**): `stage` (`dev` is
+`MODE=implement`; `fix-review` and `fix-pr` are the other dev modes), the
+`startedAt` and `finishedAt` of the Agent call, the `model` passed, the dev
+`tier` (`null` for the other stages) and `tokens` (`null` unless the Agent
+result reports input and output counts separately). No `round` is recorded; the
+run record derives it. A state without `stageRuns`, or with one that is not a
+list, counts as `[]`.
+
 `design` exists only once the design question is settled for the run (a rule
 said yes, or front matter or config said no); a state without it means no
 design stage ran, and leaves the post-plan fallback open (SKILL.md §5a).
@@ -316,11 +326,11 @@ watcher writes `watch`. Abort keeps the worktree and branch.
 `<ticketsDir>/<KEY>/run.json` is committed (state.json is not) and is written
 only by the orchestrator, in stage `complete` and after each PR feedback round,
 with `scripts/run_record.py write --state <TICKET_DIR>/state.json`. Shape (keys
-in this order; `version` is 1):
+in this order; `version` is 2):
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "ticket": "PROJ-1",
   "title": "Export reports as CSV",
   "baseBranch": "main",
@@ -339,7 +349,8 @@ in this order; `version` is 1):
   "decisions": { "count": 2, "byStage": { "plan": 2 } },
   "warnings": [{ "stage": "dev", "command": "...", "reason": "...", "file": "..." }],
   "prFeedbackRounds": 0,
-  "guidance": { "commit": null, "files": [] },
+  "stages": [{ "stage": "dev", "round": 1, "startedAt": "2026-12-01T10:20:00Z", "finishedAt": "2026-12-01T11:05:00Z", "model": "sonnet", "tier": "workhorse", "tokens": { "input": 1200, "output": 340 } }],
+  "guidance": { "commit": null, "files": [], "applied": { "dev": ["G-dev-2"] } },
   "pluginVersion": "1.3.0"
 }
 ```
@@ -361,6 +372,21 @@ counts of the `## Critical`, `## Important` and `## Minor` bullets and the
 final `VERDICT:`); `prFeedbackRounds` counts the tracked `pr-feedback-<n>.md`
 files; `pluginVersion` is the version of the plugin manifest.
 
+`stages` comes from `state.stageRuns`, cleaned by the writer and never
+computed: an entry that is not an object, has an unknown `stage`, a missing or
+unparsable time, or `finishedAt` before `startedAt` is dropped; times are
+normalised to UTC (`YYYY-MM-DDTHH:MM:SSZ`); entries are sorted by `startedAt`;
+`round` is the place of the entry among the runs of the same `stage` in that
+order (a `round` in the state is ignored); `model` is a non-empty string or
+`null`; `tier` is kept only for the dev stages (`dev`, `fix-review`, `fix-pr`)
+and only when it is a tier, else `null`; `tokens` is `{input, output}` when both
+are non-negative integers, otherwise `null`. `guidance.applied` comes from the
+`## Guidance applied` sections of `spec.md`, `design.md`, `plan.md`,
+`dev-report.md` and `review.md` as committed at HEAD, plus every committed round
+of `review.md`: by role (`spec`, `design`, `plan`, `dev`, `review`), the ids
+`G-<role>-<n>` found there, unique and sorted, roles without ids left out
+(`{}` when none). An uncommitted stage file is not read.
+
 Left out: `worktree`, `host`, `watch`, `tracker`, `merge`, `prUrl`, the
 decision texts and every `at` timestamp. Every string is scrubbed: the
 worktree path becomes repo-relative, the home directory becomes `~`, any other
@@ -371,7 +397,28 @@ parsed data, ignoring `completedAt`. Equal: the file is not touched (outcome
 `unchanged`, no commit). Different, missing or unreadable: it is written with
 `completedAt` set to now (outcome `written`). A writer failure is a
 `run-record` warning, not a stop. Later tools read the file through
-`RunRecord`, which rejects an unknown version or key.
+`RunRecord`, which reads versions 1 and 2 and rejects any other version and any
+unknown key. A version 1 record (written before `stages` and `guidance.applied`
+existed) reads as `stages: []` and `guidance.applied: {}`; it has no `stages`
+and no `applied` key, and a version 1 record that has one is rejected. A
+version 2 record has both keys.
+
+Outcome after the merge: `run_record.py outcome` (`--key KEY [--days N] [--cwd DIR]`;
+read-only, started by the retrospective, never written to `run.json`) prints
+one JSON line `{"reverted": bool, "followUpFixes": int, "ciFailedAfterMerge":
+bool | null}` for a ticket already merged into `origin/<base>`. The merge is the
+newest first-parent commit with the `Ticket-Merge:` trailer naming the key, else the
+newest first-parent commit that adds `<ticketsDir>/<KEY>/run.json` (a PR merge
+or a squash). The period is `--days`, else `retro.outcomeDays` (default 14), from
+the merge time. `reverted` is true when a commit in the period names the merge
+commit in a revert message; `followUpFixes` counts the later non-merge commits
+of the period, not reverts of the merge, that touch a file of the merge and
+whose subject starts with `fix` or whose message names the key (an indicator,
+not proof); `ciFailedAfterMerge` is true when a `gh` CI run on the merge commit
+or a later first-parent commit of the period failed, false when runs exist and
+none failed, `null` when there are none or `gh` is missing or fails (the
+command then prints one `warning:` line on stderr and still exits 0). No merge
+of the key, or a usage error, exits 2.
 
 ## 8. Not in this version
 

@@ -2,15 +2,19 @@
 
 import copy
 import json
+import re
+from datetime import datetime
 from typing import ClassVar
 
+from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gated_dev.run_record.run_record_error import RunRecordError
 
 
 class RunRecord:
     """A validated run.json. The constructor parses the text and raises RunRecordError; it never returns partial data."""
 
-    VERSION = 1
+    VERSION = 2
+    VERSIONS = (1, 2)
     KEYS = (
         "version",
         "ticket",
@@ -31,9 +35,11 @@ class RunRecord:
         "decisions",
         "warnings",
         "prFeedbackRounds",
+        "stages",
         "guidance",
         "pluginVersion",
     )
+    KEYS_V1 = tuple(key for key in KEYS if key != "stages")
     OPTIONAL_KEYS = ("design",)
     DESIGN_KEYS = ("ran", "concept", "revisions", "autoApproved")
     DESIGN_DEFAULT: ClassVar[dict] = {"ran": False, "concept": None, "revisions": 0, "autoApproved": False}
@@ -41,6 +47,12 @@ class RunRecord:
     DELIVERIES = ("pr", "merge")
     VERDICTS = ("PASS", "CHANGES_REQUIRED")
     COUNT_KEYS = ("critical", "important", "minor")
+    STAGE_KEYS = ("stage", "round", "startedAt", "finishedAt", "model", "tier", "tokens")
+    STAGES = ("spec", "design", "plan", "dev", "fix-review", "fix-pr", "review")
+    DEV_STAGES = ("dev", "fix-review", "fix-pr")
+    TIERS = GuidanceRoles.TIERS
+    TOKEN_KEYS = ("input", "output")
+    GUIDANCE_KEYS: ClassVar[dict[int, tuple[str, ...]]] = {1: ("commit", "files"), 2: ("commit", "files", "applied")}
 
     def __init__(self, text: str) -> None:
         try:
@@ -52,16 +64,17 @@ class RunRecord:
         if "version" not in data:
             raise RunRecordError("missing version")
         version = data["version"]
-        if type(version) is not int or version != self.VERSION:
-            raise RunRecordError(f"unknown version {json.dumps(version)}; this plugin reads version {self.VERSION}")
-        for key in self.KEYS:
+        if type(version) is not int or version not in self.VERSIONS:
+            raise RunRecordError(f"unknown version {json.dumps(version)}; this plugin reads versions 1 and 2")
+        keys = self.KEYS if version == self.VERSION else self.KEYS_V1
+        for key in keys:
             if key not in data and key not in self.OPTIONAL_KEYS:
                 raise RunRecordError(f"missing key {key}")
         for key in data:
-            if key not in self.KEYS:
+            if key not in keys:
                 raise RunRecordError(f"unknown key {key}")
-        self._check(data)
-        self._data = {key: copy.deepcopy(data[key]) for key in self.KEYS if key in data}
+        self._check(data, version)
+        self._data = {key: copy.deepcopy(data[key]) for key in keys if key in data}
 
     def data(self) -> dict:
         """A deep copy of the record: the keys present, in the order of KEYS (`design` is absent in a record that has none)."""
@@ -145,14 +158,22 @@ class RunRecord:
         return self._data["prFeedbackRounds"]
 
     @property
+    def stages(self) -> list[dict]:
+        """The stage runs; `[]` for a version 1 record."""
+        return copy.deepcopy(self._data.get("stages", []))
+
+    @property
     def guidance(self) -> dict:
-        return copy.deepcopy(self._data["guidance"])
+        """The `guidance` object; a version 1 record reads with `applied: {}`."""
+        guidance = copy.deepcopy(self._data["guidance"])
+        guidance.setdefault("applied", {})
+        return guidance
 
     @property
     def plugin_version(self) -> str:
         return self._data["pluginVersion"]
 
-    def _check(self, data: dict) -> None:
+    def _check(self, data: dict, version: int) -> None:
         self._string("ticket", data["ticket"])
         self._string("title", data["title"])
         self._string("baseBranch", data["baseBranch"])
@@ -172,7 +193,9 @@ class RunRecord:
         self._decisions(data["decisions"])
         self._string_objects("warnings", data["warnings"])
         self._count("prFeedbackRounds", data["prFeedbackRounds"])
-        self._guidance(data["guidance"])
+        if "stages" in data:
+            self._stages(data["stages"])
+        self._guidance(data["guidance"], version)
         self._string("pluginVersion", data["pluginVersion"])
 
     def _fail(self, path: str, expected: str) -> None:
@@ -248,8 +271,68 @@ class RunRecord:
         self._count("design.revisions", fields["revisions"])
         self._boolean("design.autoApproved", fields["autoApproved"])
 
-    def _guidance(self, value: object) -> None:
-        fields = self._object("guidance", value, ("commit", "files"))
+    def _guidance(self, value: object, version: int) -> None:
+        fields = self._object("guidance", value, self.GUIDANCE_KEYS[version])
         self._string("guidance.commit", fields["commit"], nullable=True)
         for i, name in enumerate(self._list("guidance.files", fields["files"])):
             self._string(f"guidance.files[{i}]", name)
+        if "applied" in fields:
+            self._applied(fields["applied"])
+
+    def _applied(self, value: object) -> None:
+        for role, ids in self._object("guidance.applied", value).items():
+            path = f"guidance.applied.{role}"
+            if role not in GuidanceRoles.ROLES:
+                raise RunRecordError(f"guidance.applied: unknown role {role}")
+            if not self._list(path, ids):
+                self._fail(path, "non-empty list")
+            pattern = re.compile(rf"G-{role}-\d+")
+            for i, rule in enumerate(ids):
+                if not isinstance(rule, str) or not pattern.fullmatch(rule):
+                    self._fail(f"{path}[{i}]", f"G-{role}-<n>")
+
+    def _stages(self, value: object) -> None:
+        previous: datetime | None = None
+        for i, entry in enumerate(self._list("stages", value)):
+            path = f"stages[{i}]"
+            fields = self._object(path, entry, self.STAGE_KEYS)
+            self._choice(f"{path}.stage", fields["stage"], self.STAGES)
+            if type(fields["round"]) is not int or fields["round"] < 1:
+                self._fail(f"{path}.round", "positive integer")
+            started = self._time(f"{path}.startedAt", fields["startedAt"])
+            finished = self._time(f"{path}.finishedAt", fields["finishedAt"])
+            if started > finished:
+                raise RunRecordError(f"{path}: startedAt is after finishedAt")
+            if previous is not None and started < previous:
+                raise RunRecordError(f"{path}: not ordered by startedAt")
+            previous = started
+            self._string(f"{path}.model", fields["model"], nullable=True)
+            self._tier(path, fields)
+            self._tokens(f"{path}.tokens", fields["tokens"])
+
+    def _time(self, path: str, value: object) -> datetime:
+        if isinstance(value, str):
+            try:
+                parsed = datetime.fromisoformat(value)
+            except ValueError:
+                parsed = None
+            if parsed is not None and parsed.tzinfo is not None:
+                return parsed
+        self._fail(path, "ISO-8601 time with a time zone")
+        raise AssertionError  # unreachable: _fail raises
+
+    def _tier(self, path: str, fields: dict) -> None:
+        tier = fields["tier"]
+        if tier is None:
+            return
+        if not isinstance(tier, str) or tier not in self.TIERS:
+            self._fail(f"{path}.tier", " or ".join(self.TIERS) + " or null")
+        if fields["stage"] not in self.DEV_STAGES:
+            raise RunRecordError(f"{path}.tier: only a dev stage has a tier")
+
+    def _tokens(self, path: str, value: object) -> None:
+        if value is None:
+            return
+        fields = self._object(path, value, self.TOKEN_KEYS)
+        for key in self.TOKEN_KEYS:
+            self._count(f"{path}.{key}", fields[key])
