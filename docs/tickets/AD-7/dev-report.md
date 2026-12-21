@@ -23,3 +23,22 @@
 - `bootstrap.sh` broken-folder line ends in `Fix: bash <here>/bootstrap.sh --force --cwd <root>` (the plan has no `--cwd`), so the fix works from any directory.
 - `bootstrap.sh` failure messages: `uv python install` failing adds the hint that uv 0.8 or newer is needed (`--no-bin`). A failing `info/exclude` write after a build also removes the folder that run created.
 - `FakePython` writes newlines in arguments as spaces, so each call stays one log line. It also has `probes(path)` and `runs(path)`. `FakeUv` has `call(*command)`. `install` and `venv` of the fake `uv` print a line on stdout, so the tests check that `bootstrap.sh` keeps uv's stdout off its own.
+
+## Task T2
+
+### Steps
+
+- Step 3, entry stubs name `bootstrap.sh`: `75a3b4e`
+- Step 4, health report in `launch.py --ensure-config`: `9ec3858`
+
+### Checks
+
+- Step 3: `uv run pytest plugins/gated-dev-simple-workflow/tests/test_entry_stubs.py`: 20 passed (old-Python tests ran).
+- Step 4: `test_project_python.py`, `test_launch_cli.py`, `test_one_class_per_file.py` passed; `uv run ruff check .` passed.
+- Whole plugin suite, `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 1729 passed.
+
+### Deviations from the plan
+
+- `hooks/notify.py` wraps the path in `os.path.normpath`, so the message shows `<plugin>/scripts/bootstrap.sh` without `hooks/../`.
+- `ProjectPython.problem()` reports a dangling link as `bin/python is a dangling link` (the plan lists no text for it; same as `bootstrap.sh`). The probe prints `X.Y` and always exits 0, because the injected `run` raises on a non-zero exit and so cannot tell a too-old Python from a broken one otherwise. Constants `MINIMUM` and `PROBE` were added.
+- `ensure_config` adds the exclude line before the config checks (also when the config file already exists), so it works on every path.
