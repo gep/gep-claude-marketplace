@@ -1,11 +1,16 @@
-"""hooks/run-python.sh: interpreter lookup (D1a), -I, best-effort exit 0."""
+"""hooks/run-python.sh: interpreter lookup of scripts/run.sh (GATE_INFRA_PYTHON, <main>/.gep-sw-venv, python3.14,
+python3), -I, best-effort exit 0."""
 
 import os
 import shutil
 import subprocess
 
+import pytest
+
 from gd_testkit import GD
 from gd_testkit.fake_bin import FakeBin
+from gd_testkit.fake_python import FakePython
+from gd_testkit.git_repo import GitRepo
 from gd_testkit.isolated_env import IsolatedEnv
 from gd_testkit.pythons import Pythons
 
@@ -100,3 +105,52 @@ def test_planted_json_module_is_ignored(tmp_path):
     python = Pythons.require_new_python(os.environ)
     _run(fake, script, cwd=planted, GATE_INFRA_PYTHON=python, PYTHONPATH=str(planted))
     assert out.read_text() == "[1]"
+
+
+def _scene(tmp_path):
+    """A repository with a linked worktree, a PATH of fakes holding git and a shared calls.log."""
+    repo = GitRepo.init_repo(tmp_path / "repo")
+    worktree = GitRepo.add_worktree(repo, tmp_path / "wt", "feature")
+    fake = FakeBin(tmp_path / "fake")
+    fake.link("git")
+    return repo, worktree, fake, FakePython(tmp_path / "calls.log"), _script(tmp_path)
+
+
+@pytest.mark.parametrize("where", ["main", "worktree"])
+def test_gep_sw_venv_of_the_main_checkout_wins(tmp_path, where):
+    repo, worktree, fake, py, script = _scene(tmp_path)
+    venv = py.new(repo / ".gep-sw-venv" / "bin" / "python")
+    py.new(fake.path / "python3.14")
+    py.new(fake.path / "python3")
+    cwd = repo if where == "main" else worktree
+    proc = _run(fake, script, "x", cwd=cwd, **GitRepo.git_env(tmp_path))
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+    assert py.runs(venv) == [f"-I {script} x"]
+    assert {who for who, _ in py.calls()} == {str(venv)}
+
+
+def test_gate_infra_python_wins_over_gep_sw_venv(tmp_path):
+    repo, _, fake, py, script = _scene(tmp_path)
+    venv = py.new(repo / ".gep-sw-venv" / "bin" / "python")
+    explicit = py.new(tmp_path / "explicit" / "python")
+    proc = _run(fake, script, cwd=repo, GATE_INFRA_PYTHON=str(explicit), **GitRepo.git_env(tmp_path))
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+    assert py.runs(explicit) == [f"-I {script}"]
+    assert py.probes(venv) == 0
+
+
+def test_an_old_python3_is_probed_only_and_silent(tmp_path):
+    repo, _, fake, py, script = _scene(tmp_path)
+    old = py.old(fake.path / "python3")
+    proc = _run(fake, script, cwd=repo, **GitRepo.git_env(tmp_path))
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+    assert py.probes(old) == 1 and py.runs(old) == []
+
+
+def test_a_broken_folder_is_silent_and_falls_back_to_python314(tmp_path):
+    repo, worktree, fake, py, script = _scene(tmp_path)
+    (repo / ".gep-sw-venv").mkdir()
+    py314 = py.new(fake.path / "python3.14")
+    proc = _run(fake, script, cwd=worktree, **GitRepo.git_env(tmp_path))
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+    assert py.runs(py314) == [f"-I {script}"]
