@@ -9,5 +9,17 @@
       ],
       "report": "docs/workflow/claude-md/2026-12-21.md"
     }
+  ],
+  "retro": [
+    {
+      "n": 1,
+      "at": "2026-12-21T15:51:44Z",
+      "baseCommit": "6e223ba54be6446c3adb26006002be9483d4039c",
+      "tickets": [
+        "AD-7",
+        "AD-3"
+      ],
+      "report": "docs/workflow/retro/retro-1.md"
+    }
   ]
 }
