@@ -152,5 +152,3 @@ jira.md}`, `templates/config.json`, `scripts/gated_dev/launch/ticket_project.py`
 - Mode suggestion: heavy.
 - Keep the mockups plain: their job is to make the choice at H8 easier, not
   to be the implementation.
-
-
