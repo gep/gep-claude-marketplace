@@ -21,3 +21,23 @@
 ## Guidance applied
 
 None
+
+## Task T2
+
+### Steps done
+
+- Step 4, CLAUDE.md review (steward agent and `/claude-md-review` skill): `fbfa189`
+
+### Checks
+
+- Step 4: `test_claude_md_review_skill.py`: 53 passed (7 of the new tests failed before the edits).
+- With `test_run_sh.py`, `test_no_named_mcp.py`, `test_agent_guidance.py` and `test_retro_skill.py`: 177 passed.
+- `uv run ruff check plugins/gated-dev-simple-workflow`: all checks passed.
+
+### Deviations from the plan
+
+- None in approach or files. One addition in section 7 step 4 of the skill: the `git restore` of the changed targets is skipped when `changedTargets` is empty (a review whose only problem is an untouched over-limit target; git rejects a restore without paths).
+
+## Guidance applied
+
+None
