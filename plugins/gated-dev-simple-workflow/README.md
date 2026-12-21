@@ -11,11 +11,12 @@ What ships:
 | Part | What it does |
 | --- | --- |
 | `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
-| Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). |
+| Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A further agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
 | `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claude-md-review). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | Writes the committed `run.json` of a finished run; later tools read it through `RunRecord`. |
+| `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
 | Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review; `launch.py --maint KIND` opens a session in its own worktree. See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
@@ -576,7 +577,8 @@ over a rule; a rule that would skip a check, answer a stop point, get around
 an approval gate, change the agent's final line or widen its scope is ignored
 and named under `## Guidance not applied`. Stage agents never write guidance:
 a changed path under `workflowDir` fails the scope check or, in the branch, is
-a critical review finding. Format, limits and the orchestrator side:
+a critical review finding. Only the [retrospective](#retrospective) writes
+guidance, in its own session. Format, limits and the orchestrator side:
 [`skills/ticket/references/guidance.md`](skills/ticket/references/guidance.md).
 
 ## Jira
@@ -669,11 +671,12 @@ only resumes: a key without a run is refused instead of starting a new run
 ### Maintenance sessions
 
 Two kinds of session work on the project as a whole instead of one ticket: a
-retrospective over the finished tickets (`retro`, command `/ticket-retro`, not
-shipped yet) and a [review of the project's CLAUDE.md](#claude-md-review)
-(`claude-md`, command `/claude-md-review`). Both run on `scripts/maint.py` (a
-deterministic due check, the tickets of a window, a committed log and a local
-state of past runs) and the launcher option:
+retrospective over the finished tickets (`retro`, command `/ticket-retro`,
+see [Retrospective](#retrospective)) and a [review of the project's
+CLAUDE.md](#claude-md-review) (`claude-md`, command `/claude-md-review`).
+Both run on `scripts/maint.py` (a deterministic due check, the tickets of a
+window, a committed log and a local state of past runs) and the launcher
+option:
 
 ```bash
 bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py due                        # one JSON line per kind
@@ -688,10 +691,51 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint claude-md
 `models.retro` or `models.claudeMd`. It is refused while a launch of the kind
 is running or its PR is open, and takes no ticket key, `--all`, `--mode`,
 `--resume`, `--auto-approve` or `--auto-merge`. Nothing runs by itself: the
-due check is for the skills, a cloud schedule or a CI cron job to call
-(`/ticket` and `/ticket-flow` call it for the CLAUDE.md review). The
-log, the state, the due rules, every command and the scheduling options are in
-`skills/ticket/references/maintenance.md`.
+due check is called by `/ticket` (after a merge for the retrospective, at
+kickoff for the CLAUDE.md review) and `/ticket-flow` (at start, and for the
+retrospective when a slot frees), or by a cloud schedule or a CI cron job.
+`due --fetch` runs `git fetch origin <base>` first, so a PR merged on the
+remote counts. The log, the state, the due rules, every command and the
+scheduling options are in `skills/ticket/references/maintenance.md`.
+
+### Retrospective
+
+Every `retro.every` finished tickets (default 10; a ticket is finished when its
+`run.json` reached the base branch) a retrospective looks at what the runs
+cost: mode raises, tier promotions, review rounds and findings, verification
+failures, PR feedback rounds, stops for the developer. It writes
+`<workflowDir>/retro/retro-<n>.md` (window, numbers, patterns, the effect of
+earlier rules, changes, notes for a CLAUDE.md review, what it left alone) and
+adjusts the [project guidance](#project-guidance) of the stage agents.
+
+```text
+/ticket-retro               # due check, then a session in its own worktree
+/ticket-retro --force       # run it although it is not due (also with retro.enabled: false)
+/ticket-retro --dry-run     # show the report and the proposed guidance change; change nothing
+/ticket-retro --status      # last run, running launch, open PR, due or not
+```
+
+`/ticket` and `/ticket-flow` start it themselves when it is due, without a
+stop and without waiting for it: a failure is one warning line. What it may
+change: the report, the maintenance log and the files in `<workflowDir>/guidance/`.
+A rule it adds or changes names its origin `(retro-<n>: KEY, KEY)` with at
+least two tickets of the window; `(manual)` rules are never edited (changes to
+them are proposals in the report); rules never skip a check, answer a stop
+point, get around the approval gate, change the final line, widen the scope,
+lower a mode, remove a check or name a model. `guidance.py check --retro`
+enforces this before delivery; the forbidden list catches obvious wording
+only, so read the report.
+
+With `retro.autoApply: true` (default) the session pushes one `--no-ff` merge
+commit with the trailer `Maint-Merge: retro-<n>` to the base branch, no PR; a
+merge conflict or a push rejected three times falls back to a PR, and any
+other push failure asks. With `retro.autoApply: false` it always opens a PR
+(no watcher: you review and merge it). Turn the retrospective off with
+`retro.enabled: false` (`--force` still runs it by hand). Undo a delivered
+change with `git revert -m 1 <merge commit>`, or `git revert <commit>` for a
+PR merged as one commit; the next retrospective sees the revert in its
+window. Details: `skills/ticket/references/maintenance.md`
+(Retrospective session) and `skills/ticket/references/guidance.md`.
 
 ### CLAUDE.md review
 
@@ -766,6 +810,7 @@ stays silent.
 | `gated-dev-simple-workflow:ticket-dev-workhorse` | 3. implement / fix, the normal case | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-dev-pawn` | 3. implement / fix, mechanical steps only | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-reviewer` | 4. review | `review.md` |
+| `gated-dev-simple-workflow:ticket-retrospective` | retrospective (`/ticket-retro` only, not a ticket stage) | `<workflowDir>/retro/retro-<n>.md` and guidance files |
 | `gated-dev-simple-workflow:claude-md-steward` | CLAUDE.md review (not a ticket stage) | report + CLAUDE.md edits |
 
 The three dev agents share one contract and differ in model, effort and
@@ -1438,6 +1483,50 @@ no step where the developer could look at alternatives. Decisions:
 - **`run.json` keeps version 1.** `design` (`ran`, `concept`, `revisions`,
   `autoApproved`) is the one optional key: a record written before it existed
   is still valid and reads as "no design stage"; the writer always writes it.
+
+### Retrospective (1.7.0, December 2026)
+
+The guidance layer had rule ids and an origin `(retro-<n>: KEY, ...)` but
+nobody to write them. The retrospective closes the loop from the run records
+of the maintenance base. Decisions:
+
+- **Auto-apply is the default, the safeguard is deterministic.** The answered
+  decision is that `retro.autoApply` is `true`: one `--no-ff` merge commit
+  (`Maint-Merge: retro-<n>`) on the base branch, no PR; `false` gives a PR.
+  Because nobody reviews the change first, `guidance.py check --retro` is the
+  gate: it fails on any path outside the report, the log and the guidance
+  files, on a touched `(manual)` rule, and on a new rule without this run's
+  origin, two corpus tickets or clean wording. The agent gets one retry with the
+  output; after the second failure the developer chooses between delivering the
+  report only and aborting.
+- **The due check is local.** `/ticket` (after a merge) and `/ticket-flow` (at
+  start, and when a slot frees after a merge) run `maint.py due --kind retro
+  --fetch` and launch on `due`. No cloud schedule ships; both stay documented
+  options.
+- **Compared with the merge base.** The check compares the worktree with
+  `git merge-base HEAD origin/<base>`, not with the tip, so commits that landed
+  on the base after the launch never show up as the retrospective's changes.
+  Rules are compared by id: a `(manual)` rule must keep id and normalised text
+  (moving it to another tier section is fine), a rule is new or changed when its
+  id or its text differs from the merge base.
+- **`due --fetch`.** A PR merged on GitHub does not move the local
+  `origin/<base>`, so the tenth ticket would not count at its own merge
+  cleanup. The flag fetches the base first; a failed fetch is one warning and the
+  local copy is used.
+- **The forbidden list catches obvious wording only.** It is a list of regexes
+  per case (skip a check, answer a stop point, get around the gate, change the
+  final line, widen the scope, lower a mode, remove a check, name a model). A
+  rephrased rule passes it; the precedence rules of the guidance layer still
+  apply when an agent reads such a rule, and the report and the merge commit are
+  there to read and revert.
+- **Dry run writes to the scratchpad.** `--dry-run` copies `<workflowDir>` from
+  the corpus commit into the scratchpad, lets the agent edit that copy and prints
+  the report path and a `diff -ru`. It launches, fetches, records and commits
+  nothing, and the check is not run (there is no worktree change to compare).
+- **A seventh agent, not a mode of the reviewer.** `ticket-retrospective` has
+  its own prompt contract (corpus, guidance directory, report path) and its own
+  final line stage (`retro`); the six stage agents are unchanged and still never
+  write guidance.
 
 ## Requirements
 

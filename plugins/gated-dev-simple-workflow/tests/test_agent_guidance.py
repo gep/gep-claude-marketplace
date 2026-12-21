@@ -27,8 +27,9 @@ def _section(text: str, heading: str) -> str:
 
 
 def test_agent_files_are_the_guidance_agents():
-    """Every stage agent (`ticket-*`) takes project guidance; maintenance agents such as `claude-md-steward` take none."""
-    assert sorted(path.stem for path in AGENTS.glob("ticket-*.md")) == NAMES
+    """Every stage agent takes project guidance; maintenance agents (`claude-md-steward`, `ticket-retrospective`) take none:
+    the retrospective writes guidance, it does not read it as PROJECT_GUIDANCE."""
+    assert sorted(path.stem for path in AGENTS.glob("ticket-*.md")) == sorted([*NAMES, "ticket-retrospective"])
 
 
 @pytest.mark.parametrize("name", NAMES)

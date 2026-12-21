@@ -1,0 +1,177 @@
+"""The /ticket-retro skill: its maint.py, guidance.py and launch.py commands parse, and the text keeps its contract.
+
+`DOCS` lists every Markdown file whose `maint.py"`, `guidance.py"` and `launch.py" --maint` commands are parsed with
+the real command line parsers; a skill that starts a retrospective adds itself here.
+"""
+
+import re
+import shlex
+
+import pytest
+
+from gated_dev.guidance.guidance_cli import GuidanceCli
+from gated_dev.launch.launch_cli import LaunchCli
+from gated_dev.maint.maint_cli import MaintCli
+from gd_testkit import GD
+
+SKILL = GD / "skills" / "ticket-retro" / "SKILL.md"
+AGENT = GD / "agents" / "ticket-retrospective.md"
+DOCS = [SKILL, GD / "skills" / "ticket" / "SKILL.md", GD / "skills" / "ticket-flow" / "SKILL.md"]
+# A full command (`.../scripts/maint.py" due ...`); a bare `maint.py due` in prose is a name, not a command.
+SPAN = re.compile(r"(maint|guidance|launch)\.py\"\s+([^`\n]*)")
+PLACEHOLDER = re.compile(r"<[^<>]*>")
+MARK = "__placeholder__"
+SHELL_END = re.compile(r"\s(?:>|\||&&|\|\||;)\s.*$")
+# Values for options whose placeholder would not pass the parser's value check.
+SAMPLES = {
+    "--n": "1",
+    "--url": "https://github.com/acme/my-app/pull/7",
+    "--base-commit": "abc1234",
+    "--from": "abc1234",
+    "--to": "abc1234",
+    "--tickets": "PROJ-1,PROJ-2",
+}
+
+
+def invocations(script: str) -> list[tuple[str, list[str]]]:
+    """Every command of `script` in `DOCS` as (skill name, argv), placeholders replaced."""
+    found = []
+    for doc in DOCS:
+        for match in SPAN.finditer(doc.read_text(encoding="utf-8")):
+            if match.group(1) != script:
+                continue
+            argv = shlex.split(SHELL_END.sub("", PLACEHOLDER.sub(MARK, match.group(2))))
+            found.append((doc.parent.name, [_value(argv, i) for i in range(len(argv))]))
+    return found
+
+
+def _value(argv: list[str], i: int) -> str:
+    token = argv[i]
+    if MARK not in token:
+        return token
+    if i > 0 and argv[i - 1] in SAMPLES:
+        return SAMPLES[argv[i - 1]]
+    return token.replace(MARK, "x")
+
+
+def _maint_cli() -> MaintCli:
+    def unused(*_args, **_kwargs):
+        raise AssertionError("parse_args runs nothing")
+
+    return MaintCli(env={}, run=unused, gh_run=unused, now=unused, is_alive=unused, out=unused, err=unused)
+
+
+def _text() -> str:
+    return SKILL.read_text(encoding="utf-8")
+
+
+def _section(prefix: str) -> str:
+    match = re.search(rf"^##+ {re.escape(prefix)}.*?\n(.*?)(?=\n##+ |\Z)", _text(), re.DOTALL | re.MULTILINE)
+    assert match, prefix
+    return match.group(1)
+
+
+def _code_spans(text: str) -> list[str]:
+    return re.findall(r"`([^`\n]+)`", text)
+
+
+@pytest.mark.parametrize(("doc", "argv"), invocations("maint"), ids=lambda v: v if isinstance(v, str) else " ".join(v))
+def test_maint_commands_parse(doc, argv):
+    assert _maint_cli().parse_args(argv)["command"] in MaintCli.COMMANDS
+
+
+@pytest.mark.parametrize(("doc", "argv"), invocations("guidance"), ids=lambda v: v if isinstance(v, str) else " ".join(v))
+def test_guidance_commands_parse(doc, argv):
+    assert GuidanceCli.parse_args(argv)["command"] == "check"
+
+
+@pytest.mark.parametrize(("doc", "argv"), [item for item in invocations("launch") if item[1][:2] == ["--maint", "retro"]], ids=lambda v: v if isinstance(v, str) else " ".join(v))
+def test_launch_maint_commands_parse(doc, argv):
+    assert LaunchCli.parse_args(argv)["maint"] == "retro"
+
+
+def test_the_skill_uses_every_command_it_needs():
+    commands = {argv[0] for doc, argv in invocations("maint") if doc == SKILL.parent.name}
+    # check-claude-md belongs to the CLAUDE.md review, not to the retrospective.
+    assert commands == set(MaintCli.COMMANDS) - {"check-claude-md"}
+    assert any("--retro" in argv for _, argv in invocations("guidance"))
+    assert any(argv[:2] == ["--maint", "retro"] for _, argv in invocations("launch"))
+    assert ["due", "--kind", "retro", "--fetch", "--cwd", "x"] in [argv for _, argv in invocations("maint")]
+
+
+def test_frontmatter_and_usage():
+    text = _text()
+    front = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL).group(1)
+    assert "name: ticket-retro\n" in front + "\n"
+    assert "/ticket-retro" in front
+    for flag in ("--status", "--force", "--dry-run"):
+        assert flag in front, flag
+        assert flag in _section("1. Arguments"), flag
+
+
+def test_started_by_hand_it_launches_and_force_skips_only_the_due_check():
+    where = _section("3. Where it runs")
+    assert 'launch.py" --maint retro --cwd <root>' in where
+    assert "--force" in where and "never overrides" in where
+    assert "retro.enabled: false" in where
+
+
+def test_dry_run_writes_and_delivers_nothing():
+    dry = _section("4. Dry run")
+    assert "scratchpad" in dry
+    spans = " ".join(_code_spans(dry))
+    for word in ("record", "finish", 'maint.py" pr', "launch.py", "commit", "push", "fetch"):
+        assert word not in spans, word
+    assert "DRY_RUN=1" in dry
+    assert "diff -ru" in dry
+
+
+def test_the_agent_gets_only_lines_of_its_contract():
+    contract = re.search(r"^## Prompt contract\n(.*?)\n## ", AGENT.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE).group(1)
+    names = set(re.findall(r"^- `([A-Z_]+)[=:]", contract, re.MULTILINE))
+    block = re.search(r"```\n(WORKTREE=.*?)```", _section("6. Agent and check"), re.DOTALL).group(1)
+    passed = {re.match(r"([A-Z_]+)[=:]", line).group(1) for line in block.splitlines() if re.match(r"[A-Z_]+[=:]", line)}
+    assert passed <= names
+    assert {"WORKTREE", "RETRO", "CORPUS", "GUIDANCE_DIR", "REPORT"} <= passed
+    assert "gated-dev-simple-workflow:ticket-retrospective" in _text()
+
+
+def test_the_check_is_retried_once_then_asks():
+    check = _section("6. Agent and check")
+    assert "CHECK_OUTPUT=" in check
+    assert "**Deliver the report only** · **Abort**" in check
+
+
+def test_commit_subject_and_explicit_paths():
+    record = _section("7. Record and commit")
+    assert "docs(retro): retrospective <n>" in record
+    assert "add -A" not in _text()
+
+
+def test_auto_apply_follows_the_auto_merge_limits():
+    auto = _section("8a. Auto-apply")
+    for needle in ("Maint-Merge: retro-<n>", "--no-ff", "--detach", "never force", "push origin HEAD:refs/heads/<base>"):
+        assert needle in auto, needle
+    conflict = next(line for line in auto.splitlines() if "Conflict" in line)
+    assert "8b" in conflict and "PR" in conflict
+    rejected = next(line for line in auto.splitlines() if "Rejected" in line)
+    assert "8b" in rejected and "3 attempts" in rejected
+    assert "**Open a PR instead (recommended)** · **Abort**" in auto
+
+
+def test_pr_delivery_records_the_pr_and_does_not_watch():
+    pr = _section("8b. PR")
+    assert 'maint.py" pr --kind retro' in pr
+    assert "No PR watch" in pr
+
+
+def test_cleanup_never_forces():
+    close = _section("9. Close")
+    assert "status --porcelain" in close
+    assert "never `--force`" in close
+
+
+def test_names_no_tracker_or_mcp_tool():
+    text = _text()
+    assert "mcp__" not in text
+    assert not re.search(r"jira", text, re.IGNORECASE)
