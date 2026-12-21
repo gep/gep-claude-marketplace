@@ -51,3 +51,36 @@ Deviations from the plan (inside the planned files, or required by the plan's ow
 - The shared sentence is appended after "Without the line there is no project guidance." and starts with "With or without it, ..." so it reads as applying to every run.
 
 Checks: both step checks pass; `uv run ruff check .` passes.
+
+## Task T5
+
+- Step 9: retrospective uses stages, tokens, outcome and `guidance.applied` (`/ticket-retro` section 5 step 6 runs `run_record.py outcome` per corpus ticket into `outcomes.json`, section 4 does the same into `D/outcomes.json`, section 6 passes `OUTCOMES=`; `ticket-retrospective` contract line, `## Window`, `## Numbers`, `## Effect of earlier rules`; `maintenance.md`): 12062a1
+- Step 10: README (parts table, `run.json` paragraph, Retrospective, `retro` defaults, Project guidance, design notes `### Richer run record (1.8.0, December 2026)`, "(until 1.8.0, see below)"), repo `CLAUDE.md`, plugin 1.8.0, catalog entry and `metadata.version` 1.9.0, tests pinned to the new release: d9d8e38
+
+Deviations from the plan (choices left open, inside the planned files): the outcome run is its own step 6 of section 5 (after the resume and empty-window checks) instead of a part of step 2, so a resumed or empty session does not run it; the dry run reads it as its step 6 "as in section 5" without a code span (the dry-run test forbids "record" in its code spans and `run_record.py` contains it); the README Project guidance section also names `## Guidance applied` (one sentence).
+
+## Steps done
+
+| Step | Commit |
+| --- | --- |
+| 1 Run record reader version 2 | a432bdc |
+| 2 Writer: `stages` from `state.stageRuns` | a29bb81 |
+| 3 Writer: `guidance.applied` | 28242b2 |
+| 4 Config key `retro.outcomeDays` | 68c6ebf |
+| 5 Outcome after the merge (core classes) | 67d0805 |
+| 6 `run_record.py outcome` command | f4018f4 |
+| 7 Stage agents write `## Guidance applied` | 1138b36 |
+| 8 Orchestrator stage runs, pipeline spec v2 | 4664a7d |
+| 9 Retrospective uses the new data | 12062a1 |
+| 10 README, CLAUDE.md, release 1.8.0 | d9d8e38 |
+
+## Verification
+
+- `jq . .claude-plugin/marketplace.json`: ok.
+- `claude plugin validate .`: Validation passed.
+- `env -u TYPESAFE_API_KEY -u TICKET_FLOW_KEY uv run pytest`: 2530 passed, 1 skipped, 64 deselected (live markers).
+- `uv run ruff check .`: All checks passed.
+
+## Deviations from the plan
+
+None beyond those listed per task above (all inside the planned files; the one outside the step's file list is `tests/test_design_agent.py` in T4).
