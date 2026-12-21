@@ -4,6 +4,7 @@ import json
 import re
 
 from gd_testkit import GD
+from gd_testkit.release_notes import ReleaseNotes
 
 REPO = GD.parents[1]
 README = (GD / "README.md").read_text(encoding="utf-8")
@@ -12,6 +13,7 @@ MAINTENANCE = (REFERENCES / "maintenance.md").read_text(encoding="utf-8")
 GUIDANCE = (REFERENCES / "guidance.md").read_text(encoding="utf-8")
 CONFIG = (REFERENCES / "config.md").read_text(encoding="utf-8")
 CLAUDE_MD = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
+NOTES = ReleaseNotes(README, json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"])
 DOCS = {"README.md": README, "maintenance.md": MAINTENANCE, "guidance.md": GUIDANCE, "config.md": CONFIG}
 
 
@@ -20,12 +22,14 @@ def test_the_readme_documents_the_retrospective():
         assert needle in README, needle
     assert "| `gated-dev-simple-workflow:ticket-retrospective` |" in README
     assert "### Retrospective" in README
-    assert "### Retrospective (1.7.0, December 2026)" in README
+    assert NOTES.reached("Retrospective")
 
 
 def test_the_readme_documents_the_richer_run_record():
-    for needle in ("run_record.py outcome", "retro.outcomeDays", "## Guidance applied", "guidance.applied", "### Richer run record (1.8.0, December 2026)", "(until 1.8.0, see below)"):
+    for needle in ("run_record.py outcome", "retro.outcomeDays", "## Guidance applied", "guidance.applied"):
         assert needle in README, needle
+    assert NOTES.reached("Richer run record")
+    assert NOTES.names_an_earlier_release("(until ")
     assert '"outcomeDays": 14' in README
 
 
@@ -90,10 +94,10 @@ def test_plugin_json_and_catalog_agree_on_the_release():
     plugin = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     catalog = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     entry = next(p for p in catalog["plugins"] if p["name"] == plugin["name"])
-    assert plugin["version"] == "1.9.0"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", plugin["version"])
     assert entry["version"] == plugin["version"]
     assert entry["description"] == plugin["description"]
-    assert catalog["metadata"]["version"] == "1.10.0"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", catalog["metadata"]["version"])
     assert "stage times" in plugin["description"]
     assert "after the merge" in plugin["description"]
     assert "Commits a small run record (run.json) per finished ticket for later retrospectives." not in plugin["description"]

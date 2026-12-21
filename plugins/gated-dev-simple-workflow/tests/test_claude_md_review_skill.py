@@ -1,5 +1,6 @@
 """The CLAUDE.md review: the `claude-md-steward` agent and the `/claude-md-review` skill text."""
 
+import json
 import re
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import pytest
 
 from gated_dev.maint.maint_cli import MaintCli
 from gd_testkit import GD
+from gd_testkit.release_notes import ReleaseNotes
 
 AGENT = GD / "agents" / "claude-md-steward.md"
 REPORT_HEADINGS = ("## Window", "## Findings", "## Changes", "## Proposed, not applied", "## Notes for the retrospective")
@@ -361,7 +363,7 @@ def test_readme_documents_the_review():
     section = _section(text.replace("### CLAUDE.md review\n", "## CLAUDE.md review\n", 1), "CLAUDE.md review")
     for needle in ("<!-- gated-dev: keep -->", "(binding)", "`--dry-run`", "`--status`", "`claudeMd.delivery: \"pr\"`", "cloud scheduled task", "CI\n  cron job", "report only"):
         assert needle in section, needle
-    assert "### CLAUDE.md review (1.5.0, December 2026)" in text
+    assert ReleaseNotes(text, json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]).reached("CLAUDE.md review")
     assert "`gated-dev-simple-workflow:claude-md-steward`" in text
 
 

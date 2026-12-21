@@ -5,6 +5,7 @@ import re
 
 from gated_dev.run_record.run_record import RunRecord
 from gd_testkit import GD
+from gd_testkit.release_notes import ReleaseNotes
 
 SKILL = GD / "skills" / "ticket" / "SKILL.md"
 REVIEWER = GD / "agents" / "ticket-reviewer.md"
@@ -168,8 +169,8 @@ def test_readme_lists_run_json_in_the_files_table_and_the_parts_table():
 
 def test_readme_design_notes_have_a_run_record_section():
     text = _text(README)
-    assert "### Run record (1.3.0" in text
-    notes = text.split("### Run record (1.3.0")[1]
+    heading = ReleaseNotes(text, json.loads(_text(GD / ".claude-plugin" / "plugin.json"))["version"]).heading("Run record")
+    notes = text.split(heading)[1]
     assert "scripts/run_record.py" in text
     assert "RunRecord" in notes
     assert "no absolute path" in text

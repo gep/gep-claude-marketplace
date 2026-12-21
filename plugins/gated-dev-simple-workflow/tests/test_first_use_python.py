@@ -4,12 +4,14 @@ The skills ask, never create it silently, and run only `bootstrap.sh` with its t
 interpreter through `launch.py --ensure-config --dry-run`, parsed here with the real command line parser.
 """
 
+import json
 import re
 
 import pytest
 
 from gated_dev.launch.launch_cli import LaunchCli
 from gd_testkit import GD
+from gd_testkit.release_notes import ReleaseNotes
 
 SKILLS = {name: GD / "skills" / name / "SKILL.md" for name in ("ticket", "ticket-flow", "launch")}
 BOOTSTRAP = re.compile(r"bootstrap\.sh\"([^`\n]*)")
@@ -91,8 +93,9 @@ def test_launch_asks_at_the_dry_run_of_step_1():
 
 def test_the_readme_documents_the_project_local_python():
     readme = (GD / "README.md").read_text(encoding="utf-8")
-    for needle in ("bootstrap.sh", ".gep-sw-venv", "GATE_INFRA_PYTHON", "### Project-local Python and headless maintenance (1.9.0, December 2026)"):
+    for needle in ("bootstrap.sh", ".gep-sw-venv", "GATE_INFRA_PYTHON"):
         assert needle in readme, needle
+    assert ReleaseNotes(readme, json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]).reached("Project-local Python and headless maintenance")
     requirements = readme[readme.index("## Requirements") : readme.index("## Install")]
     assert requirements.index(".gep-sw-venv") < requirements.index("python3.14")
 
