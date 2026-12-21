@@ -39,3 +39,15 @@ Deviations from the plan (choices left open, inside the planned files):
 - The legacy-config notice that `MaintCli` prints is not printed by `outcome`, so stderr holds only the one warning.
 
 Checks: the step check passes; `uv run ruff check .` passes. The full plugin suite (with `TICKET_FLOW_KEY` and `TYPESAFE_API_KEY` unset), deselecting the shape-block test that waits for T4: 1826 passed.
+
+## Task T4
+
+- Step 7: the seven stage agents end their stage file with `## Guidance applied` (shared `## Project guidance` sentence, identical in all seven; `## Your task` texts, the dev agents also in their `## Task T<n>`, review-fix and PR-feedback appends; `references/guidance.md` section `## Guidance applied`): 1138b36
+- Step 8: orchestrator `stageRuns` (keep list, kickoff `stageRuns: []`, `**Stage runs.**` paragraph in section 4) and `pipeline-spec.md` section 7 (state `stageRuns`, run record version 2 shape, sources, reader of versions 1 and 2, outcome after the merge): 4664a7d
+
+Deviations from the plan (inside the planned files, or required by the plan's own check):
+
+- `tests/test_design_agent.py` (not in the step's file list, but in its `Check:`) pinned the old wording `## Guidance not applied` as the last section; updated to the new wording `## Guidance not applied`, then, always, `## Guidance applied` as the last section.
+- The shared sentence is appended after "Without the line there is no project guidance." and starts with "With or without it, ..." so it reads as applying to every run.
+
+Checks: both step checks pass; `uv run ruff check .` passes.
