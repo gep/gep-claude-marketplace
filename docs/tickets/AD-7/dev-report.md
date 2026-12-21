@@ -63,3 +63,40 @@
 - In `/ticket-flow` the read-only modes that never ask are `--status` and `--dry-run`; in `/ticket` it is `--status`.
 - The trigger step of `/ticket` 9d and `/ticket-flow` 1 gets the host from section 0 step 3 of `/ticket`, and from the environment rule of `/ticket-retro` section 0 in the flow. The in-session run starts the retrospective with the `ticket-retro` skill and `--force`.
 - `/ticket-retro` section 3 mirrors `/claude-md-review` section 5 step 3 with `maint.py status`, plus 1 for `<n>`, and `maint-retro-<id>` ids.
+
+## Task T4
+
+### Steps
+
+- Step 7, headless launch and a tested CI cron example in `maintenance.md`: `ee4d725`
+- Step 8, docs sync and release 1.8.0 / 1.9.0: `712bbb8`
+
+### Checks
+
+- Step 7: `test_scheduling_example.py`, `test_no_named_mcp.py`, `test_retro_docs.py`: 20 passed.
+- Step 8: `jq .`, `claude plugin validate .` and `uv run ruff check .` passed; whole plugin suite passed.
+
+### Deviations from the plan
+
+- The CI example installs Claude Code with `npm install -g @anthropic-ai/claude-code` (current Claude Code docs); `--allowedTools` is `"Bash Read Edit Write Glob Grep Agent Skill"`, checked against `claude --help` (`-p`, `--plugin-dir`, `--permission-mode`, `--allowedTools` exist).
+- The headless description is a new `### Headless runs` subsection under `## Launch` (the plan only said to change `## Launch`), so the Scheduling and Retrospective sections can link to it.
+- The README Requirements paragraph was restructured (lookup order, `bootstrap.sh`, then the manual alternatives); the "One Python launcher" history section is kept as it was.
+
+## Steps done
+
+- Step 1 `00cd84a`, step 2 `622159b`, step 3 `75a3b4e`, step 4 `9ec3858`, step 5 `b198aa7`, step 6 `39e2669`, step 7 `ee4d725`, step 8 `712bbb8` (details in the task sections above).
+
+## Verification
+
+Run from `<WORKTREE>` in a launcher-started session, so with `env -u TICKET_FLOW_KEY` (see T1: `test_notify.py::test_silent_without_ticket_flow_key` fails on the session's own `TICKET_FLOW_KEY=AD-7`, not on the change):
+
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `uv run ruff check .`: passed.
+- `uv run pytest plugins/gated-dev-simple-workflow`: 1763 passed, 1 failed (`test_notify.py::test_silent_without_ticket_flow_key`, the environment effect above); the same run with `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY` is part of the next line.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 2431 passed, 1 skipped, 64 deselected (live markers).
+- The optional by-hand check with the real `uv` ran in task T1 (see above).
+
+## Deviations from the plan
+
+Small deviations are listed per task above (T1: `run.sh`/`bootstrap.sh` details; T2: stub message path and probe; T3: see its section; T4: install command, a `### Headless runs` subsection). No decision outside the plan was needed.
