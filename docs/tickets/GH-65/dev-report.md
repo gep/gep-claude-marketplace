@@ -61,11 +61,11 @@ Deviations from the plan: none. Note: the release workflow's second check runs `
 
 Deviations from the plan: none.
 
-# Steps done
+## Steps done
 
 - Steps 1-16, commits listed per task above. Step commits: 1 `0c899ff`, 2 `65b3403`, 3 `6f0f969`, 4 `d1d9e83`, 5 `55725e3`, 6 `706e533`, 7 `e21a2c3`, 8 `751577d`, 9 `28f4bdb`, 10 `dfceb6a`, 11 `b552cee`, 12 `d10c6d3`, 13 `3dcf422`, 14 `1e2939a`, 15 `b167d1e`, 16 `3f8c808`.
 
-# Verification
+## Verification
 
 - `claude plugin validate .`: passed.
 - `jq . .claude-plugin/marketplace.json`: ok.
@@ -77,7 +77,7 @@ Deviations from the plan: none.
 - The second grep over the five rewritten test files for quoted `X.Y.Z` literals: empty.
 - `grep -rniE 'bump' CLAUDE.md README.md plugins/*/README.md plugins/*/skills plugins/*/agents`: only `README.md` "**Bump level.**" in the Releases section (AC 8).
 
-# Deviations from the plan
+## Deviations from the plan
 
 None in task T7. Earlier deviations are listed per task above (T3 module name `git_hub_pulls.py`, T5 retry and cleanup details).
 
