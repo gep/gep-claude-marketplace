@@ -5,6 +5,7 @@ import re
 import pytest
 
 from gated_dev.maint.claude_md_limit import ClaudeMdLimit
+from gated_dev.maint.maint_cli import MaintCli
 from gated_dev.maint.protected_text import ProtectedText
 from gd_testkit import GD
 
@@ -111,3 +112,141 @@ def test_retrospective_notes_apply_only_within_the_limit():
     line = _line(_agent("ticket-retrospective"), "- `## Notes for the CLAUDE.md review`:")
     assert f"`The CLAUDE.md review applies these notes only within the {ClaudeMdLimit.LINES}-line limit of a CLAUDE.md.`" in line
     assert "You do not change CLAUDE.md." in line
+
+
+SKILL = GD / "skills" / "ticket" / "SKILL.md"
+LIMIT_SECTION = "8a. CLAUDE.md limit check"
+LIMIT_COMMAND = 'maint.py" check-claude-md-limit --ref HEAD --cwd <wt>'
+TICKET_PUSH = re.compile(r"git(?: -C <\w+>)? push\b")
+
+
+def _skill() -> str:
+    return SKILL.read_text(encoding="utf-8")
+
+
+def _step(section: str, number: int) -> str:
+    match = re.search(rf"^{number}\. (.*?)(?=\n\d+\. |\Z)", section, re.DOTALL | re.MULTILINE)
+    assert match, number
+    return match.group(0)
+
+
+def _limit() -> str:
+    return _section(_skill(), LIMIT_SECTION)
+
+
+def _complete() -> str:
+    return _section(_skill(), "9a. Complete")
+
+
+def _address_review() -> str:
+    return _section(_skill(), "9b. Address PR review (`--address-review`)")
+
+
+def _auto_merge() -> str:
+    return _section(_skill(), "9e. Auto-merge into the base branch")
+
+
+def test_the_limit_section_sits_between_review_and_resume():
+    text = _skill()
+    assert text.index("## 8. Review stage and loop") < text.index(f"## {LIMIT_SECTION}") < text.index("## 9. Resume")
+
+
+def test_the_limit_holds_in_every_mode_and_nothing_waives_it():
+    section = _limit()
+    for needle in (
+        f"more than {ClaudeMdLimit.LINES} lines",
+        "every mode (`light` included)",
+        "`--auto-approve`",
+        "`--auto-merge`",
+        "**Accept as is** (H5)",
+        "the developer says",
+        "Nothing configures it",
+        LIMIT_COMMAND,
+    ):
+        assert needle in section, needle
+    assert "it never waives the limit of section 8a" in _section(_skill(), "8. Review stage and loop")
+
+
+def test_the_limit_command_parses():
+    span = next(line for line in _limit().splitlines() if LIMIT_COMMAND in line)
+    argv = span.split('maint.py" ', 1)[1].rstrip("`").replace("<wt>", "x").split()
+    cli = MaintCli(env={}, run=None, gh_run=None, now=None, is_alive=None, out=None, err=None)
+    opts = cli.parse_args(argv)
+    assert (opts["command"], opts["ref"], opts["cwd"]) == ("check-claude-md-limit", "HEAD", "x")
+
+
+def test_the_limit_section_has_one_fix_round_then_stops():
+    section = _limit()
+    for needle in (
+        "Any other exit, for whatever reason, blocks the push and the merge",
+        f'`"outcome": "{ClaudeMdLimit.REASON}"`',
+        "one fix round",
+        "does not change `reviewRound`",
+        "`MODE=fix-review`",
+        "`MODE=fix-pr`",
+        "`CLAUDE_MD_LIMIT:`",
+        f"`{LIMIT_LINE}`",
+        "without the `Plan-Step:` check",
+        "a run without a commit is not a failure",
+        'set `stage: "review"`',
+        f"`<file>: <n> lines, limit {ClaudeMdLimit.LINES}`",
+        "nothing was pushed or merged",
+        "No option pushes or merges",
+        "`Requires Python 3.14+`",
+        "There is no Skip",
+    ):
+        assert needle in section, needle
+
+
+def test_the_stop_offers_no_push_and_no_merge():
+    stop = _line(_limit(), "Over the limit again after that round")
+    options = re.findall(r"\*\*([^*]+)\*\*", stop)
+    assert [option.split(" (")[0] for option in options] == ["Shorten it by hand, then check again", "Another fix round", "Abort"]
+    assert not any("push" in option.lower() or "merge" in option.lower() for option in options)
+    other = _line(_limit(), "Any other non-zero exit")
+    assert re.findall(r"\*\*([^*]+)\*\*", other) == ["Retry", "Abort"]
+
+
+def test_the_prompt_block_has_the_limit_lines_before_the_decisions():
+    block = _section(_skill(), "4. Stage prompt and result handling").split("```")[1]
+    assert block.index("CLAUDE_MD_LIMIT:") < block.index("DECISIONS:")
+    assert f"limit {ClaudeMdLimit.LINES}" in block
+    assert " in the merge with <BASE_BRANCH>" in block
+
+
+def test_complete_checks_the_limit_before_the_push_and_before_auto_merge():
+    step = _step(_complete(), 3)
+    check = step.index("section 8a")
+    assert step.index("The tree must be clean") < check < step.index("go to section 9e now")
+    assert check < step.index("push -u origin")
+    assert "except the fix round of section 8a" in _complete()
+
+
+def test_address_review_checks_the_limit_before_the_push():
+    step = _step(_address_review(), 8)
+    assert step.index("section 8a") < step.index("push with a plain")
+    assert "the limit fix round of section 8a" in _address_review().split("1. **Preconditions.**")[0]
+
+
+def test_auto_merge_always_checks_the_merge_commit_before_its_push():
+    section = _auto_merge()
+    push = "git -C <wt> push origin HEAD:refs/heads/<baseBranch>"
+    assert section.index("section 8a on the merge commit") < section.index(push)
+    step = _step(section, 4)
+    for needle in (
+        "**always**",
+        "`git -C <wt> switch <branch>` first (the merge commit is dropped",
+        "` in the merge with <BASE_BRANCH>`",
+        "continues at section 9a step 2, as in step 3, so the limit check runs before that push",
+    ):
+        assert needle in step, needle
+    assert "only one that passed step 4" in _step(section, 5)
+    assert "steps 2 to 4 again" in _step(section, 5)
+    assert "except the fix round of section 8a" in section
+
+
+def test_every_push_of_the_ticket_skill_is_in_a_section_that_checks_the_limit():
+    sections = re.split(r"^(?=## )", _skill(), flags=re.MULTILINE)
+    pushing = [section for section in sections if TICKET_PUSH.search(section)]
+    assert [section.split(".")[0] for section in pushing] == ["## 9a", "## 9b", "## 9e"]
+    assert all("section 8a" in section for section in pushing)
