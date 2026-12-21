@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "ticket": "GH-65",
+  "title": "Bump plugin and marketplace versions in CI after merge, never in PRs",
+  "baseBranch": "main",
+  "startedAt": "2026-12-21T15:22:55Z",
+  "completedAt": "2026-12-21T21:06:18Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "godzilla",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T4",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T5",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T6",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T7",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 1,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 0,
+      "minor": 4,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 2,
+    "byStage": {
+      "plan": 1,
+      "spec": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "guidance": {
+    "commit": null,
+    "files": []
+  },
+  "pluginVersion": "1.7.0"
+}
