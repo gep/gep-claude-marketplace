@@ -20,10 +20,7 @@ class EntryStubs:
         (GD / "scripts" / "run_record.py", "run_record"),
         (GD / "hooks" / "notify.py", "notify"),
     ]
-    TOO_OLD = re.compile(
-        r"^Requires Python 3\.14\+, found 3\.\d+ at .+\. "
-        r"Fix: uv venv --python 3\.14 \S+ && export GATE_INFRA_PYTHON=\S+\n$"
-    )
+    TOO_OLD = re.compile(r"^Requires Python 3\.14\+, found 3\.\d+ at .+\. Fix: bash (?P<script>.+)\n$")
 
     @classmethod
     def stubs_of(cls, plugin_dir: Path) -> list[tuple[Path, str]]:
@@ -41,6 +38,10 @@ class EntryStubs:
     def check_old_python_exit_3(cls, old_python: str, stub: Path) -> None:
         proc = subprocess.run([old_python, "-I", str(stub)], capture_output=True, text=True, check=False)
         assert proc.returncode == 3, proc.stderr
-        assert cls.TOO_OLD.match(proc.stderr), proc.stderr
+        match = cls.TOO_OLD.match(proc.stderr)
+        assert match, proc.stderr
+        # The message names the real bootstrap.sh of the plugin the stub belongs to.
+        assert match["script"] == str(stub.resolve().parent.parent / "scripts" / "bootstrap.sh"), proc.stderr
+        assert Path(match["script"]).is_file()
         assert proc.stdout == ""
 
