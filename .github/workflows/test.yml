@@ -43,6 +43,8 @@ jobs:
       - name: Pin uv to the leg's Python
         run: echo "UV_PYTHON=$(python -c 'import sys;print(sys.executable)')" >> "$GITHUB_ENV"
       - run: uv sync
+      - name: CLAUDE.md line limit
+        run: bash plugins/gated-dev-simple-workflow/scripts/run.sh plugins/gated-dev-simple-workflow/scripts/maint.py check-claude-md-limit --ref HEAD
       - run: uv run python -V
       - run: uv run ruff check .
       - run: uv run pytest

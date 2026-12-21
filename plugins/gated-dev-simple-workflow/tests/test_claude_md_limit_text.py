@@ -7,6 +7,7 @@ import pytest
 from gated_dev.maint.claude_md_limit import ClaudeMdLimit
 from gated_dev.maint.maint_cli import MaintCli
 from gated_dev.maint.protected_text import ProtectedText
+from gated_dev.process_runner import ProcessRunner
 from gd_testkit import GD
 
 AGENTS = GD / "agents"
@@ -250,3 +251,40 @@ def test_every_push_of_the_ticket_skill_is_in_a_section_that_checks_the_limit():
     pushing = [section for section in sections if TICKET_PUSH.search(section)]
     assert [section.split(".")[0] for section in pushing] == ["## 9a", "## 9b", "## 9e"]
     assert all("section 8a" in section for section in pushing)
+
+
+REPO = GD.parents[1]
+ROOT_CLAUDE = REPO / "CLAUDE.md"
+WORKFLOW = REPO / ".github" / "workflows" / "test.yml"
+CI_COMMAND = (
+    "bash plugins/gated-dev-simple-workflow/scripts/run.sh plugins/gated-dev-simple-workflow/scripts/maint.py "
+    "check-claude-md-limit --ref HEAD"
+)
+
+
+def test_root_claude_md_has_the_binding_limit_rule():
+    text = ROOT_CLAUDE.read_text(encoding="utf-8")
+    assert ProtectedText.BINDING in _line(text, "## CLAUDE.md size")
+    section = _section(text, "CLAUDE.md size")
+    for needle in (
+        f"at most {ClaudeMdLimit.LINES} lines",
+        "no exception and no setting",
+        "a normal doc it links to",
+        *ALWAYS_LOADED,
+        "check-claude-md-limit",
+        "CI",
+    ):
+        assert needle in section, needle
+    assert "`check-claude-md-limit`" in _line(text, "- Maintenance base (")
+    assert "`maint.py check-claude-md-limit`" in _line(text, "- Plan approval is always a stop point")
+
+
+def test_no_claude_md_of_this_repository_is_over_the_limit():
+    assert ClaudeMdLimit(REPO, ProcessRunner.default_run).working_tree() == []
+
+
+def test_ci_checks_the_limit_in_the_python_job():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert re.search(r"^on:\n  push:\n    branches: \[main\]\n  pull_request:\n", text, re.MULTILINE)
+    job = re.split(r"^  [\w-]+:\n", text.split("\n  python:\n", 1)[1], maxsplit=1, flags=re.MULTILINE)[0]
+    assert job.index("- run: uv sync") < job.index(CI_COMMAND)
