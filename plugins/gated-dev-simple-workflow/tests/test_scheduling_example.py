@@ -87,9 +87,22 @@ def test_the_example_grants_what_the_sessions_need():
     assert re.search(r"^\s*pull-requests: write$", example, re.MULTILINE)
     assert "ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}" in example
     assert "GH_TOKEN: ${{ github.token }}" in example
-    assert "PLUGIN: ${{ runner.temp }}/gep-claude-marketplace/plugins/gated-dev-simple-workflow" in example
     assert "fetch-depth: 0" in example
     assert "astral-sh/setup-uv@" in example
+
+
+def test_plugin_is_set_in_a_step_before_its_first_use():
+    """GitHub Actions has no `runner` context in a workflow-level `env:`, so `PLUGIN` goes to `$GITHUB_ENV`."""
+    example = _example()
+    assert "${{ runner." not in example
+    assert not re.search(r"^\s*PLUGIN:", example, re.MULTILINE)
+    lines = _joined()
+    setter = 'echo "PLUGIN=$RUNNER_TEMP/gep-claude-marketplace/plugins/gated-dev-simple-workflow" >> "$GITHUB_ENV"'
+    assert setter in lines
+    clone = next(i for i, line in enumerate(lines) if line.startswith("git clone"))
+    assert '"$RUNNER_TEMP/gep-claude-marketplace"' in lines[clone]
+    first_use = next(i for i, line in enumerate(lines) if "$PLUGIN" in line and line != setter)
+    assert clone < lines.index(setter) < first_use
 
 
 def test_every_script_the_example_runs_exists():

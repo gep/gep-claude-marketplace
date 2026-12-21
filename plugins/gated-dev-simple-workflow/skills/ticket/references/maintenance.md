@@ -359,7 +359,6 @@ permissions:
 env:
   ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   GH_TOKEN: ${{ github.token }}
-  PLUGIN: ${{ runner.temp }}/gep-claude-marketplace/plugins/gated-dev-simple-workflow
 jobs:
   maintenance:
     runs-on: ubuntu-latest
@@ -372,6 +371,7 @@ jobs:
         run: |
           npm install -g @anthropic-ai/claude-code
           git clone --depth 1 https://github.com/gep/gep-claude-marketplace "$RUNNER_TEMP/gep-claude-marketplace"
+          echo "PLUGIN=$RUNNER_TEMP/gep-claude-marketplace/plugins/gated-dev-simple-workflow" >> "$GITHUB_ENV"
       - name: Create .gep-sw-venv
         run: bash "$PLUGIN/scripts/bootstrap.sh" --cwd "$GITHUB_WORKSPACE"
       - name: Git identity
@@ -396,7 +396,9 @@ jobs:
    `-p`, `--plugin-dir`, `--permission-mode` and `--allowedTools` exist today.
    The test `test_scheduling_example.py` checks the script paths, the `maint.py`
    arguments, the order (bootstrap first) and the prompts, not Claude Code's
-   own syntax.
+   own syntax. `PLUGIN` is written to `$GITHUB_ENV` in the install step and
+   not in the workflow's `env:`, because the `runner` context (and with it
+   `runner.temp`) is not available there.
 
 Option 2 is documented only: the project provides the runner and its
 credentials. The example of option 3 is a starting point for the same.
