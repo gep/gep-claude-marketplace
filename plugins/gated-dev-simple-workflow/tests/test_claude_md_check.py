@@ -285,3 +285,84 @@ def test_every_problem_is_listed(repo, wt):
     assert sorted(reasons(result)) == sorted(
         [("CLAUDE.md", "keep-block-changed"), ("README.md", "not-a-target"), ("apps/web/CLAUDE.md", "deleted-target"), (REPORT, "report-missing")]
     )
+
+
+# --- the line limit --------------------------------------------------------------------
+
+LONG = "apps/web/CLAUDE.md"
+
+
+@pytest.fixture
+def long_wt(repo) -> Path:
+    """A worktree from a base commit on which `apps/web/CLAUDE.md` already has 230 lines."""
+    (repo.root / LONG).write_text(lines(230))
+    repo.git("commit", "-q", "-am", "docs: long web notes")
+    repo.git("push", "-q", "origin", "main")
+    path = repo.tmp.resolve() / "maint-claude-md-long"
+    repo.git("worktree", "add", "-q", "-b", "maint/claude-md-long", str(path), "origin/main")
+    return path
+
+
+@pytest.mark.parametrize(("count", "outcome"), [(200, "ok"), (201, "rejected")])
+def test_a_target_over_200_lines_is_rejected_within_the_budget(repo, wt, count, outcome):
+    text = (wt / "CLAUDE.md").read_text()
+    edit(wt, "Other text.\n", f"Other text.\n{lines(count - len(text.splitlines()))}")
+    result = check(repo, wt, budget=200)
+    assert result["outcome"] == outcome, result["problems"]
+    expected = [{"file": "CLAUDE.md", "reason": "over-limit", "detail": "201 lines, limit 200"}]
+    assert result["problems"] == (expected if outcome == "rejected" else [])
+
+
+def test_the_budget_does_not_remove_the_line_limit(repo, wt):
+    edit(wt, "Web notes.\n", f"Web notes.\n{lines(198)}", LONG)
+    assert reasons(check(repo, wt, budget=1000)) == [(LONG, "over-limit")]
+    assert reasons(check(repo, wt)) == [(LONG, "over-budget"), (LONG, "over-limit")]
+
+
+def test_an_unchanged_target_over_the_limit_is_rejected(repo, long_wt):
+    result = check(repo, long_wt)
+    assert (result["outcome"], result["changed"], result["changedTargets"]) == ("rejected", [], [])
+    assert result["problems"] == [{"file": LONG, "reason": "over-limit", "detail": "230 lines, limit 200"}]
+
+
+def test_a_target_over_the_limit_that_grows_is_rejected_once(repo, long_wt):
+    (long_wt / LONG).write_text(lines(235))
+    result = check(repo, long_wt)
+    assert result["changedTargets"] == [LONG]
+    assert result["problems"] == [{"file": LONG, "reason": "over-limit", "detail": "235 lines, limit 200"}]
+
+
+@pytest.mark.parametrize("count", [200, 150])
+def test_a_target_trimmed_to_the_limit_is_accepted(repo, long_wt, count):
+    (long_wt / LONG).write_text(lines(count))
+    result = check(repo, long_wt)
+    assert (result["outcome"], result["changedTargets"], result["problems"]) == ("ok", [LONG], [])
+
+
+def test_a_restored_target_over_the_limit_leaves_only_over_limit_problems(repo, long_wt):
+    (long_wt / LONG).write_text(lines(150))
+    repo.git("-C", str(long_wt), "restore", "--source", repo.git("rev-parse", "origin/main"), "--staged", "--worktree", "--", LONG)
+    write(long_wt, REPORT, REPORT_TEXT)
+    result = check(repo, long_wt, report=REPORT)
+    assert (result["outcome"], result["changedTargets"]) == ("rejected", [])
+    assert reasons(result) == [(LONG, "over-limit")]
+
+
+def test_a_deleted_target_over_the_limit_is_only_reported_as_deleted(repo, long_wt):
+    (long_wt / LONG).unlink()
+    assert reasons(check(repo, long_wt)) == [(LONG, "deleted-target")]
+
+
+def test_a_listed_target_with_another_name_is_not_limited(repo, wt):
+    write(wt, "AGENTS.md", lines(230))
+    repo.git("-C", str(wt), "add", "AGENTS.md")
+    repo.git("-C", str(wt), "commit", "-q", "-m", "docs: agents")
+    commit = repo.git("-C", str(wt), "rev-parse", "HEAD")
+    result = ClaudeMdCheck(worktree=wt, run=repo.run, base_commit=commit, targets=["AGENTS.md"], log_path=LOG).run()
+    assert (result["outcome"], result["problems"]) == ("ok", [])
+
+
+def test_an_over_limit_file_that_is_not_a_target_is_not_reported(repo, long_wt):
+    commit = repo.git("rev-parse", "origin/main")
+    result = ClaudeMdCheck(worktree=long_wt, run=repo.run, base_commit=commit, targets=["CLAUDE.md"], log_path=LOG).run()
+    assert (result["outcome"], result["problems"]) == ("ok", [])
