@@ -8,9 +8,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gated_dev.launch_error import LaunchError
 from gated_dev.process_runner import ProcessRunner
+from gated_dev.run_record.applied_guidance import AppliedGuidance
 from gated_dev.run_record.path_scrubber import PathScrubber
+from gated_dev.run_record.review_file import ReviewFile
 from gated_dev.run_record.review_history import ReviewHistory
 from gated_dev.run_record.run_record import RunRecord
 from gated_dev.run_record.run_record_error import RunRecordError
@@ -27,6 +30,7 @@ class RunRecordWriter:
     TIER_FIELDS = ("from", "to", "stage", "task", "reason")
     WARNING_FIELDS = ("stage", "command", "reason", "file")
     FEEDBACK = re.compile(r"pr-feedback-\d+\.md")
+    STAGE_FILES = (("spec.md", "spec"), ("design.md", "design"), ("plan.md", "plan"), ("dev-report.md", "dev"), ("review.md", "review"))
 
     def __init__(
         self,
@@ -128,10 +132,29 @@ class RunRecordWriter:
             "warnings": self._entries(state.get("warnings"), self.WARNING_FIELDS),
             "prFeedbackRounds": self._feedback_rounds(top, prefix),
             "stages": StageRuns(state.get("stageRuns")).stages(),
-            "guidance": {"commit": state.get("guidanceCommit"), "files": sorted(set(state.get("guidanceFiles") or [])), "applied": {}},
+            "guidance": {"commit": state.get("guidanceCommit"), "files": sorted(set(state.get("guidanceFiles") or [])), "applied": self._applied(top, prefix, rounds)},
             "pluginVersion": json.loads(self.plugin_json.read_text(encoding="utf-8"))["version"],
         }
         return PathScrubber(top, self.home).value(self._rebased(record, state.get("worktree"), top))
+
+    def _applied(self, top: str, prefix: str, rounds: list[ReviewFile]) -> dict[str, list[str]]:
+        """The rule ids per role from the `## Guidance applied` sections of the stage files committed at HEAD.
+
+        For `review` the sections of every committed round count, so an earlier round's ids stay when the last one says `None`.
+        """
+        listing = ["ls-tree", "-r", "--name-only", "HEAD", *(["--", prefix] if prefix else [])]
+        present = set(str(self.run("git", ["-C", top, *listing]).stdout).splitlines())
+        texts: dict[str, list[str]] = {role: [] for role in GuidanceRoles.ROLES}
+        for name, role in self.STAGE_FILES:
+            if f"{prefix}{name}" in present:
+                texts[role].append(str(self.run("git", ["-C", top, "show", f"HEAD:{prefix}{name}"]).stdout))
+        texts["review"].extend(review.text for review in rounds)
+        applied = {}
+        for role in GuidanceRoles.ROLES:
+            ids = {rule for text in texts[role] for rule in AppliedGuidance(text, role).ids()}
+            if ids:
+                applied[role] = sorted(ids, key=lambda rule: TicketKey(rule).sort_key())
+        return applied
 
     def _rebased(self, record: dict, worktree: object, top: str) -> dict:
         """The record with the state's worktree path replaced by the repository path (they differ through symlinks)."""

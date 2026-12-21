@@ -659,6 +659,55 @@ def test_a_state_without_stage_runs_gives_no_stages(repo):
     assert built(repo, stageRuns=[{"stage": "spec"}, 3])["stages"] == []
 
 
+def applied(repo) -> dict:
+    return built(repo)["guidance"]["applied"]
+
+
+def test_applied_guidance_comes_from_the_committed_dev_report(repo):
+    repo.commit_file("dev-report.md", "# Dev report\n\n## Steps done\n- 1 abc\n\n## Guidance applied\n- G-dev-2\n")
+    assert applied(repo) == {"dev": ["G-dev-2"]}
+    record = built(repo)
+    assert RunRecord(json.dumps(record)).guidance["applied"] == {"dev": ["G-dev-2"]}
+
+
+def test_none_or_no_section_gives_no_role_key(repo):
+    repo.commit_file("dev-report.md", "## Guidance applied\nNone\n")
+    repo.commit_file("spec.md", "# Spec\n")
+    assert applied(repo) == {}
+
+
+def test_every_stage_file_gives_its_role_in_role_order(repo):
+    repo.commit_review("## Critical\nNone\n\n## Guidance applied\n- G-review-1\n\nVERDICT: PASS\n")
+    repo.commit_file("plan.md", "# Plan\n\n## Guidance applied\n- G-plan-2\n- G-plan-10\n")
+    repo.commit_file("spec.md", "## Guidance applied\n- G-spec-1\n")
+    repo.commit_file("design.md", "## Guidance applied\n- G-design-4\n")
+    result = applied(repo)
+    assert list(result) == ["spec", "design", "plan", "review"]
+    assert result == {"spec": ["G-spec-1"], "design": ["G-design-4"], "plan": ["G-plan-2", "G-plan-10"], "review": ["G-review-1"]}
+
+
+def test_ids_of_a_wrong_role_in_a_stage_file_are_ignored(repo):
+    repo.commit_file("spec.md", "## Guidance applied\n- G-dev-1\n")
+    assert applied(repo) == {}
+
+
+def test_ids_of_an_earlier_review_round_are_kept_when_the_last_round_says_none(repo):
+    repo.commit_review("## Critical\n- x\n\n## Guidance applied\n- G-review-2\n\nVERDICT: CHANGES_REQUIRED\n")
+    repo.commit_review("## Critical\nNone\n\n## Guidance applied\nNone\n\nVERDICT: PASS\n")
+    assert applied(repo) == {"review": ["G-review-2"]}
+
+
+def test_an_uncommitted_stage_file_is_not_read(repo):
+    repo.commit_file("dev-report.md", "## Guidance applied\n- G-dev-1\n")
+    (repo.ticket_dir / "dev-report.md").write_text("## Guidance applied\n- G-dev-1\n- G-dev-5\n")
+    (repo.ticket_dir / "plan.md").write_text("## Guidance applied\n- G-plan-1\n")
+    assert applied(repo) == {"dev": ["G-dev-1"]}
+
+
+def test_no_stage_file_gives_an_empty_object(repo):
+    assert applied(repo) == {}
+
+
 def test_base_ref_defaults_to_origin_and_the_base_branch(repo):
     state = repo.write_state()
     data = json.loads(state.read_text())

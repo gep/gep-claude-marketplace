@@ -1,7 +1,8 @@
-"""The parsing units of the run record: ReviewFile counts and verdict, PathScrubber, StageRuns."""
+"""The parsing units of the run record: ReviewFile counts and verdict, PathScrubber, StageRuns, AppliedGuidance."""
 
 import pytest
 
+from gated_dev.run_record.applied_guidance import AppliedGuidance
 from gated_dev.run_record.path_scrubber import PathScrubber
 from gated_dev.run_record.review_file import ReviewFile
 from gated_dev.run_record.run_record import RunRecord
@@ -256,3 +257,45 @@ def test_a_model_is_a_non_empty_string_or_null(model, expected):
 @pytest.mark.parametrize("entries", [None, {}, "spec", 3, []])
 def test_no_list_gives_no_stages(entries):
     assert StageRuns(entries).stages() == []
+
+
+# --- AppliedGuidance ---
+
+
+def test_ids_come_from_the_bullets_under_guidance_applied():
+    text = "# Dev report\n\n## Steps done\n- 1 abc\n\n## Guidance applied\n- G-dev-2\n- G-dev-1 — kept the commit small\n"
+    assert AppliedGuidance(text, "dev").ids() == ["G-dev-1", "G-dev-2"]
+
+
+@pytest.mark.parametrize("text", ["## Guidance applied\nNone\n", "## Guidance applied\n- None\n", "# Report\n\n## Steps done\n- 1 G-dev-2\n", ""])
+def test_none_and_a_missing_section_give_no_ids(text):
+    assert AppliedGuidance(text, "dev").ids() == []
+
+
+def test_ids_of_another_role_and_under_other_headings_are_not_collected():
+    text = (
+        "## Steps done\n- G-dev-1 mentioned here\n\n"
+        "## Guidance not applied\n- G-dev-3 — would skip a check\n\n"
+        "## Guidance applied\n- G-dev-2\n- G-review-4\n- G-plan-1\n\n"
+        "## Deviations from the plan\nNone (G-dev-9)\n"
+    )
+    assert AppliedGuidance(text, "dev").ids() == ["G-dev-2"]
+    assert AppliedGuidance(text, "review").ids() == ["G-review-4"]
+
+
+def test_several_sections_are_united_without_duplicates_in_natural_order():
+    text = (
+        "## Guidance applied\n- G-dev-10\n- G-dev-2\n\n## Review fixes round 1\n- x\n\n"
+        "## Guidance applied\n- G-dev-2\n- G-dev-1\n"
+    )
+    assert AppliedGuidance(text, "dev").ids() == ["G-dev-1", "G-dev-2", "G-dev-10"]
+
+
+def test_a_section_in_a_review_before_the_verdict_line_reads():
+    text = "## Critical\nNone\n\n## Minor\nNone\n\n## Guidance applied\n- G-review-3\n\nVERDICT: PASS\n"
+    assert AppliedGuidance(text, "review").ids() == ["G-review-3"]
+
+
+def test_a_longer_number_or_a_suffix_is_not_a_partial_match():
+    text = "## Guidance applied\n- G-dev-2x\n- XG-dev-3\n- G-devs-4\n"
+    assert AppliedGuidance(text, "dev").ids() == []
