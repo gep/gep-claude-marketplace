@@ -22,8 +22,9 @@ Rules that hold everywhere:
 - **Gates are checkpoints.** A permission prompt or a gate denial on one of your calls is a stop for the developer, never something to work around.
 - **One driver per flow.** Tell the developer to run one driver session per flow. Each write to the flow state is atomic and holds a lock, but nothing stops a second session from picking too.
 - Every stop for the developer goes through `AskUserQuestion`, recommended option first.
-- The helper is `${CLAUDE_PLUGIN_ROOT}/scripts/flow.py`. Run it with `scripts/run.sh` as below (Python 3.14+). If a script prints `Requires Python 3.14+`, show that line and stop. Always pass `--parent PARENT`. Every command prints JSON lines on stdout and diagnostics on stderr; a usage error exits 2, a failure exits 1 with `{"outcome": "error", "message": ...}`.
+- The helper is `${CLAUDE_PLUGIN_ROOT}/scripts/flow.py`. Run it with `scripts/run.sh` as below (Python 3.14+). If a script prints `Requires Python 3.14+`, follow the next rule. Always pass `--parent PARENT`. Every command prints JSON lines on stdout and diagnostics on stderr; a usage error exits 2, a failure exits 1 with `{"outcome": "error", "message": ...}`.
 - Only the commands `status`, `candidates` (file flow only), `launch`, `skip`, `retry` and `wait` exist. The state is written only by them.
+- **No Python 3.14 (first use).** When a script exits 3 with a line starting `Requires Python 3.14+`, do not stop at once. When the line names `GATE_INFRA_PYTHON`, there is nothing to create: show it and stop. Read-only modes (`--status` and `--dry-run`) never ask: they show the line and stop. Otherwise ask with `AskUserQuestion`: **Create `.gep-sw-venv` now (recommended)** · **Abort**. `--auto-approve` does not answer this question. Create: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/bootstrap.sh" --cwd <root>` (add `--force` when the line says `bootstrap.sh --force`; `<root>` is the main checkout of section 1 step 1), print its JSON line, run the failed command again and go on. Abort, a bootstrap exit 3 (no `uv`) or any other failure, or a second `Requires Python 3.14+`: show the line and stop.
 
 ## 1. Start
 
