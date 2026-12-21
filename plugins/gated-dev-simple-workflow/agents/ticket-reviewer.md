@@ -94,6 +94,7 @@ Read `TICKET_DIR/spec.md` if it exists, `TICKET_DIR/design.md` if it exists, `TI
 - security, auth, tenant isolation and secrets,
 - schema changes are additive only, unless `DECISIONS` approves otherwise,
 - the project's conventions in `CLAUDE.md` and `PROJECT_RULES`,
+- no machine-local absolute path in the committed stage files: run `git -C <WORKTREE> grep -nE '/(Users|home)/[A-Za-z0-9_]' -- <TICKET_DIR>` (exit code 1 without output means none). Each hit that is a path on someone's machine (not, for example, a URL route) is an `## Important` finding whose fix is `<WORKTREE>` or a repo-relative path; in `ticket.md`, which the dev agent does not edit, it is a `## Minor` finding. Skip hits in `review.md`, which you overwrite, and never copy the path itself into it,
 - with `WORKFLOW_DIR=<dir>`: every changed path under `<dir>` is a `## Critical` finding; stage agents never write there.
 - `TICKET_DIR/run.json` is written only by the orchestrator (commits `docs(<KEY>): add run record` or `docs(<KEY>): update run record`); any other change to it is a `## Critical` finding.
 

@@ -868,6 +868,11 @@ approval in the plan's `## Gated operations` table (columns `Command` and
 `Reason`); you see that table at plan approval. The list is the planner's own
 judgement; whether a call really asks is decided by the gate when it runs.
 
+Stage files are committed, so they should hold no machine-local absolute path:
+the planner writes `<WORKTREE>` or repo-relative paths in `plan.md`, and the
+reviewer reports `/Users/` and `/home/` paths in the ticket's stage files as
+findings.
+
 ## Design decisions and history
 
 This section replaces the finished plan files that used to sit in
