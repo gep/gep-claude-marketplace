@@ -30,6 +30,7 @@ or `--auto-approve`, off by default).
 | Important decisions always escalated | At any stage, including after the plan is approved (§4). |
 | Gates are separate | Approval gates are enforced by a `PreToolUse` hook (for example the `destructive-guard` plugin), not by prompt text. The pipeline treats a gate prompt or denial as a checkpoint and never works around it. It runs the same with or without a gate. |
 | Project guidance on top of fixed agents | Each stage agent has a fixed part (its shipped agent file) and optional project guidance: a committed file per role under `workflowDir` ([guidance.md](guidance.md)). Guidance adds rules; the fixed part, the ticket, the approved plan and the recorded decisions win over it, and a rule that would skip a check, answer an interaction point, get around a gate, change the final line or widen the scope is ignored and named. Stage agents never write guidance. |
+| A CLAUDE.md stays within 200 lines | No commit in which a file named `CLAUDE.md` has more than 200 lines is pushed or merged. The limit is fixed, not a setting: no mode, flag, accepted finding or instruction waives it (SKILL.md §8a). |
 | One ticket per session | Parallel tickets run in separate sessions, each in its own worktree. |
 
 ## 3. Human interaction points
@@ -58,6 +59,13 @@ asks Open a PR instead · Take over manually (or Retry) · Abort. With
 itself and asks only when both intents cannot be kept or the resolution needs
 a decision of §4 (SKILL.md §9e). Rejecting the plan sends the feedback to the
 planner and H2 is asked again, without a round limit.
+
+The line limit of a `CLAUDE.md` (SKILL.md §8a) adds one stop to the table
+above. The orchestrator checks the commit it is about to push, and with
+auto-merge the merge commit; over the limit it runs one dev fix round without
+asking. Still over: **Shorten it by hand, then check again** · **Another fix
+round** · **Abort**. No option pushes or merges, and nothing waives the limit.
+A check that fails for another reason asks Retry · Abort.
 
 With a `tracker`, `/ticket <KEY>` itself authorises reading the issue,
 assigning it, the three forward transitions of `jira.md` §4 and the
@@ -122,9 +130,9 @@ The mode can be raised during the run, never lowered
 | plan | planner (read-only) | `spec.md` (heavy) or `ticket.md` (medium, light), `design.md` (when it exists, the chosen concept), `decisions.md`, repo | `plan.md` (steps with files and checks, gated operations table, verification, risks, `## Mode`; in medium and light also `## Acceptance criteria`) | **H2 approval**; then `ticket.md`, `spec.md` and `design.md` (with `design/`) when they exist, `plan.md`, `decisions.md` are committed |
 | dev | `ticket-dev-godzilla` / `-workhorse` / `-pawn` (all tools), one agent per task of the plan's `## Tasks`, in order, tier per task (§5b) | `plan.md`, `spec.md` (when it exists), `decisions.md` | one commit per step (`Plan-Step: N`), `dev-report.md` (a `## Task T<n>` section per task) | steps done, verification passes (2 fix attempts, then promotion or H6) |
 | review (heavy, medium) | reviewer (read-only) | diff vs base, `spec.md` (when it exists), `plan.md`, `dev-report.md` | `review.md`: critical / important / minor findings, `VERDICT: PASS|CHANGES_REQUIRED` | PASS, or H5 after 2 fix rounds |
-| complete | orchestrator | `plan.md`, `review.md` (every committed round), `state.json` | `run.json` (own commit, before the push or the auto-merge), push, PR; with auto-merge a `--no-ff` merge commit (`Ticket-Merge: <KEY>`) pushed to the base branch, no PR (conflicts: asked, or resolved in that commit with `autoResolveConflicts`) | PR open, stage `done`; auto-merge: stage `merged` |
+| complete | orchestrator | `plan.md`, `review.md` (every committed round), `state.json` | `run.json` (own commit, before the push or the auto-merge), the `CLAUDE.md` line limit check (SKILL.md §8a) on the branch and on a merge commit, push, PR; with auto-merge a `--no-ff` merge commit (`Ticket-Merge: <KEY>`) pushed to the base branch, no PR (conflicts: asked, or resolved in that commit with `autoResolveConflicts`) | PR open, stage `done`; auto-merge: stage `merged` |
 | done | orchestrator + `watch_pr.py` (background) | the PR | `watch` heartbeat in `state.json` | feedback → `addressing_review`, merged → `merged`, closed → stop |
-| addressing_review | orchestrator, dev (`MODE=fix-pr`), reviewer (`REVIEW_SINCE`) | PR reviews and comments | `pr-feedback-<n>.md`, `PR-Fix: <id>` commits, updated `run.json`, push, replies | back to `done` |
+| addressing_review | orchestrator, dev (`MODE=fix-pr`), reviewer (`REVIEW_SINCE`) | PR reviews and comments | `pr-feedback-<n>.md`, `PR-Fix: <id>` commits, updated `run.json`, the line limit check (SKILL.md §8a), push, replies | back to `done` |
 | merged | orchestrator | the PR, or the merge commit (auto-merge) | notification | worktree removed (branch kept) |
 
 Read-only stages may change only the ticket directory (`<workflowDir>`, the
@@ -139,6 +147,12 @@ stronger model when the diff touches `riskPaths`; in light mode that diff
 raises the run to medium, so the review runs; so does auto-merge (R5), so
 nothing reaches the base branch without a review. Acceptance criteria are read
 from `spec.md` when it exists, otherwise from `plan.md`.
+
+A limit fix round (SKILL.md §8a) runs the dev agent with `MODE=fix-review`, or
+`MODE=fix-pr` in a PR follow-up, plus `CLAUDE_MD_LIMIT:` lines, one
+`- <file>: <n> lines, limit 200` per file. That run only shortens the named
+files (never protected text), commits with `Limit-Fix: claude-md` and is not a
+review round; with auto-merge the review runs again after it.
 
 Project guidance ([guidance.md](guidance.md)): at kickoff the orchestrator
 runs `guidance.py check` on the worktree's `<workflowDir>/guidance/` when it
@@ -184,7 +198,9 @@ resolved and reviews not re-requested. A merge notifies the developer and
 removes the worktree when it is clean and at the merged commit; the branch is
 kept. Closing the session stops the watch; `--resume` restarts it. With a
 `tracker` the issue stays In Review during feedback rounds; each round only
-posts its comment.
+posts its comment. The round's push happens only after the `CLAUDE.md` line
+limit check of SKILL.md §8a, with its one fix round (`MODE=fix-pr`) and its
+stop.
 
 ### 5b. Dev tiers
 

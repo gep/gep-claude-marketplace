@@ -407,7 +407,7 @@ def test_maintenance_reference_documents_the_review():
     assert '"report": "docs/workflow/claude-md/2026-11-22.md"' in text
     assert "## The CLAUDE.md review" in text
     section = _section(text, "The CLAUDE.md review")
-    for reason in ("not-a-target", "deleted-target", "keep-block-changed", "binding-section-changed", "over-budget", "report-missing", "report-sections"):
+    for reason in ("not-a-target", "deleted-target", "keep-block-changed", "binding-section-changed", "over-budget", "over-limit", "report-missing", "report-sections"):
         assert f"`{reason}`" in section, reason
     for needle in ("--report-only", "Setext", "/claude-md-review --force", "Maint-Merge: claude-md-<id>", "`--dry-run`", "Headless runs"):
         assert needle in section, needle

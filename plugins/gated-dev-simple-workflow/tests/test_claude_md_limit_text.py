@@ -288,3 +288,93 @@ def test_ci_checks_the_limit_in_the_python_job():
     assert re.search(r"^on:\n  push:\n    branches: \[main\]\n  pull_request:\n", text, re.MULTILINE)
     job = re.split(r"^  [\w-]+:\n", text.split("\n  python:\n", 1)[1], maxsplit=1, flags=re.MULTILINE)[0]
     assert job.index("- run: uv sync") < job.index(CI_COMMAND)
+
+
+GUIDE = GD / "README.md"
+REFERENCES = GD / "skills" / "ticket" / "references"
+SHOWN_COMMAND = "bash scripts/run.sh scripts/maint.py check-claude-md-limit --ref HEAD"
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _reference(name: str) -> str:
+    return (REFERENCES / name).read_text(encoding="utf-8")
+
+
+def _guide() -> str:
+    return GUIDE.read_text(encoding="utf-8")
+
+
+def test_maintenance_reference_documents_the_limit_command():
+    text = _reference("maintenance.md")
+    row = _line(text, "| `check-claude-md-limit [--ref REF]` |")
+    for needle in (
+        f"{ClaudeMdLimit.LINES}-line limit",
+        "Reads no config",
+        "Exit 0 within the limit",
+        "1 over it",
+        "2 for a usage error",
+        '"outcome": "ok"',
+        f"`{ClaudeMdLimit.REASON}`",
+        "`file`, `lines`, `limit`",
+    ):
+        assert needle in row, needle
+    assert "`check-claude-md-limit`" in _flat(text.split("`due`, `corpus`, `status`", 1)[1].split("\n\n", 1)[0])
+
+
+def test_maintenance_reference_documents_the_review_with_the_limit():
+    section = _section(_reference("maintenance.md"), "The CLAUDE.md review")
+    row = _line(section, f"| `{ClaudeMdLimit.REASON}` |")
+    for needle in (f"more than {ClaudeMdLimit.LINES} lines", "changed or not", "independent of `--budget`", "named `CLAUDE.md`"):
+        assert needle in row, needle
+    flow = _flat(section.split("**Flow.**", 1)[1].split("\n\n", 1)[0])
+    for needle in (f"first condenses that target to {ClaudeMdLimit.LINES} lines or fewer", "before anything is added", f"only `{ClaudeMdLimit.REASON}` problems", "by hand"):
+        assert needle in flow, needle
+
+
+def test_pipeline_spec_documents_the_limit():
+    spec = _reference("pipeline-spec.md")
+    principle = _line(_section(spec, "2. Principles"), f"{ClaudeMdLimit.LINES} lines")
+    assert "not a setting" in principle and "§8a" in principle
+    stops = _flat(_section(spec, "3. Human interaction points"))
+    for needle in ("**Shorten it by hand, then check again**", "**Another fix round**", "**Abort**", "No option pushes or merges", "nothing waives the limit"):
+        assert needle in stops, needle
+    stages = _section(spec, "5. Stages")
+    assert "§8a" in _line(stages, "| complete | orchestrator |")
+    assert "§8a" in _line(stages, "| addressing_review |")
+    for needle in ("`CLAUDE_MD_LIMIT:`", f"`{LIMIT_LINE}`", "`Limit-Fix: claude-md`"):
+        assert needle in stages, needle
+    assert "§8a" in _subsection(spec, "5a. PR follow-up")
+
+
+def test_readme_documents_the_limit():
+    section = _flat(_subsection(_guide(), "CLAUDE.md line limit"))
+    for needle in (
+        f"more than {ClaudeMdLimit.LINES} lines",
+        "not a setting",
+        SHOWN_COMMAND,
+        "Exit 0",
+        "2 is a usage error",
+        "one fix round",
+        "another always-loaded file",
+        "`(binding)`",
+        "**Shorten it by hand, then check again**",
+        "**Abort**",
+    ):
+        assert needle in section, needle
+
+
+@pytest.mark.parametrize("heading", ["CLAUDE.md review", "Auto-merge (no PR)", "After the PR is open"])
+def test_readme_sections_point_to_the_limit(heading):
+    assert "(#claudemd-line-limit)" in _subsection(_guide(), heading)
+
+
+def test_readme_history_records_the_limit_decisions():
+    text = _guide()
+    heading = "### CLAUDE.md line limit (December 2026)"
+    assert text.index(heading) < text.index("\n## Requirements")
+    entry = _flat(text.split(heading, 1)[1].split("\n## ", 1)[0])
+    for needle in ("A constant, not a setting", "Checked on the commit that is pushed", "The whole branch", "Protected text is never trimmed", "Report only instead of a failure"):
+        assert needle in entry, needle
