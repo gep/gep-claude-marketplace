@@ -5,14 +5,17 @@ holds nothing else but git.
 """
 
 import json
+import os
 import re
 from pathlib import Path
 
 import pytest
 
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.project_python import ProjectPython
 from gd_testkit.git_repo import GitRepo
 from gd_testkit.launch_project import LaunchProject
+from gd_testkit.pythons import Pythons
 
 ORCA = {"TERM_PROGRAM": "Orca"}
 ITERM = {"TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w0t1p0:ABC-123"}
@@ -95,7 +98,8 @@ def test_launch_adds_missing_keys_to_an_existing_config_but_not_on_a_dry_run(tmp
 def test_ensure_config_opens_nothing_and_reports_an_invalid_config(demo):
     p = demo(config={"mode": "light"})
     r = p.launch("--ensure-config")
-    assert (r.status, r.stdout) == (0, ""), r.stderr
+    assert r.status == 0, r.stderr
+    assert re.fullmatch(r"python: \S+ \(3\.\d+\.\d+, started directly\)\n", r.stdout), r.stdout
     assert "added missing keys" in r.stderr
     assert p.orca_calls() == []
     config = p.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
@@ -109,6 +113,83 @@ def test_ensure_config_opens_nothing_and_reports_an_invalid_config(demo):
     assert config.read_text() == "{}"
     for extra in ("K-1", "--all"):
         assert p.launch("--ensure-config", extra).status == 2
+
+
+def python_lines(r) -> list[str]:
+    return [line for line in r.stdout.splitlines() if line.startswith("python:")]
+
+
+def test_ensure_config_prints_the_python_in_use_for_a_real_and_a_dry_run(tmp_path):
+    p = LaunchProject(tmp_path)
+    for args in (("--ensure-config",), ("--ensure-config", "--dry-run")):
+        r = p.launch(*args)
+        assert r.status == 0, r.stderr
+        [line] = python_lines(r)
+        assert line.endswith(", started directly)")
+        assert r.stdout == f"{line}\n"
+
+
+def test_ensure_config_names_the_source_the_wrapper_exported(tmp_path):
+    p = LaunchProject(tmp_path)
+    r = p.launch("--ensure-config", host={"GATED_DEV_PYTHON_SOURCE": "python3.14"})
+    assert r.status == 0, r.stderr
+    assert python_lines(r)[0].endswith(", python3.14)")
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_ensure_config_adds_the_fix_line_for_a_broken_folder_and_keeps_exit_0(tmp_path, dry_run):
+    p = LaunchProject(tmp_path)
+    (p.root / ".gep-sw-venv").mkdir()
+    r = p.launch("--ensure-config", *(["--dry-run"] if dry_run else []))
+    assert r.status == 0, r.stderr
+    first, second = python_lines(r)
+    assert first.startswith("python: ")
+    assert second == f"python: {p.root}/.gep-sw-venv is broken (bin/python is missing); fix: bash {ProjectPython.BOOTSTRAP} --force --cwd {p.root}"
+
+
+def test_ensure_config_keeps_one_line_for_a_healthy_folder(tmp_path):
+    p = LaunchProject(tmp_path)
+    python = p.root / ".gep-sw-venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text(f'#!/bin/sh\nexec "{Pythons.require_new_python(os.environ)}" "$@"\n')
+    python.chmod(0o755)
+    r = p.launch("--ensure-config")
+    assert r.status == 0, r.stderr
+    assert python_lines(r) == [r.stdout.strip()]
+    assert len(python_lines(r)) == 1
+
+
+def test_ensure_config_excludes_the_folder_when_it_exists_but_not_on_a_dry_run(tmp_path):
+    p = LaunchProject(tmp_path)
+    (p.root / ".gep-sw-venv").mkdir()
+    assert p.launch("--ensure-config", "--dry-run").status == 0
+    assert ProjectPython.EXCLUDE not in exclude_lines(p.root)
+    for _ in range(2):
+        assert p.launch("--ensure-config").status == 0
+    assert exclude_lines(p.root).count(ProjectPython.EXCLUDE) == 1
+
+
+def test_ensure_config_without_the_folder_leaves_the_exclude_alone(tmp_path):
+    p = LaunchProject(tmp_path)
+    assert p.launch("--ensure-config").status == 0
+    assert ProjectPython.EXCLUDE not in exclude_lines(p.root)
+    assert not (p.root / ".gep-sw-venv").exists()
+
+
+def test_an_ensure_config_exclude_keeps_the_folder_out_of_git_status(tmp_path):
+    p = LaunchProject(tmp_path)
+    (p.root / ".gep-sw-venv").mkdir()
+    (p.root / ".gep-sw-venv" / "x").write_text("")
+    assert p.launch("--ensure-config").status == 0
+    assert ".gep-sw-venv" not in GitRepo.git(p.root, "status", "--porcelain")
+
+
+def test_a_ticket_launch_prints_no_python_line(demo):
+    p = demo()
+    (p.root / ".gep-sw-venv").mkdir()
+    r = p.launch("K-1", "--dry-run", host=ORCA)
+    assert r.status == 0, r.stderr
+    assert "python:" not in r.stdout + r.stderr
 
 
 def test_launch_creates_an_empty_ignored_config_but_not_on_a_dry_run(tmp_path):

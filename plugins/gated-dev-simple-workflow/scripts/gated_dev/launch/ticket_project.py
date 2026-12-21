@@ -14,6 +14,7 @@ from gated_dev.launch_error import LaunchError
 from gated_dev.maint.maint_kinds import MaintKinds
 from gated_dev.maint.maint_settings import MaintSettings
 from gated_dev.process_runner import ProcessRunner
+from gated_dev.project_python import ProjectPython
 from gated_dev.ticket_file import TicketFile
 
 
@@ -112,7 +113,10 @@ class TicketProject:
         No file: a `LEGACY_CONFIG_PATH` file is moved there, otherwise `CONFIG_TEMPLATE` (every key with its default) is copied. Either way
         `CONFIG_EXCLUDE` goes into the repository's `info/exclude` (shared by all worktrees, never committed).
         An existing (or moved) file gets the keys it lacks, such as an option added by a plugin update, with their defaults.
+        When `.gep-sw-venv` exists, `ProjectPython.EXCLUDE` goes into `info/exclude` too (bootstrap.sh does it as well; this covers a folder made by hand).
         """
+        if (Path(self.root) / ProjectPython.FOLDER).exists():
+            self._exclude(ProjectPython.EXCLUDE)
         current = Path(self.root) / TicketProject.CONFIG_PATH
         if current.exists():
             return self._add_missing_keys(current)

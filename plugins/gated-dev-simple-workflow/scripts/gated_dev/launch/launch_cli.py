@@ -4,6 +4,8 @@
     launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] --all
     launch.py --ensure-config [--dry-run] [--cwd DIR]
     launch.py --maint KIND [--dry-run] [--[no-]remote-control] [--cwd DIR]
+
+`--ensure-config` prints `python:` lines: the interpreter in use and, for a broken `.gep-sw-venv`, how to fix it.
 """
 
 import os
@@ -21,6 +23,7 @@ from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.maint_kinds import MaintKinds
 from gated_dev.maint.maint_launcher import MaintLauncher
 from gated_dev.process_runner import ProcessRunner
+from gated_dev.project_python import ProjectPython
 from gated_dev.watch.pr_client import PrClient
 
 
@@ -54,7 +57,8 @@ class LaunchCli:
                         merged into its base branch and the run closes; also for a resume
       --resume          only resume: a key without a run is refused instead of starting a new run
       --ensure-config   open nothing: create the config file, or add the keys it lacks with
-                        their defaults, and check it (with --dry-run only check it)
+                        their defaults, and check it (with --dry-run only check it); also
+                        reports the Python in use and whether .gep-sw-venv is healthy
       --maint KIND      open no ticket: start a maintenance session of KIND (retro or claude-md)
                         in a new worktree on maint/<KIND>-<id> from origin/<base>, running the
                         kind's command on models.retro or models.claudeMd; refused while a session
@@ -232,6 +236,8 @@ class LaunchCli:
             if line:
                 err(line)
         if opts["ensureConfig"]:
+            for line in ProjectPython(root, executable=sys.executable, version=tuple(sys.version_info[:3]), env=env, run=run).lines():
+                out(line)
             return 0
         remote_control = config["remoteControl"] if opts["remoteControl"] is None else opts["remoteControl"]
         if opts.get("maint"):
