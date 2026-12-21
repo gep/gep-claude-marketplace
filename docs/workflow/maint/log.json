@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "claudeMd": [
+    {
+      "at": "2026-12-21T13:11:40Z",
+      "baseCommit": "b29f0d8a3411edffe2bdcacdc59c9fc4295aca6b",
+      "changed": [
+        "CLAUDE.md"
+      ],
+      "report": "docs/workflow/claude-md/2026-12-21.md"
+    }
+  ]
+}
