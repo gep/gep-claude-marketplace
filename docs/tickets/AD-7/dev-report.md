@@ -42,3 +42,24 @@
 - `hooks/notify.py` wraps the path in `os.path.normpath`, so the message shows `<plugin>/scripts/bootstrap.sh` without `hooks/../`.
 - `ProjectPython.problem()` reports a dangling link as `bin/python is a dangling link` (the plan lists no text for it; same as `bootstrap.sh`). The probe prints `X.Y` and always exits 0, because the injected `run` raises on a non-zero exit and so cannot tell a too-old Python from a broken one otherwise. Constants `MINIMUM` and `PROBE` were added.
 - `ensure_config` adds the exclude line before the config checks (also when the config file already exists), so it works on every path.
+
+## Task T3
+
+### Steps
+
+- Step 5, first use in `/ticket`, `/ticket-flow`, `/launch`; interpreter in `/ticket --status`: `b198aa7`
+- Step 6, headless `/ticket-retro --force` and the retro triggers: `39e2669`
+
+### Checks
+
+- Step 5: `test_first_use_python.py` and `test_run_sh.py` passed (34 passed).
+- Step 6: `test_retro_skill.py`, `test_retro_triggers.py`, `test_claude_md_review_skill.py` passed (also with `test_no_named_mcp.py`, `test_first_use_python.py`, `test_run_sh.py`: 131 passed).
+- `uv run ruff check .` passed.
+- Whole plugin suite, `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 1752 passed.
+
+### Deviations from the plan
+
+- The first-use rule is a bullet in the rules of `/ticket` and `/ticket-flow` (a paragraph in `/launch`, before its step 1), and the old "show that line and stop" sentences now point to it. In `/ticket` section 0 step 2 the question is asked after the `--ensure-config` exit 3 and the step is run again after a successful bootstrap.
+- In `/ticket-flow` the read-only modes that never ask are `--status` and `--dry-run`; in `/ticket` it is `--status`.
+- The trigger step of `/ticket` 9d and `/ticket-flow` 1 gets the host from section 0 step 3 of `/ticket`, and from the environment rule of `/ticket-retro` section 0 in the flow. The in-session run starts the retrospective with the `ticket-retro` skill and `--force`.
+- `/ticket-retro` section 3 mirrors `/claude-md-review` section 5 step 3 with `maint.py status`, plus 1 for `<n>`, and `maint-retro-<id>` ids.
