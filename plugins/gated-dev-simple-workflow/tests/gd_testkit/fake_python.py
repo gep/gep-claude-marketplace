@@ -13,13 +13,13 @@ class FakePython:
 
     A `new` wrapper execs the real Python 3.14 (`Pythons.require_new_python`). An `old` wrapper answers the version
     probe (any argument containing `version_info`) with exit 1 and exits 97 on any other call, so a test can show it
-    never ran a script. Every call appends `<invoked path>\t<args>` to `log`.
+    never ran a script. Every call appends `<invoked path>\t<args>` to `log` (newlines in args as spaces).
     """
 
     PROBE_MARK = "version_info"
     OLD_EXIT = 97
 
-    _LOG = "printf '%s\\t%s\\n' \"$0\" \"$*\" >> {log}\n"
+    _LOG = "args=\"$*\"\nprintf '%s\\t%s\\n' \"$0\" \"${{args//$'\\n'/ }}\" >> {log}\n"
     _NEW = "#!{bash}\n" + _LOG + 'exec {python} "$@"\n'
     _OLD = (
         "#!{bash}\n"
