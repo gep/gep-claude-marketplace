@@ -4,6 +4,7 @@ import json
 import re
 
 from gd_testkit import GD
+from gd_testkit.release_notes import ReleaseNotes
 
 REFERENCES = GD / "skills" / "ticket" / "references"
 PIPELINE_SPEC = REFERENCES / "pipeline-spec.md"
@@ -143,8 +144,8 @@ def _state_diagram() -> str:
 
 def _design_notes() -> str:
     text = _text(README)
-    assert "### Design stage (1.6.0, December 2026)" in text
-    return text.split("### Design stage (1.6.0, December 2026)", 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
+    heading = ReleaseNotes(text, _manifest()["version"]).heading("Design stage")
+    return text.split(heading, 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
 
 
 def test_readme_state_diagram_has_the_design_states_and_edges():
