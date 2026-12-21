@@ -53,3 +53,31 @@ Deviations from the plan, all inside the planned files:
 - Step 14: `.github/workflows/release.yml` (push to `main` and `workflow_dispatch`, `contents: write`, `concurrency` without cancelling, skip of `chore(release):` heads, `GITHUB_TOKEN` as `GH_TOKEN`, the CLI `run --push --attempts 3` with the `jq` and manifest-agreement checks), the `version-guard` job in `.github/workflows/test.yml` (expressions only through `env:`), and `release/tests/test_workflows.py` (`1e2939a`, `Plan-Step: 14`). `uv run pytest release -q` gives 174 passed and `uv run ruff check .` is clean. Both workflow files parse as YAML (checked with Ruby; `actionlint` is not installed).
 
 Deviations from the plan: none. Note: the release workflow's second check runs `release/tests/test_manifests_agree.py`, which step 15 (task T7) creates; until then that check would fail, so the PR is not mergeable before T7 lands. No `version` value changed.
+
+## Task T7
+
+- Step 15: tests stop pinning versions (`b167d1e`, `Plan-Step: 15`). New `gd_testkit.release_notes.ReleaseNotes(readme_text, plugin_version)` with `heading`, `version`, `reached` and `names_an_earlier_release(prefix)` (the version after `prefix`, for example `(until `, is not newer than the plugin). The five test files use it; `test_plugin_json_and_catalog_agree_on_the_release` now checks equality and the `X.Y.Z` format only. New `release/tests/test_manifests_agree.py` (`Manifests(REPO).problems() == []`).
+- Step 16: CLAUDE.md `## Versions (binding)` replaces the hand-bump paragraph, the "All tests live in the plugin they test" sentence now says "no other tests" and names `release/tests/` and `rl_testkit`; README gets the `release/` and `.github/workflows/` layout lines, the changed "Add a plugin" steps 2 and 5, and a `## Releases` section with the token fallback; new `release/tests/test_release_docs.py` (`3f8c808`, `Plan-Step: 16`).
+
+Deviations from the plan: none.
+
+# Steps done
+
+- Steps 1-16, commits listed per task above. Step commits: 1 `0c899ff`, 2 `65b3403`, 3 `6f0f969`, 4 `d1d9e83`, 5 `55725e3`, 6 `706e533`, 7 `e21a2c3`, 8 `751577d`, 9 `28f4bdb`, 10 `dfceb6a`, 11 `b552cee`, 12 `d10c6d3`, 13 `3dcf422`, 14 `1e2939a`, 15 `b167d1e`, 16 `3f8c808`.
+
+# Verification
+
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: ok.
+- `env -u TYPESAFE_API_KEY uv run pytest`: a full run of `plugins/gated-dev-simple-workflow` and `release` after step 15 gave 2141 passed and 1 failed. The failure, `test_notify.py::test_silent_without_ticket_flow_key`, comes from the environment: this session sets `TICKET_FLOW_KEY=GH-65`. With `env -u TICKET_FLOW_KEY` the file passes (16 passed). After step 16, `uv run pytest release` gives 179 passed, and the 24 plugin test files that read CLAUDE.md or a README give 753 passed. `destructive-guard` tests were not changed and not re-run in full.
+- `uv run ruff check .`: clean.
+- `uv run python release/release.py plan`: prints JSON, changes no file (`git status --short` is empty). It plans `gated-dev-simple-workflow` 1.9.0 -> 1.9.1 (patch, from commit subjects) and `metadata` 1.10.0 -> 1.10.1; this matches the "First run after this PR" risk in the plan.
+- `git diff origin/main -- .claude-plugin plugins/*/.claude-plugin | grep -E '^[+-].*"version"'`: prints nothing (AC 9).
+- `grep -rnE '"?(1\.(7|8|9|10)\.0|3\.1\.0)' plugins/*/tests release/tests`: in `plugins/*/tests` only the `test_gate_hook.py:340` comment (AC 7). `release/tests` also matches, because the release tooling's own tests use such numbers as fixture inputs (`test_release_version.py`, `test_release_plan.py`, `test_history.py`); they are not assertions on the plugin versions.
+- The second grep over the five rewritten test files for quoted `X.Y.Z` literals: empty.
+- `grep -rniE 'bump' CLAUDE.md README.md plugins/*/README.md plugins/*/skills plugins/*/agents`: only `README.md` "**Bump level.**" in the Releases section (AC 8).
+
+# Deviations from the plan
+
+None in task T7. Earlier deviations are listed per task above (T3 module name `git_hub_pulls.py`, T5 retry and cleanup details).
+
