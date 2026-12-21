@@ -9,7 +9,7 @@ from gated_dev.launch_error import LaunchError
 from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.maint_kinds import MaintKinds
 
-RETRO = {"enabled": True, "every": 10, "autoApply": True, "outcomeDays": 14}
+RETRO = {"enabled": True, "every": 10, "firstAfter": 3, "autoApply": True, "outcomeDays": 14}
 CLAUDE_MD = {"enabled": True, "everyDays": 7, "delivery": "pr", "files": None}
 
 
@@ -82,7 +82,7 @@ def test_a_partial_section_is_merged_over_the_defaults(tmp_path):
         tmp_path,
         {"retro": {"every": 5, "autoApply": False}, "claudeMd": {"delivery": "merge", "files": ["CLAUDE.md", "docs/a.md"]}},
     ).read_config()
-    assert read["retro"] == {"enabled": True, "every": 5, "autoApply": False, "outcomeDays": 14}
+    assert read["retro"] == {"enabled": True, "every": 5, "firstAfter": 3, "autoApply": False, "outcomeDays": 14}
     assert read["claudeMd"] == {"enabled": True, "everyDays": 7, "delivery": "merge", "files": ["CLAUDE.md", "docs/a.md"]}
 
 
@@ -112,6 +112,7 @@ def test_models_for_the_sessions_can_be_set(tmp_path):
         ({"claudeMd": {"enabled": 0}}, "claudeMd.enabled must be true or false"),
         *[({"retro": {"every": bad}}, "retro.every must be a positive integer") for bad in (True, 0, -1, 1.5, "7", None)],
         *[({"retro": {"outcomeDays": bad}}, "retro.outcomeDays must be a positive integer") for bad in (True, 0, -1, 1.5, "7", None)],
+        *[({"retro": {"firstAfter": bad}}, "retro.firstAfter must be a positive integer") for bad in (True, 0, -1, 1.5, "3", None)],
         *[({"claudeMd": {"everyDays": bad}}, "claudeMd.everyDays must be a positive integer") for bad in (False, 0, -3, 0.5, "7")],
         ({"claudeMd": {"delivery": "push"}}, "claudeMd.delivery must be pr or merge"),
         ({"claudeMd": {"delivery": None}}, "claudeMd.delivery must be pr or merge"),
@@ -147,10 +148,10 @@ def test_ensure_config_adds_the_missing_maintenance_keys_and_keeps_the_set_ones(
     p = project(tmp_path, {"retro": {"every": 5}, "models": {"plan": "sonnet"}})
     before = p.read_config()
     notice = p.ensure_config()
-    for key in ("retro.enabled", "retro.autoApply", "retro.outcomeDays", "claudeMd", "models.retro", "models.claudeMd"):
+    for key in ("retro.enabled", "retro.firstAfter", "retro.autoApply", "retro.outcomeDays", "claudeMd", "models.retro", "models.claudeMd"):
         assert key in notice
     written = json.loads(p.config_file()[0].read_text(encoding="utf-8"))
-    assert written["retro"] == {"every": 5, "enabled": True, "autoApply": True, "outcomeDays": 14}
+    assert written["retro"] == {"every": 5, "enabled": True, "firstAfter": 3, "autoApply": True, "outcomeDays": 14}
     assert written["claudeMd"] == CLAUDE_MD
     assert (written["models"]["retro"], written["models"]["claudeMd"], written["models"]["plan"]) == ("opus", "sonnet", "sonnet")
     assert p.read_config() == before  # same meaning: the defaults were already in effect

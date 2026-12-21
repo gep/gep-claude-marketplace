@@ -19,7 +19,7 @@ class MaintSettings:
 
     DELIVERIES = ("pr", "merge")
     BOOLEANS = frozenset(("enabled", "autoApply"))
-    INTERVALS = frozenset(("every", "everyDays", "outcomeDays"))
+    INTERVALS = frozenset(("every", "everyDays", "firstAfter", "outcomeDays"))
 
     def __init__(self, file: Path | str, kinds: MaintKinds | None = None) -> None:
         self.file = file

@@ -49,6 +49,12 @@ class Harness:
         for number in range(start, start + count):
             self.commits.append(self.repo.add_ticket(f"PROJ-{number}", at=day(1) + timedelta(hours=number)))
 
+    def config(self, data: dict) -> None:
+        """Writes the local config file of the main checkout."""
+        path = self.repo.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+
     def run(self, *argv):
         """Runs the CLI; returns the exit code, the JSON documents printed and the stdout lines."""
         out: list[str] = []
@@ -480,6 +486,7 @@ def push_from_second_clone(h: Harness, key: str) -> None:
 
 
 def test_due_fetch_sees_the_ticket_that_only_the_remote_has(h):
+    h.config({"retro": {"firstAfter": 10}})  # without a log entry the threshold is firstAfter
     h.tickets(9)
     push_from_second_clone(h, "PROJ-10")
     code, docs, _ = h.run("due", "--kind", "retro", "--cwd", str(h.repo.root))
@@ -596,7 +603,7 @@ def test_the_stub_runs_due_in_a_real_process(h):
     )
     assert proc.returncode == 0, proc.stderr
     report = json.loads(proc.stdout)
-    assert (report["kind"], report["due"], report["tickets"]) == ("retro", False, 3)
+    assert (report["kind"], report["due"], report["tickets"]) == ("retro", True, 3)
 
 
 def test_the_stub_reports_a_usage_error_with_exit_2(h):

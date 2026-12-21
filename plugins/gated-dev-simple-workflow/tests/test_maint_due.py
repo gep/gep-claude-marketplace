@@ -105,9 +105,9 @@ def test_nine_tickets_since_the_last_base_commit_are_not_due_ten_are(setup):
 
 
 def test_a_ticket_directory_without_run_json_does_not_count(setup):
-    setup.tickets(9)
+    setup.tickets(2)
     setup.repo.add_ticket("PROJ-50", ("ticket.md", "plan.md"))
-    assert setup.due().check("retro")["tickets"] == 9
+    assert setup.due().check("retro")["tickets"] == 2
     assert setup.due().check("retro")["due"] is False
 
 
@@ -159,6 +159,49 @@ def test_commits_on_different_lines_of_history_are_an_error(setup):
     setup.state.record_finish("retro", outcome="delivered", base_commit=side)
     with pytest.raises(MaintError, match="different lines of history"):
         setup.due().check("retro")
+
+
+# --- retro.firstAfter ---------------------------------------------------------
+
+
+def test_the_first_retrospective_is_due_after_first_after_tickets(setup):
+    setup.tickets(2)
+    report = setup.due().check("retro")
+    assert (report["due"], report["tickets"], report["needed"], report["every"]) == (False, 2, 3, 10)
+    assert report["reason"] == "2 completed tickets in the whole history, fewer than 3 (retro.firstAfter: no retrospective yet)"
+    setup.tickets(1, start=3)
+    report = setup.due().check("retro")
+    assert (report["due"], report["tickets"], report["needed"]) == (True, 3, 3)
+    assert report["reason"] == "3 completed tickets in the whole history, at least 3 (retro.firstAfter: no retrospective yet)"
+
+
+def test_after_a_log_entry_every_is_the_threshold_from_its_base_commit(setup):
+    setup.tickets(10)
+    setup.retro_entry(setup.commits[0])
+    report = setup.due().check("retro")
+    assert (report["due"], report["tickets"], report["needed"], report["since"]) == (False, 9, 10, setup.commits[0])
+    assert report["reason"] == f"9 completed tickets since {setup.commits[0][:7]}, fewer than 10"
+    setup.tickets(1, start=11)
+    report = setup.due().check("retro")
+    assert (report["due"], report["tickets"], report["needed"], report["since"]) == (True, 10, 10, setup.commits[0])
+
+
+@pytest.mark.parametrize(("first_after", "every"), [(5, 10), (5, 2)])
+def test_a_configured_first_after_is_applied_as_written(tmp_path, first_after, every):
+    setup = Setup(tmp_path, config={"retro": {"enabled": True, "every": every, "firstAfter": first_after}})
+    setup.tickets(4)
+    assert setup.due().check("retro")["due"] is False
+    setup.tickets(1, start=5)
+    report = setup.due().check("retro")
+    assert (report["due"], report["needed"], report["every"]) == (True, 5, every)
+
+
+def test_a_no_change_run_of_the_state_moves_the_window_but_not_the_threshold(setup):
+    setup.tickets(6)
+    setup.state.record_launch("retro", branch="maint/retro-1", worktree="/wt", base_commit=setup.commits[2])
+    setup.state.record_finish("retro", outcome="no-change", base_commit=setup.commits[2])
+    report = setup.due().check("retro")
+    assert (report["due"], report["tickets"], report["needed"], report["since"]) == (True, 3, 3, setup.commits[2])
 
 
 # --- claude-md ----------------------------------------------------------------
@@ -280,7 +323,10 @@ def test_a_kind_of_the_table_in_the_constructor_is_checked_like_the_shipped_ones
     setup.tickets(3)
     setup.log_data["demo"] = [{"n": 1, "at": "2026-11-20T09:00:00Z", "baseCommit": setup.commits[0], "tickets": [], "report": "r.md"}]
     report = setup.due().check("demo")
-    assert (report["due"], report["tickets"], report["every"]) == (True, 2, 2)
+    assert (report["due"], report["tickets"], report["every"], report["needed"]) == (True, 2, 2, 2)
+    del setup.log_data["demo"]
+    assert setup.due().check("demo")["needed"] == 2  # a kind without firstAfter keeps every
+    setup.log_data["demo"] = [{"n": 1, "at": "2026-11-20T09:00:00Z", "baseCommit": setup.commits[0], "tickets": [], "report": "r.md"}]
     setup.log_data["demo"][0]["baseCommit"] = setup.commits[1]
     assert setup.due().check("demo")["due"] is False
     assert setup.due().window("demo") == {"from": setup.commits[1]}

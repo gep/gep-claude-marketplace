@@ -16,9 +16,10 @@ class DueCheck:
     """Decides from the committed log, the local state and the ticket corpus whether a kind is due. It never writes.
 
     A kind whose table entry has `id: number` counts completed tickets: it is due when at least `every` tickets came into the
-    base branch since the later of the log's last `baseCommit` and the state's last covering run (`covered.baseCommit`). A kind
-    with `id: date` is due when no run exists or the last run (the later of the log's last `at` and the state's last covering
-    `finishedAt`) is at least `everyDays` days old.
+    base branch since the later of the log's last `baseCommit` and the state's last covering run (`covered.baseCommit`). While
+    the committed log has no entry of a kind that has the setting `firstAfter`, that number is the threshold instead of `every`.
+    A kind with `id: date` is due when no run exists or the last run (the later of the log's last `at` and the state's last
+    covering `finishedAt`) is at least `everyDays` days old.
 
     Whatever the kind: `enabled: false` is never due (and neither git nor `gh` is asked); an unfinished launch younger than
     `MaintState.STALE_HOURS` or a PR that `pr_state` reports `OPEN` blocks. A `pr_state` that answers None (`gh` failed) does not
@@ -113,10 +114,14 @@ class DueCheck:
         since = self._window_start(kind)
         found = len(self.corpus.tickets(from_commit=since))
         every = settings["every"]
+        first = "firstAfter" in settings and self.log.last(kind) is None
+        needed = settings["firstAfter"] if first else every
         where = f"since {since[:7]}" if since else "in the whole history"
-        due = found >= every
-        reason = f"{found} completed tickets {where}, {'at least' if due else 'fewer than'} {every}"
-        return {"due": due, "reason": reason, "tickets": found, "every": every, "since": since}
+        due = found >= needed
+        reason = f"{found} completed tickets {where}, {'at least' if due else 'fewer than'} {needed}"
+        if first:
+            reason += f" ({self.kinds.config_key(kind)}.firstAfter: no retrospective yet)"
+        return {"due": due, "reason": reason, "tickets": found, "every": every, "needed": needed, "since": since}
 
     def _date_rule(self, kind: str, settings: Mapping[str, Any]) -> dict[str, Any]:
         every = settings["everyDays"]
