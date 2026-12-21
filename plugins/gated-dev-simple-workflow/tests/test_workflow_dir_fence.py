@@ -18,6 +18,22 @@ SKILL = (GD / "skills" / "ticket" / "SKILL.md").read_text(encoding="utf-8")
 SKILL_SECTION_8 = re.search(r"^## 8\. .*?(?=^## )", SKILL, re.DOTALL | re.MULTILINE).group(0)
 REVIEWER = (GD / "agents" / "ticket-reviewer.md").read_text(encoding="utf-8")
 REVIEWER_TASK = REVIEWER.split("## Your task")[1]
+REFERENCES = GD / "skills" / "ticket" / "references"
+GUIDANCE = (REFERENCES / "guidance.md").read_text(encoding="utf-8")
+README = (GD / "README.md").read_text(encoding="utf-8")
+# The passages outside the fence command that have to name every fenced directory.
+PASSAGES = {
+    "config": re.search(r"^\| `workflowDir` \|.*$", (REFERENCES / "config.md").read_text(encoding="utf-8"), re.MULTILINE),
+    "pipeline-spec": re.search(
+        r"^Project guidance \(.*?(?=\n\n)",
+        (REFERENCES / "pipeline-spec.md").read_text(encoding="utf-8"),
+        re.DOTALL | re.MULTILINE,
+    ),
+    "readme section": re.search(r"^### Project guidance\n.*?(?=\n## |\n### )", README, re.DOTALL | re.MULTILINE),
+    "readme history": re.search(
+        r"^- \*\*Stage agents never write there\.\*\*.*?(?=\n- |\n\n)", README, re.DOTALL | re.MULTILINE
+    ),
+}
 
 WORKFLOW_DIR = "docs/workflow"
 BEFORE = "before\n"
@@ -92,3 +108,20 @@ def test_fence_command_reports_only_fenced_paths(tmp_path, changes, reported):
     pathspecs = FENCE_COMMAND.findall(SKILL_SECTION_8)[0].replace("<workflowDir>", WORKFLOW_DIR).split()
     output = GitRepo.git(repo, "diff", "--name-only", "--no-renames", "main...HEAD", "--", *pathspecs)
     assert output.splitlines() == reported
+
+
+def test_guidance_reference_has_the_same_fence():
+    section = re.search(r"^## Stage agents never write guidance\n.*?(?=^## )", GUIDANCE, re.DOTALL | re.MULTILINE)
+    words = " ".join(section.group(0).split())
+    commands = FENCE_COMMAND.findall(words)
+    assert len(commands) == 1
+    assert sorted(commands[0].split()) == sorted(f"<workflowDir>/{name}" for name in FENCED)
+    assert not UNFENCED_COMMAND.search(words)
+    assert "A report that is a ticket's deliverable" in words
+
+
+@pytest.mark.parametrize("passage", sorted(PASSAGES))
+def test_passage_names_every_fenced_directory(passage):
+    text = PASSAGES[passage].group(0)
+    for name in FENCED:
+        assert f"`{name}/`" in text, name
