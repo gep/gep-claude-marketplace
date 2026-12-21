@@ -94,6 +94,7 @@ Read `TICKET_DIR/spec.md` if it exists, `TICKET_DIR/design.md` if it exists, `TI
 - security, auth, tenant isolation and secrets,
 - schema changes are additive only, unless `DECISIONS` approves otherwise,
 - the project's conventions in `CLAUDE.md` and `PROJECT_RULES`,
+- the `CLAUDE.md` line limit: every file named `CLAUDE.md` on the branch (`git -C <WORKTREE> ls-files -- ':(glob)**/CLAUDE.md'`), changed or not, with more than 200 lines (a last line without a newline counts) is a `## Critical` finding, also with `REVIEW_SINCE`; no plan, decision or feedback item excuses it. Overflow moved into another always-loaded file (a second `CLAUDE.md`, `CLAUDE.local.md`, an `@import`ed file) is an `## Important` finding,
 - with `WORKFLOW_DIR=<dir>`: every changed path under `<dir>` is a `## Critical` finding; stage agents never write there.
 - `TICKET_DIR/run.json` is written only by the orchestrator (commits `docs(<KEY>): add run record` or `docs(<KEY>): update run record`); any other change to it is a `## Critical` finding.
 

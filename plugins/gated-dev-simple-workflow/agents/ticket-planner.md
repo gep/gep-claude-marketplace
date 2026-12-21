@@ -94,6 +94,7 @@ Write `TICKET_DIR/plan.md` (overwrite it if it exists) with exactly these sectio
   - `Files:` the files it creates or changes (repo-relative paths),
   - `Check:` how to verify the step (a command or an observable result).
   Make each step one commit-sized unit. Apply TDD where it applies: the test comes first.
+  A step that adds to a `CLAUDE.md` must leave it at 200 lines or fewer, even when the ticket asks for more: plan what to condense in the same step (never a keep block or a `(binding)` section), or a normal doc the CLAUDE.md links to; never another always-loaded file (a second `CLAUDE.md`, `CLAUDE.local.md`, an `@import`ed file).
 - `## Tasks`: the steps grouped into tasks. Each task runs in its own dev subagent with a fresh context, one task after the other in the order listed, so size every task for one agent to finish without running out of context: usually 1 to 3 steps and the handful of files they change and read. Each task is `### Task T<n>: <title>` (numbered from 1) followed by:
   - `Steps:` the step numbers, consecutive and in order (`1, 2`). Every step belongs to exactly one task; task T1 starts with step 1 and each next task continues where the previous one ended. Never split a step across tasks.
   - `Read first:` the files beyond the step's own `Files:` that the agent must read to do the task (patterns to follow, callers), or `None`. Keep it short: it is the agent's whole picture of the codebase.
