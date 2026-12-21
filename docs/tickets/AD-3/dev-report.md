@@ -27,3 +27,15 @@ Deviations from the plan (choices left open by the plan, all inside the planned 
 - Later commits are those committed strictly after the merge time and at or before its end (merge time + `days`); a test pins the inclusive end.
 
 Checks: both step checks pass; `uv run ruff check` passes. The full plugin suite (with `TICKET_FLOW_KEY` and `TYPESAFE_API_KEY` unset): 1800 passed, 1 failed, the same `test_run_record_skill.py::test_pipeline_spec_shape_block_lists_exactly_the_record_keys_in_order` as after T1 (its document changes in T4).
+
+## Task T3
+
+- Step 6: `run_record.py outcome --key KEY [--days N] [--cwd DIR]` in `RunRecordCli` (`COMMANDS = ("write", "outcome")`, `gh_run` injection, usage rules per command, `MaintError` caught), tests in `test_run_record_outcome.py` and the usage cases in `test_run_record.py`: f4018f4
+
+Deviations from the plan (choices left open, inside the planned files):
+
+- The key is checked with `TicketProject.check_key` (config `keyPattern`); an invalid key is an `error` line, exit 2.
+- The `gh` warning text is `warning: ciFailedAfterMerge unknown: <message on one line>`; `ValueError` (output that is not a JSON list of runs) gives the same `null` plus one warning.
+- The legacy-config notice that `MaintCli` prints is not printed by `outcome`, so stderr holds only the one warning.
+
+Checks: the step check passes; `uv run ruff check .` passes. The full plugin suite (with `TICKET_FLOW_KEY` and `TYPESAFE_API_KEY` unset), deselecting the shape-block test that waits for T4: 1826 passed.
