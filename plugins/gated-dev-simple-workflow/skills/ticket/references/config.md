@@ -55,7 +55,7 @@ one is reported as ignored.
   "modes": { "heavy": { "session": "opus" }, "light": { "session": "sonnet" } },
   "modeRules": ["anything under packages/billing is at least medium"],
   "design": { "when": "auto", "paths": ["apps/web/**"], "mockups": true },
-  "retro": { "enabled": true, "every": 10, "autoApply": true },
+  "retro": { "enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14 },
   "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
   "tracker": {
     "type": "jira",
@@ -88,7 +88,7 @@ one is reported as ignored.
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
 | `design` | `{when: auto, paths: [], rules: [], systemDocs: [], mockups: true, autoApprove: false}` | Steers the optional design stage (UI/UX concepts you choose from at H8); entries override one by one. See [Design](#design). |
 | `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent; see [Flow](#flow). |
-| `retro` | `{"enabled": true, "every": 10, "autoApply": true}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
+| `retro` | `{"enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
 | `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
 
 ## Tracker: Jira
@@ -239,7 +239,7 @@ rules, log and state: [maintenance.md](maintenance.md). The retrospective
 (`/claude-md-review`) uses `claudeMd` and `models.claudeMd`.
 
 ```json
-"retro": { "enabled": true, "every": 10, "autoApply": true },
+"retro": { "enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14 },
 "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
 "models": { "retro": "opus", "claudeMd": "sonnet" }
 ```
@@ -249,13 +249,14 @@ rules, log and state: [maintenance.md](maintenance.md). The retrospective
 | `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due, so neither trigger of `/ticket` or `/ticket-flow` starts it (for `retro`: after a merge, at the flow start and when a slot frees; for `claudeMd`: at kickoff and the flow start). This turns the retrospective or the weekly CLAUDE.md review off; `/ticket-retro --force` and `/claude-md-review --force` still run one, which is also how a cloud task or CI cron job starts the review. A boolean. |
 | `retro.every` | `10` | The retrospective is due when at least this many tickets (`run.json` records) came into the base branch since the last run. A positive integer. |
 | `retro.autoApply` | `true` | Delivery of the retrospective. `true`: one `--no-ff` merge commit (`Maint-Merge: retro-<n>`) on the base branch, no PR (a conflict or a rejected push falls back to a PR). `false`: always a PR. A boolean. |
+| `retro.outcomeDays` | `14` | Days after the merge that `run_record.py outcome` looks at (reverts, follow-up fixes, CI) for the retrospective. A positive integer. |
 | `claudeMd.everyDays` | `7` | The CLAUDE.md review is due when the last run is at least this many days old (or there is none). A positive integer. |
 | `claudeMd.delivery` | `pr` | How the review delivers its change: `pr` (a branch, a PR against the base) or `merge` (opt-in: one `--no-ff` merge commit pushed to the base branch, with a fallback to a PR on any failure). |
 | `claudeMd.files` | `null` | `null` reviews every tracked file named `CLAUDE.md` (root, subdirectories, `.claude/CLAUDE.md`). Otherwise a list of non-empty repo-relative paths or globs (no absolute path, no `..`; `**` is supported, e.g. `apps/**/CLAUDE.md`) that the review may change; an entry that matches nothing is reported, not an error. `CLAUDE.local.md` and files under `ticketsDir`, `workflowDir` and `.claude/worktrees/` are never reviewed, whatever the list says. |
 | `models.retro` / `models.claudeMd` | `opus` / `sonnet` | Session model the launcher starts for the kind: `opus`, `sonnet` or a `claude-...` id; `haiku` is rejected. |
 
 A section that is not an object, an unknown sub-key, a wrong type or a value
-out of range (`every` or `everyDays` that is not a positive integer: `0`, `-1`,
+out of range (`every`, `everyDays` or `outcomeDays` that is not a positive integer: `0`, `-1`,
 `1.5`, `"7"` or a boolean) stops the run with a message that names the key. A section set to `null` means the defaults; a partial section is merged
 over them.
 

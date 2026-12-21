@@ -44,6 +44,14 @@ def test_config_reference_says_what_auto_apply_does():
     assert "neither trigger" in CONFIG
 
 
+def test_config_reference_documents_retro_outcome_days():
+    row = next(line for line in CONFIG.splitlines() if line.startswith("| `retro.outcomeDays`"))
+    assert row.split("|")[2].strip() == "`14`"
+    assert "run_record.py outcome" in row
+    assert "positive integer" in row
+    assert CONFIG.count('"outcomeDays": 14') >= 2  # both JSON snippets with `retro`
+
+
 def test_maintenance_reference_documents_the_retrospective_session():
     assert "--fetch" in MAINTENANCE
     assert "Maint-Merge" in MAINTENANCE
