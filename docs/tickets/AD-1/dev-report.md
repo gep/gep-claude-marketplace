@@ -192,3 +192,28 @@ Notes for the review:
 ## Guidance applied
 
 None
+
+## Review fixes round 1
+
+Findings fixed (`review.md`, `## Important`; there was no critical one):
+
+- `scripts/gated_dev/guidance/bootstrap_check.py:104` (free text before the first rule was not checked): 85575c6. `check --bootstrap` now compares the free text of every role file with the base and reports each differing line as `free text added: <line>` (with its line number) or `free text removed: <line>`; a changed line gives both. A new role file may hold its title and rules only, a deleted file reports its lost free text, and the dry run (`--files`) checks the same. Blank lines and trailing spaces do not count. `GuidanceFile.free_text()` is new and comes from the same pass as the format problems and the rules. Tests are in `test_bootstrap_check.py` and `test_guidance_rules.py`; the "free text" paragraph and the problem table of `references/guidance.md`, the README and section 5 of the skill say the same.
+
+This replaces the notes in T2 that free text is not checked: that no longer holds for the bootstrap. The retrospective's check (`check --retro`) still reads the rules only; the finding does not cover it and it is not changed here.
+
+The minor findings are left alone.
+
+Verification, run on the tree of 85575c6:
+
+- `uv sync`: ok.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 2345 passed.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3191 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: ok.
+- `git diff origin/main...HEAD` of the catalog and `plugin.json`: no `version` line changed.
+- Read-only smoke test: `launch.py --maint bootstrap --dry-run` planned `maint/bootstrap-<date>` with `"/ticket-init"`; `maint.py due --kind bootstrap` gave `due: true`, `guidanceDir: true`; `maint.py merged-prs` gave `available: true` with 30 pull requests; `maint.py config-proposal` listed the five keys.
+
+## Guidance applied
+
+None
