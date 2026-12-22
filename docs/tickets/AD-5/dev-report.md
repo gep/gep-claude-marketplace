@@ -88,3 +88,32 @@ None
 ## Guidance applied
 
 None
+
+## Task T4
+
+### Steps done
+
+- Step 8 (`maint.py telemetry` and its calls in both maintenance skills): `63426db`
+- Step 9 (`/ticket` sends at the merge and mentions the option): `f48428e`
+
+### Checks
+
+- Step 8 check (`test_telemetry_maint_cli.py`, `test_maint_cli.py`, `test_retro_skill.py`, `test_claude_md_review_skill.py`, `test_scheduling_example.py`, with related text tests and `test_one_class_per_file.py`): 297 passed.
+- Step 9 check (`test_telemetry_skill.py`, `test_retro_triggers.py`, `test_run_record_skill.py`, `test_first_use_python.py`, with related text tests): 234 passed.
+- `uv run pytest plugins/gated-dev-simple-workflow` after step 9: 2304 passed.
+- `uv run ruff check .`: passed.
+
+### Deviations from the plan
+
+- `maint.py telemetry` resolves `--base-commit` to the full hash for the sent marker, so a short and a full form of one commit count as one close. An unknown commit is an error (exit 1).
+- `/ticket` section 0 says "never bring the option up again" (the plan: "never mention telemetry again"), because section 9d still prints the reason of a failed send.
+- `/ticket` section 9d also prints the reason when the orchestrator adds the warning itself.
+
+### Notes for later tasks
+
+- `maint.py telemetry` prints `{"command": "telemetry", "kind", "outcome", "reason"}`; a failed send has the stderr line `warning: telemetry not sent: <reason>` and exit 0.
+- `references/maintenance.md` does not list the `telemetry` command yet (step 10).
+
+## Guidance applied
+
+None
