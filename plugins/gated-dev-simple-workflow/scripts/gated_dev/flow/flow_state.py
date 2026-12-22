@@ -17,6 +17,8 @@ Clock = Callable[[], datetime]
 class FlowState:
     """`<git-common-dir>/gated-dev/flow/<PARENT>.json`, shared by every worktree.
 
+    `file_stem` replaces `<PARENT>` in the file names when the flow's name is not safe there (a GitHub label or milestone).
+
     `tickets` maps a key to `{status, summary, reason, launchedAt, worktree, mode (heavy, medium, light or None), stage, prUrl, relaunches,
     staleWarnedAt}` (skipped tickets: `{status, reason, at}`); `picks` keeps the last MAX_PICKS decisions.
     """
@@ -42,9 +44,11 @@ class FlowState:
         now: Clock = _default_now,
         is_alive: Callable[[int], bool] = _default_is_alive,
         max_runs: int = 1,
+        file_stem: str | None = None,
     ) -> None:
         self.directory = Path(directory)
         self.parent = parent
+        self.file_stem = file_stem or parent
         self.now = now
         self.is_alive = is_alive
         self.max = max_runs
@@ -63,11 +67,11 @@ class FlowState:
 
     @property
     def path(self) -> Path:
-        return self.directory / f"{self.parent}.json"
+        return self.directory / f"{self.file_stem}.json"
 
     @property
     def lock_path(self) -> Path:
-        return self.directory / f"{self.parent}.lock"
+        return self.directory / f"{self.file_stem}.lock"
 
     def exists(self) -> bool:
         return self.path.exists()
@@ -111,7 +115,7 @@ class FlowState:
     # --- lock -----------------------------------------------------------------
 
     def acquire(self, pid: int | None = None) -> None:
-        """Takes `<PARENT>.lock` (pid inside). A lock of a dead pid is replaced; a live one raises."""
+        """Takes the lock file (pid inside). A lock of a dead pid is replaced; a live one raises."""
         self._file.acquire(pid)
 
     def release(self) -> None:
