@@ -1,0 +1,7 @@
+# Decisions
+
+## 2026-12-22T23:52:30Z (plan)
+
+Question: plan approval
+
+Answer: auto-approved (config)
