@@ -9,6 +9,7 @@ from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.orca_worktrees import OrcaWorktrees
 from gated_dev.launch.terminal_commands import TerminalCommands
 from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.launch.tracker_config import TrackerConfig
 from gated_dev.launch_error import LaunchError
 from gated_dev.process_runner import ProcessRunner
 
@@ -190,7 +191,7 @@ class TicketLauncher:
         ticket: dict | None = None
         if not (Path(root) / config["ticketsDir"] / key / "ticket.md").exists():
             if config["tracker"]:
-                note = "no ticket.md yet; the session fetches it from Jira"
+                note = f"no ticket.md yet; the session fetches it from {TrackerConfig.LABELS[config['tracker']['type']]}"
                 # The summary names the worktree and the branch; the session's intake writes
                 # ticket.md into it and adopts it (kickoff step 5.1).
                 if host == "orca" and summary:

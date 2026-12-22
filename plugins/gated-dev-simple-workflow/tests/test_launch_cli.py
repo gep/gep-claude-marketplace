@@ -607,6 +607,31 @@ def test_all_with_tracker_lists_only_ticket_files(tmp_path):
     assert p.fb.calls("osascript") == []
 
 
+GITHUB_CONFIG = {"tracker": {"type": "github"}}
+
+
+@pytest.mark.parametrize("args", [("--dry-run",), ()])
+def test_github_tracker_key_without_ticket_file_never_mentions_jira(tmp_path, args):
+    p = LaunchProject(tmp_path, config=GITHUB_CONFIG)
+    p.orca()
+    p.osascript()
+    r = p.launch(*args, "GH-12", host=ORCA)
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith(f"GH-12: main-checkout{'' if args else ' (opened)'}\n")
+    assert re.search(r"^  note:    .*GitHub", r.stdout, re.MULTILINE)
+    assert "Jira" not in r.stdout + r.stderr
+    assert bool(p.orca_calls()) is not bool(args)
+
+
+def test_github_tracker_rejects_a_key_that_is_not_an_issue_key(tmp_path):
+    p = LaunchProject(tmp_path, config=GITHUB_CONFIG)
+    p.orca()
+    r = p.launch("--dry-run", "PROJ-1", host=ORCA)
+    assert r.status == 1
+    assert "keyPattern ^GH-\\d+$" in r.stderr
+    assert "Jira" not in r.stdout + r.stderr
+
+
 # --- main -----------------------------------------------------------------------
 
 
