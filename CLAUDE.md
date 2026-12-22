@@ -105,3 +105,5 @@ Every plugin lives in two places that must stay in sync:
 ## Git
 
 One commit per work package; push only when the user asks.
+
+Never put a Claude Code session link (`https://claude.ai/code/session_...`) or the line "Generated with Claude Code" into a commit message or a PR description.
