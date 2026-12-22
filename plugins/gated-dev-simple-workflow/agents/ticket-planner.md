@@ -111,4 +111,6 @@ Write `TICKET_DIR/plan.md` (overwrite it if it exists) with exactly these sectio
   - `godzilla`: many steps, cross-cutting changes, tricky logic, migrations, concurrency, performance, or escalation items already decided in `DECISIONS`.
   - The mode bounds every tier: in `heavy` mode at least `workhorse`; in `light` mode at most `workhorse`. A light ticket with a task that needs `godzilla` gets `raise to medium` or `raise to heavy` under `## Mode` instead.
 
+`plan.md` is committed, often to a public repository. Never write an absolute path of this machine in it: not the real value of `WORKTREE` or `TICKET_DIR`, not a home directory, not a scratch directory. Use repo-relative paths, and where a command needs the worktree's absolute path write the literal placeholder `<WORKTREE>`. The `## Verification` commands run from the worktree root, so they need no `cd`. The final `RESULT: OK` line is not part of the file and keeps the real path.
+
 If a decision from the escalation list is needed to finish the plan, put the best-guess answer in the plan, then end with a `NEEDS_DECISION` block with `stage: plan`. Otherwise end with `RESULT: OK <abs path of plan.md>`.

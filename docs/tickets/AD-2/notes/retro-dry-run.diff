@@ -1,0 +1,12 @@
+diff --color -ru base/docs/workflow/guidance/plan.md proposed/docs/workflow/guidance/plan.md
+--- base/docs/workflow/guidance/plan.md	2026-12-21 16:35:24
++++ proposed/docs/workflow/guidance/plan.md	2026-12-21 16:40:06
+@@ -1,3 +1,8 @@
+ # Guidance: plan
+ 
+ <!-- One rule per list item: "- **G-plan-<n>** <rule>. (manual)"; format: references/guidance.md of the gated-dev-simple-workflow plugin. -->
++
++- **G-plan-1** In `## Verification`, and in every step `Check:` that runs the whole plugin suite or
++  `tests/test_notify.py`, write the pytest command as `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest ...`:
++  the dev session is started by the launcher with `TICKET_FLOW_KEY` set, `IsolatedEnv.clean` keeps it, and
++  `test_notify.py::test_silent_without_ticket_flow_key` then fails on the session, not on the change. (retro-1: AD-7, AD-3)

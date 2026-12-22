@@ -45,7 +45,8 @@ def test_hooks_json_registers_notification_hook():
     assert command == 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/notify.py"'
 
 
-def test_silent_without_ticket_flow_key(tmp_path):
+def test_silent_without_ticket_flow_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("TICKET_FLOW_KEY", "PROJ-1")  # as in a launcher-started session: IsolatedEnv.clean drops it
     status, _, call = run_notify(tmp_path, stdin=EVENT)
     assert status == 0
     assert call is None
