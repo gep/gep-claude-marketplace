@@ -28,3 +28,26 @@ Run at `3841a61`:
 ## Guidance applied
 
 None
+
+## Review fixes round 1
+
+- Important, `skills/ticket/references/guidance.md:126` (the block does not stop
+  when `git switch` fails): `899b3cd`. The lines of the block are chained with
+  `&&`, a bullet says when `git switch` fails, and a later change uses a branch
+  name that does not exist yet and a commit message that says what changed.
+  `tests/test_guidance_init_docs.py` runs the block in `bash` with the branch
+  already there and `gh` stubbed, and checks that nothing is committed or
+  pushed.
+
+The minor finding (`CLAUDE_PLUGIN_ROOT` is not set in the developer's shell)
+was left alone.
+
+Verification, run on the tree committed as `899b3cd`:
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: passed (4094 passed, 1 skipped, 64 deselected)
+- `uv run ruff check .`: passed
+- `claude plugin validate .`: passed
+
+## Guidance applied
+
+None
