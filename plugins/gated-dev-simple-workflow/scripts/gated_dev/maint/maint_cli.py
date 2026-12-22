@@ -7,10 +7,13 @@
     maint.py pr --kind K --url URL
     maint.py status
     maint.py check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
+    maint.py telemetry --kind K --outcome delivered|no-change|failed [--delivery pr|merge] --corpus FILE --base-commit SHA
 
 Every command prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the others one
 document. Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
 `check-claude-md` exits 1 with `{"outcome": "rejected"}` when the review's change breaks a rule; it writes nothing.
+`telemetry` sends the anonymous event of the closing session once and exits 0, also when the send fails (one `warning:` line
+on stderr); while telemetry is off it does nothing.
 """
 
 import json
@@ -37,13 +40,19 @@ from gated_dev.maint.maint_log import MaintLog
 from gated_dev.maint.maint_state import MaintState
 from gated_dev.maint.ticket_corpus import TicketCorpus
 from gated_dev.process_runner import ProcessRunner
+from gated_dev.run_record.run_record import RunRecord
+from gated_dev.telemetry.maint_telemetry import MaintTelemetry
+from gated_dev.telemetry.telemetry import Telemetry
+from gated_dev.telemetry.telemetry_error import TelemetryError
+from gated_dev.telemetry.telemetry_sink import TelemetrySink
 from gated_dev.watch.pr_client import PrClient
 
 
 class MaintCli:
     """Parses the arguments and runs one maintenance command."""
 
-    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md")
+    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md", "telemetry")
+    PLUGIN_JSON = Path(__file__).resolve().parents[3] / ".claude-plugin" / "plugin.json"
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
         "--kind": "kind",
         "--from": "from",
@@ -56,6 +65,8 @@ class MaintCli:
         "--outcome": "outcome",
         "--url": "url",
         "--budget": "budget",
+        "--delivery": "delivery",
+        "--corpus": "corpus",
         "--cwd": "cwd",
     }
     BOOLEAN_OPTIONS: ClassVar[dict[str, str]] = {"--fetch": "fetch", "--report-only": "reportOnly"}
@@ -68,12 +79,14 @@ class MaintCli:
         "pr": frozenset(("kind", "url", "cwd")),
         "status": frozenset(("cwd",)),
         "check-claude-md": frozenset(("report", "budget", "baseCommit", "cwd")),
+        "telemetry": frozenset(("kind", "outcome", "delivery", "corpus", "baseCommit", "cwd")),
     }
     REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
         "corpus": ("kind",),
         "record": ("kind", "report"),
         "finish": ("kind", "outcome"),
         "pr": ("kind", "url"),
+        "telemetry": ("kind", "outcome", "corpus", "baseCommit"),
     }
     ENTRY_OPTIONS: ClassVar[dict[str, tuple[str, ...]]] = {"retro": ("tickets", "n"), "claudeMd": ("changed",)}
     """The options of `record` that fill the extra fields of a log key's entries."""
@@ -98,6 +111,9 @@ class MaintCli:
     check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
                                              check the CLAUDE.md review's change in this worktree against the merge
                                              base with origin/<base> (or --base-commit); exit 1 when rejected
+    telemetry --kind K --outcome delivered|no-change|failed [--delivery pr|merge] --corpus FILE --base-commit SHA
+                                             send the anonymous event of the closing session, once, to the collector of
+                                             the `telemetry` config (in a maint/K-* worktree); delivered needs --delivery
 
       --kind K          retro or claude-md
       --fetch           (due) run git fetch origin <base> first; a failure only warns on stderr
@@ -115,7 +131,9 @@ class MaintCli:
         out: Callable[[str], None],
         err: Callable[[str], None],
         kinds: MaintKinds | None = None,
+        sink: Callable[[str], TelemetrySink] = TelemetrySink,
     ) -> None:
+        self.sink = sink
         self.env = env
         self.run = run
         self.gh_run = gh_run
@@ -210,8 +228,23 @@ class MaintCli:
                 raise LaunchError(f"{self.FLAGS[name]} must be a commit hash (7 to 40 hex characters), got {opts[name]!r}")
         if command == "finish" and opts["outcome"] not in self.FINISH_OUTCOMES:
             raise LaunchError(f"--outcome must be no-change or failed (record marks a run delivered), got {opts['outcome']!r}")
+        if command == "telemetry":
+            self._check_close(opts)
         if "url" in opts and PrClient.parse_pr_url(opts["url"]) is None:
             raise LaunchError(f"--url must be a pull request URL, got {opts['url']!r}")
+
+    def _check_close(self, opts: Mapping[str, Any]) -> None:
+        """How the session of `telemetry` closed: an outcome, and a delivery exactly when something was delivered."""
+        outcome, delivery = opts["outcome"], opts.get("delivery")
+        if outcome not in MaintState.OUTCOMES:
+            raise LaunchError(f"--outcome must be delivered, no-change or failed, got {outcome!r}")
+        if outcome != "delivered":
+            if delivery is not None:
+                raise LaunchError("--delivery applies only to --outcome delivered")
+        elif delivery is None:
+            raise LaunchError("telemetry --outcome delivered needs --delivery")
+        elif delivery not in RunRecord.DELIVERIES:
+            raise LaunchError(f"--delivery must be pr or merge, got {delivery!r}")
 
     def execute(self, opts: Mapping[str, Any]) -> int:
         command = opts["command"]
@@ -223,10 +256,12 @@ class MaintCli:
         for line in (notice, project.config_notice):
             if line:
                 self.err(line)
+        if command == "telemetry":
+            return self._telemetry(config, opts, cwd)
         base = BaseBranch(self.root, self.run, project.resolve_base(ticket={}, config=config))
         if command == "check-claude-md":
             return self._check_claude_md(base, config, opts, cwd)
-        state = MaintState(directory=GitCommonDir(self.root, self.run, MaintError).join("gated-dev", "maint"), now=self.now, is_alive=self.is_alive)
+        state = self._state()
         if command == "pr":
             return self._pr(state, opts)
         if command == "record":
@@ -244,6 +279,40 @@ class MaintCli:
         if command == "corpus":
             return self._corpus(due, base, corpus, opts)
         return self._status(due, log, state)
+
+    def _state(self) -> MaintState:
+        return MaintState(directory=GitCommonDir(self.root, self.run, MaintError).join("gated-dev", "maint"), now=self.now, is_alive=self.is_alive)
+
+    def _telemetry(self, config: Mapping[str, Any], opts: Mapping[str, Any], cwd: str) -> int:
+        """Sends the event of the closing session; a failed send is one warning and exit 0."""
+        telemetry = Telemetry(
+            config["telemetry"],
+            directory=GitCommonDir(self.root, self.run, TelemetryError).join("gated-dev", "telemetry"),
+            env=self.env,
+            now=self.now,
+            is_alive=self.is_alive,
+            sink=self.sink,
+        )
+        result = MaintTelemetry(
+            telemetry=telemetry,
+            run=self.run,
+            cwd=cwd,
+            branch=self._branch(cwd),
+            config=config,
+            kind=opts["kind"],
+            outcome=opts["outcome"],
+            delivery=opts.get("delivery"),
+            corpus=opts["corpus"],
+            base_commit=opts["baseCommit"],
+            state=self._state(),
+            plugin_json=self.PLUGIN_JSON,
+            now=self.now,
+            kinds=self.kinds,
+        ).send()
+        if result["outcome"] == "failed":
+            self.err(f"warning: telemetry not sent: {result['reason']}")
+        self._emit({"command": "telemetry", "kind": opts["kind"], **result})
+        return 0
 
     def _fetch(self, base: BaseBranch) -> None:
         """Brings `origin/<base>` up to date; a failure is one warning and the check goes on with the local copy."""
@@ -418,12 +487,13 @@ class MaintCli:
         out: Callable[[str], None] | None = None,
         err: Callable[[str], None] | None = None,
         kinds: MaintKinds | None = None,
+        sink: Callable[[str], TelemetrySink] = TelemetrySink,
     ) -> int:
         """Runs the CLI; returns the exit code."""
         argv = sys.argv[1:] if argv is None else argv
         out = out or cls._write(sys.stdout)
         err = err or cls._write(sys.stderr)
-        cli = cls(env=os.environ if env is None else env, run=run, gh_run=gh_run, now=now, is_alive=is_alive, out=out, err=err, kinds=kinds)
+        cli = cls(env=os.environ if env is None else env, run=run, gh_run=gh_run, now=now, is_alive=is_alive, out=out, err=err, kinds=kinds, sink=sink)
         try:
             opts = cli.parse_args(argv)
         except LaunchError as error:
@@ -435,7 +505,7 @@ class MaintCli:
             return 0
         try:
             return cli.execute(opts)
-        except (MaintError, FlowError, LaunchError, OSError) as error:
+        except (MaintError, TelemetryError, FlowError, LaunchError, OSError) as error:
             out(json.dumps({"outcome": "error", "message": str(error)}))
             return 1
 
