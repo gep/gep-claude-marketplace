@@ -8,14 +8,15 @@ from datetime import datetime
 
 from gated_dev.flow.flow_observer import FlowObserver
 from gated_dev.flow.flow_state import FlowState
+from gated_dev.flow.source_watch import SourceWatch
 from gated_dev.flow_error import FlowError
 
 
 class FlowWaiter:
     """Polls the runs of one flow and returns one outcome (first match wins, in this order).
 
-    `slot-free`, `lost-watch`, `merged-orphan`, `stale`, `error`. Every poll reloads the state and
-    saves it (under its lock) when an observation changed it.
+    `slot-free`, `lost-watch`, `merged-orphan`, `stale`, then those of the source check (`new-ready` or `idle-check`),
+    and `error`. Every poll reloads the state and saves it (under its lock) when an observation changed it.
     """
 
     MAX_FAILURES = 5
@@ -37,10 +38,12 @@ class FlowWaiter:
         *,
         sleep: Callable[[float], None] = _default_sleep,
         log: Callable[[str], None] = _default_log,
+        source: SourceWatch | None = None,
     ) -> None:
         self.observer = observer
         self.sleep = sleep
         self.log = log
+        self.source = source
 
     @staticmethod
     def _parse(stamp: object) -> datetime | None:
@@ -92,6 +95,9 @@ class FlowWaiter:
                 return self._done(state, result["outcome"], tickets=result["tickets"])
             if failures >= self.MAX_FAILURES:
                 return self._done(state, "error", message=result["failed"])
+            found = self.source.check(state) if self.source else None  # the lock is released: this may use the network
+            if found:
+                return self._done(state, **found)
             self.sleep(poll_seconds)
 
     def _done(self, state: FlowState, outcome: str, **extra: object) -> dict:

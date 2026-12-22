@@ -31,6 +31,7 @@ from gated_dev.flow.flow_waiter import FlowWaiter
 from gated_dev.flow.github_candidates import GithubCandidates
 from gated_dev.flow.github_flow_set import GithubFlowSet
 from gated_dev.flow.github_issues import GithubIssues
+from gated_dev.flow.source_watch import SourceWatch
 from gated_dev.flow_error import FlowError
 from gated_dev.launch.origin_tickets import OriginTickets
 from gated_dev.launch.ticket_launcher import TicketLauncher
@@ -45,7 +46,7 @@ class FlowCli:
     """Parses the arguments and runs one flow command."""
 
     COMMANDS = ("status", "candidates", "launch", "skip", "retry", "pass", "wait")
-    DEFAULTS: ClassVar[dict[str, float]] = {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10}
+    DEFAULTS: ClassVar[dict[str, float]] = {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10, "sourcePollSeconds": 300}
     """Used when the config file has no `flow` section (or no such key)."""
     LIMITS: ClassVar[dict[str, tuple[float, float]]] = {"max": (1, 10), "pollSeconds": (15, 3600)}
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
@@ -69,7 +70,7 @@ class FlowCli:
         "pass": frozenset(("parent", "reason", "cwd")),
         "wait": frozenset(("parent", "max", "pollSeconds", "staleHours", "lostWatchMinutes", "cwd")),
     }
-    EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "error": 1}
+    EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "error": 1}
 
     USAGE = """Usage: flow.py <command> --parent PARENT [options]
 
@@ -265,7 +266,7 @@ class FlowCli:
         )
         observer = FlowObserver(project, run=self.gh_run)
         if command == "wait":
-            return self._wait(state, observer, config, settings, opts)
+            return self._wait(state, project, flow_set, observer, config, settings, opts)
         for key in opts["keys"]:
             TicketProject.check_key(key, config)
             if flow_set and not GithubFlowSet.ISSUE_KEY.fullmatch(key):
@@ -283,14 +284,35 @@ class FlowCli:
             return self._pass(state, opts)
         return self._change(state, command, opts)
 
-    def _wait(self, state: FlowState, observer: FlowObserver, config: Mapping, settings: Mapping, opts: Mapping) -> int:
+    def _ready_keys(self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping) -> list[str]:
+        """The ready tickets of a file or GitHub flow, read anew; unlike in `candidates`, a failed fetch raises."""
+        if flow_set:
+            return self._github(project).ready_keys(flow_set=flow_set, config=config, state=state)
+        origin = OriginTickets(project, config)
+        origin.fetch()
+        return FileCandidates(project, auto_merged=observer.auto_merged, origin=origin).ready_keys(parent=state.parent, config=config, state=state)
+
+    def _source(self, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping, settings: Mapping) -> SourceWatch:
+        """The source check of a wait; only the driver session can query Jira."""
+        readable = flow_set is not None or not config["tracker"]
+        return SourceWatch(
+            (lambda state: self._ready_keys(state, project, flow_set, observer, config)) if readable else None,
+            seconds=max(settings["sourcePollSeconds"], settings["pollSeconds"]),
+            started=self.now(),
+            log=self.err,
+        )
+
+    def _wait(
+        self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping, settings: Mapping, opts: Mapping
+    ) -> int:
         if not state.exists():
             raise FlowError(f"no flow state for {state.parent}; run status or launch first")
         if "max" in opts:
             with state.transaction():
                 state.max = opts["max"]
                 state.save()
-        result = FlowWaiter(observer, sleep=self.sleep, log=self.err).wait(
+        source = self._source(project, flow_set, observer, config, settings)
+        result = FlowWaiter(observer, sleep=self.sleep, log=self.err, source=source).wait(
             state=state,
             config=config,
             poll_seconds=settings["pollSeconds"],

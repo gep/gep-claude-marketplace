@@ -36,7 +36,7 @@ def keys(result):
 def test_constants():
     assert FlowWaiter.MAX_FAILURES == 5
     assert FlowWaiter.RELAUNCH_CAP == 3
-    assert FlowCli.EXIT == {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "error": 1}
+    assert FlowCli.EXIT == {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "error": 1}
 
 
 @pytest.mark.parametrize("change", ["done", "merged", "aborted", "gone"])
@@ -554,8 +554,10 @@ def test_flow_settings_come_from_the_config_and_flags_win(repo, cli):
     (repo.tmp / ".claude" / "gated-dev-simple-workflow").mkdir(parents=True)
     (repo.tmp / ".claude" / "gated-dev-simple-workflow" / "config.json").write_text("{}")
     settings = FlowCli(env={}, run=repo.git, gh_run=repo.gh, sleep=repo.clock.sleep, now=repo.clock.now, is_alive=bool, out=print, err=print)._settings
-    assert settings({}, {}) == {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10}
-    assert settings({"flow": {"pollSeconds": 30, "max": 2}}, {"max": 4}) == {"max": 4, "pollSeconds": 30, "staleHours": 3, "lostWatchMinutes": 10}
+    assert settings({}, {}) == {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10, "sourcePollSeconds": 300}
+    assert settings({"flow": {"pollSeconds": 30, "max": 2}}, {"max": 4}) == {
+        "max": 4, "pollSeconds": 30, "staleHours": 3, "lostWatchMinutes": 10, "sourcePollSeconds": 300,
+    }  # fmt: skip
 
 
 @pytest.mark.parametrize(

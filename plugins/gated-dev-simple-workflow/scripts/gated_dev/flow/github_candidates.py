@@ -33,6 +33,10 @@ class GithubCandidates:
         """
         return [self._entry(issue, config, state) for issue in self.issues.members(flow_set)]
 
+    def ready_keys(self, *, flow_set: GithubFlowSet, config: Mapping, state: FlowState) -> list[str]:
+        """The keys of the ready issues of `list`, in pick order."""
+        return [t["key"] for t in self.list(flow_set=flow_set, config=config, state=state) if t["ready"]]
+
     def check_author(self, number: int) -> None:
         """Reads the issue and raises when the flow must not launch it: a pull request, another repository, an untrusted author."""
         issue = self.issues.issue(number)

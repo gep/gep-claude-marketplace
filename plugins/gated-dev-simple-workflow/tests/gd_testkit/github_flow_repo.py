@@ -11,6 +11,7 @@ from gated_dev.flow.github_candidates import GithubCandidates
 from gated_dev.flow.github_flow_set import GithubFlowSet
 from gated_dev.flow.github_issues import GithubIssues
 from gated_dev.launch.ticket_project import TicketProject
+from gd_testkit.flow_clock import FlowClock
 
 
 class GithubFlowRepo:
@@ -27,6 +28,7 @@ class GithubFlowRepo:
         self.endpoints: dict[str, list | dict] = {"user": {"login": "me"}}
         self.merge_pages = False  # True: `gh` prints one array for all pages, as newer versions may
         self.gh_calls: list[list[str]] = []
+        self.err: list[str] = []
         self.origin = f"git@github.com:{self.REPO}.git"
         cfg = tmp_path / ".claude" / "gated-dev-simple-workflow"
         cfg.mkdir(parents=True)
@@ -123,10 +125,10 @@ class GithubFlowRepo:
         project = TicketProject(str(self.tmp), self.git)
         return GithubCandidates(project, self.issues()).list(flow_set=GithubFlowSet(name), config=project.read_config(), state=state or self.state(name))
 
-    def cli(self, *argv):
+    def cli(self, *argv, clock: FlowClock | None = None):
         out: list[str] = []
         code = FlowCli.main(
-            list(argv), env={}, run=self.git, gh_run=self.gh, sleep=lambda s: None, now=lambda: self.CLOCK,
-            is_alive=lambda pid: False, out=out.append, err=lambda line: None,
+            list(argv), env={}, run=self.git, gh_run=self.gh, sleep=clock.sleep if clock else lambda s: None,
+            now=clock.now if clock else lambda: self.CLOCK, is_alive=lambda pid: False, out=out.append, err=self.err.append,
         )  # fmt: skip
         return code, json.loads(out[-1])
