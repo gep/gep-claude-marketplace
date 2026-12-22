@@ -85,3 +85,58 @@ For the merge with the base branch (not part of this task):
 ## Guidance applied
 
 None
+
+## Task T4
+
+Steps:
+
+- Step 6, cut the README text the references already hold: `f94c984`
+- Step 7, document the audit: `aa3a9a4`
+
+Checks:
+
+- Step 6: `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 2847 passed, with no change to a test file.
+- `README.md` of the plugin: 964 lines after step 6, 974 after step 7 (1902 before the ticket).
+- Step 7: `git diff` of the JSON files against the merge base adds or removes no `"version"` line. Against `origin/main`, which has released since, the version fields differ.
+
+Deviations from the plan: None.
+
+Choices within the steps:
+
+- Facts moved to a reference before the cut: the driver's notifications and the known limits to `flow.md`; `--status` listing Jira warnings to `jira.md`.
+- The literal `"outcomeDays": 14` default and the word `autoApprove` stay in the README's Configuration section, because README tests name them.
+- The Jira paragraph on assignment and comments stays: it is not in the cut list and says how to turn both off.
+- The README's CLAUDE.md review section now says how to undo a delivered change (`git revert`).
+- The history entry does not link to `docs/scaffolding-review.md`, which is outside the installed plugin.
+
+## Steps done
+
+- Step 1, the audit classes: `4ee3a2e`
+- Step 2, the `maint.py audit` command: `5f34030`
+- Step 3, `## Scaffolding` in the retrospective report: `99affbd`
+- Step 4, `docs/scaffolding-review.md`: `941babc`
+- Step 5, the history moved out of the README: `9101f3b`
+- Step 6, the README cut: `f94c984`
+- Step 7, the audit documented: `aa3a9a4`
+
+## Verification
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3697 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `bash plugins/gated-dev-simple-workflow/scripts/run.sh plugins/gated-dev-simple-workflow/scripts/maint.py audit`: printed a table, exit 0; `git status --porcelain` was the same before and after.
+
+## Deviations from the plan
+
+None.
+
+For the merge with the base branch (not part of this ticket's steps):
+
+- `origin/main` added the `/ticket-init` bootstrap. It edits README passages that step 6 shortened (Configuration, Project guidance, Maintenance sessions, Retrospective), adds a `Bootstrap` section, and changes `CLAUDE.md` and both plugin descriptions, so conflicts are to be expected.
+- Its history entry belongs in `docs/history.md` (see also the notes of task T3).
+- It adds `firstAfter` to the `retro` default that the shortened Configuration line quotes.
+
+## Guidance applied
+
+None
