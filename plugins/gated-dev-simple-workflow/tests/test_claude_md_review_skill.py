@@ -182,6 +182,23 @@ def test_dry_run_delivers_nothing():
     assert "status --porcelain" in dry
 
 
+def test_dry_run_reads_everything_at_the_base_commit():
+    dry = _section(_text(SKILL), "6. Dry run")
+    for needle in (
+        "check-claude-md --base-commit <to> --cwd <cwd>",
+        "BASE_COMMIT=<to>",
+        "WINDOW_TO=<to>",
+        "WORKTREE=<cwd>",
+        "rev-list --count HEAD..<to>",
+        "git -C <cwd> show <to>:<workflowDir>/maint/log.json",
+        "as last fetched",
+        "runs no `git fetch`",
+    ):
+        assert needle in dry, needle
+    assert "It works on `<cwd>` as it is" not in dry
+    assert dry.index("rev-list --count") < dry.index("Spawn the agent")
+
+
 def test_no_change_finishes_without_a_commit():
     no_change = _paragraph(_section(_text(SKILL), "8. Delivery"), "**No change.**")
     assert 'maint.py" finish --kind claude-md --outcome no-change' in no_change
