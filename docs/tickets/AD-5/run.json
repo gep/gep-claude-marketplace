@@ -1,0 +1,159 @@
+{
+  "version": 2,
+  "ticket": "AD-5",
+  "title": "Opt-in anonymous telemetry across installs",
+  "baseBranch": "main",
+  "startedAt": "2026-12-22T11:01:48Z",
+  "completedAt": "2026-12-22T13:50:58Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "godzilla",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T4",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T5",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 1,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 0,
+      "minor": 3,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 2,
+    "byStage": {
+      "plan": 1,
+      "spec": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 1,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-22T11:01:55Z",
+      "finishedAt": "2026-12-22T11:03:07Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "spec",
+      "round": 2,
+      "startedAt": "2026-12-22T11:14:31Z",
+      "finishedAt": "2026-12-22T11:15:09Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-22T11:15:09Z",
+      "finishedAt": "2026-12-22T11:24:45Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-22T11:25:00Z",
+      "finishedAt": "2026-12-22T11:34:58Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-22T11:34:58Z",
+      "finishedAt": "2026-12-22T11:43:44Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-22T11:43:44Z",
+      "finishedAt": "2026-12-22T11:53:52Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 4,
+      "startedAt": "2026-12-22T11:53:52Z",
+      "finishedAt": "2026-12-22T12:06:31Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 5,
+      "startedAt": "2026-12-22T12:06:31Z",
+      "finishedAt": "2026-12-22T12:21:29Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-22T12:21:29Z",
+      "finishedAt": "2026-12-22T12:32:39Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "d7727e4294a6030d8db0931d07f186af14f29513",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.9.0"
+}

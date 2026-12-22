@@ -15,9 +15,9 @@ What ships:
 | `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claude-md-review). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
-| Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. |
+| Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
 | `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
-| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review; `launch.py --maint KIND` opens a session in its own worktree. See [Maintenance sessions](#maintenance-sessions). |
+| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -523,6 +523,11 @@ The maintenance sessions use `retro` (`{"enabled": true, "every": 10, "autoApply
 both models); see [Maintenance sessions](#maintenance-sessions). An existing
 config gets these keys, sub-keys included, with their defaults.
 
+`telemetry` (`{"enabled": false, "endpoint": null, "key": null}`) sends
+anonymous numbers about finished runs and maintenance sessions to a collector
+you configure; it is off by default, and an existing config gets it with those
+defaults. See [Telemetry](#telemetry).
+
 The [retrospective](#retrospective) may propose changes to seven of these keys.
 Nothing changes in your file until you accept a proposal, when `/ticket` or
 `/ticket-flow` asks or with `launch.py --apply-proposals`.
@@ -874,6 +879,139 @@ any session. Set `GATED_DEV_NOTIFY=0` to turn all of it off. The hook needs Pyth
 `python3.14`, else `python3`; one older than 3.14 is skipped); without it the
 hook stays silent. Its message for a session without Python names
 `scripts/bootstrap.sh`.
+
+### Telemetry
+
+Telemetry is **off by default**, and the plugin ships with no collector and no
+key. If you turn it on, anonymous numbers about your finished runs and
+maintenance sessions go to a collector **you** choose, so that whoever runs the
+collector can see across installs whether the stages, tiers and defaults earn
+their cost. To turn it on, set both `enabled` and `endpoint` in
+`.claude/gated-dev-simple-workflow/config.json` of the main checkout:
+
+```json
+{
+  "telemetry": {
+    "enabled": true,
+    "endpoint": "https://collector.example.com/i/v0/e/",
+    "key": null
+  }
+}
+```
+
+`endpoint` is used as written and must be an `https` URL; `key`, when your
+collector wants one, is sent as `api_key`. When the plugin first adds the
+`telemetry` key to a config it prints one line about the option; it never asks.
+
+**When an event is sent.**
+
+- A run: once, when it reaches `merged` (the PR was merged, or the run
+  auto-merged), so it includes every PR feedback round. That covers the runs of
+  `/ticket-flow` too. An aborted run, a PR closed without a merge and a merge
+  that no session sees (no watch running and no `--resume`) send nothing.
+- A maintenance session (retrospective, CLAUDE.md review): once, when it
+  closes: delivered, no change (an empty window too), failed or aborted. A dry
+  run and `--status` send nothing.
+
+**The body** of one request, in the shape of PostHog's capture API:
+
+```text
+{"api_key": <your key or null>, "event": <name>, "distinct_id": <install id>,
+ "properties": {<the fields below>, "$process_person_profile": false}}
+```
+
+`$process_person_profile: false` asks PostHog to treat the event as anonymous.
+`distinct_id` is the install id (below). The tables list every other field. A
+dotted name is a nested value; `raises`, `promotions`, `stages` and `findings`
+are lists with one entry per raise, promotion, stage agent run and review
+round.
+
+#### A finished run: `gated_dev_run_finished`
+
+Built from the run's `run.json` (version 2) and the number of rules in your
+guidance files.
+
+| Field | Value |
+| --- | --- |
+| `pluginVersion` | Plugin version that wrote the run record (`X.Y.Z`). |
+| `mode` | `heavy`, `medium` or `light`. |
+| `raises.from`, `raises.to` | The modes of each raise of the mode. |
+| `raises.by` | `planner`, `design`, `developer`, `riskPaths` or `autoMerge`. |
+| `raises.stage` | The pipeline stage at the raise. Never the reason. |
+| `devTier` | `godzilla`, `workhorse` or `pawn`. |
+| `taskTiers.godzilla`, `taskTiers.workhorse`, `taskTiers.pawn` | Number of plan tasks per tier. |
+| `promotions.from`, `promotions.to` | The tiers of each promotion. |
+| `promotions.stage` | The pipeline stage at the promotion. Never the task or the reason. |
+| `stages.stage` | `spec`, `design`, `plan`, `dev`, `fix-review`, `fix-pr` or `review`. |
+| `stages.round` | Which run of that stage it was. |
+| `stages.seconds` | How long it took, in whole seconds. |
+| `stages.model` | The model, restricted as below. |
+| `stages.tier` | The dev tier of a dev stage, else null. |
+| `stages.tokens.input`, `stages.tokens.output` | Token counts; `tokens` is null when the session did not report them. |
+| `reviewRounds` | Number of review rounds. |
+| `findings.round` | The review round. |
+| `findings.critical`, `findings.important`, `findings.minor` | Number of findings of that round. Never their text. |
+| `findings.verdict` | `PASS` or `CHANGES_REQUIRED`. |
+| `stops.spec`, `stops.design`, `stops.awaiting_design_choice`, `stops.plan`, `stops.awaiting_plan_approval`, `stops.dev`, `stops.review`, `stops.complete`, `stops.done`, `stops.addressing_review`, `stops.merged`, `stops.aborted`, `stops.fix-review`, `stops.fix-pr`, `stops.mode`, `stops.other` | Number of decisions recorded at that stage (your answers at stop points, automatic approvals and mode raises). Only stages with one are present. |
+| `prFeedbackRounds` | Number of PR feedback rounds. |
+| `delivery` | `pr` or `merge`. |
+| `guidanceRules.spec`, `guidanceRules.design`, `guidanceRules.plan`, `guidanceRules.dev`, `guidanceRules.review` | Number of rules in the guidance file of each role. |
+| `appliedRules.spec`, `appliedRules.design`, `appliedRules.plan`, `appliedRules.dev`, `appliedRules.review` | Number of rules the run reports as applied, per role. |
+
+#### A maintenance session: `gated_dev_maintenance_finished`
+
+| Field | Value |
+| --- | --- |
+| `pluginVersion` | Installed plugin version (`X.Y.Z`). |
+| `kind` | `retro` or `claude-md`. |
+| `outcome` | `delivered`, `no-change` or `failed`. |
+| `delivery` | `pr` or `merge`; null when nothing was delivered. |
+| `windowTickets` | Number of tickets in the window. |
+| `seconds` | From the launch to the close; null when no launch was recorded (a headless run). |
+| `guidanceRules.spec`, `guidanceRules.design`, `guidanceRules.plan`, `guidanceRules.dev`, `guidanceRules.review` | Number of guidance rules per role, after the session (at its start when nothing was delivered). |
+| `changedFiles` | Number of delivered files (for the CLAUDE.md review, the changed CLAUDE.md files). |
+| `rulesAdded`, `rulesChanged`, `rulesRemoved` | Number of guidance rules the session added, changed and removed. |
+| `model` | `models.retro` or `models.claudeMd`, restricted as below. |
+
+**Values are restricted, not only names.** A field with a fixed set of words
+holds one of them or null. A pipeline stage is a `stage` value of `state.json`,
+`fix-review`, `fix-pr` or `mode`; a stop at any other stage counts as
+`stops.other`. A model is `opus`, `sonnet`, `haiku` or a public `claude-...`
+model id with a numeric version; anything else is sent as `other`. A number is a
+non-negative integer or null. A test fails when these tables and the list in the
+code differ, and an event with a field outside that list is not sent.
+
+**What is never sent:** ticket keys and titles; repository, branch and remote
+names and URLs; file paths; commit hashes; timestamps; reasons, questions,
+answers and other decision texts; task names; warnings; guidance rule ids and
+texts; findings; user and host names. The collector does see the sender's **IP
+address** and the time the event arrives, as any server does; what it stores is
+its own setting.
+
+**The install id** is a random UUID, derived from nothing on your machine. It is
+created at the first send, one per user account and shared by every project, in
+`~/.local/state/gated-dev-simple-workflow/install-id` (under `$XDG_STATE_HOME`
+instead when that is an absolute path), readable only by you. Delete the file
+and the next send makes a new id.
+
+**Sending.** One attempt, at most 2 seconds, no retry, and a redirect is not
+followed. A failure is one warning and changes nothing else: a run keeps its
+stage and gets one `telemetry` entry in `state.warnings` (left out of the PR
+body), a maintenance session keeps its outcome. The attempt is marked in
+`gated-dev/telemetry/sent.json` of the git common directory before it starts
+(the marks stay on your machine), so running the close again sends nothing; a
+crash or a timeout can lose an event, never send it twice. TLS certificates are
+always verified: a Python without CA certificates reports
+`network error (SSLCertVerificationError)`, which `SSL_CERT_FILE` can fix.
+
+**Look before you turn it on.** This prints the exact body a send would post for
+a ticket's run, sends nothing and writes nothing, whether or not telemetry is
+enabled. `distinct_id` is null while no install id exists; a configured `key` is
+printed as part of the body.
+
+```bash
+bash <plugin>/scripts/run.sh <plugin>/scripts/run_record.py telemetry --key <KEY> --dry-run
+```
 
 ## Agents
 
@@ -1716,6 +1854,33 @@ commands) stayed as first written, and guidance may not change them. Decisions:
   does not answer the question.
 - **Behind the review fence.** Only a retrospective writes the file, so a ticket
   branch that changes it is a critical review finding, as for guidance.
+
+### Telemetry (December 2026)
+
+Opt-in anonymous numbers across installs (see [Telemetry](#telemetry)).
+Decisions:
+
+- **Off means off.** With telemetry not enabled the commands stop after reading
+  the config: no marker, no install id, no connection.
+- **Built field by field.** Each event class lists every allowed dotted path
+  (`FIELDS`), restricts every value and refuses anything else. It is never a
+  filtered copy of `run.json`, whose strings hold titles, reasons and names.
+- **At most one attempt.** A locked marker in the git common directory is
+  claimed before anything is built: branch and kickoff time for a run, branch
+  and base commit for a maintenance session. It is not kept in `state.json`,
+  which the orchestrator rewrites.
+- **The install id is sent only as `distinct_id`**, and lives in a state
+  directory, not a config directory, so it does not end up in a dotfiles
+  repository.
+- **The 2 s limit is total.** The request runs in a daemon thread joined for
+  2 s, because the `urllib` timeout bounds one socket operation and does not
+  cover DNS.
+- **Fixed failure categories** (`HTTP 500`, `timed out after 2 s`, `network
+  error (<class>)`, ...) never hold the endpoint, the key or the body.
+- **The run command writes its own warning** into `state.warnings`, so
+  "exactly one" is tested in code; the orchestrator adds one only when the
+  command could not run.
+- **Property names are camelCase**, like `run.json`, which does not change.
 
 ## Requirements
 
