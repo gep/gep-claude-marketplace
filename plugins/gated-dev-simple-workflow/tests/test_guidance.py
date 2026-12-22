@@ -41,6 +41,14 @@ def test_a_valid_file_has_no_problems():
         ("plan", "# Guidance: plan\n\n- **G-plan-1** No origin.\n", "rule without origin", 3),
         ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (retro: PROJ-12)\n", "rule without origin", 3),
         ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (retro-2:)\n", "rule without origin", 3),
+        ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (bootstrap)\n", "rule without origin", 3),
+        ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (bootstrap:)\n", "rule without origin", 3),
+        ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (bootstrap: )\n", "rule without origin", 3),
+        ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (bootstrap: #0)\n", "rule without origin", 3),
+        ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (bootstrap: #a)\n", "rule without origin", 3),
+        ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (bootstrap: my file)\n", "rule without origin", 3),
+        ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (bootstrap: Makefile,#12)\n", "rule without origin", 3),
+        ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (bootstrap: Makefile, )\n", "rule without origin", 3),
         ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (manual)\n- **G-plan-1** Again. (manual)\n", "duplicate id", 4),
         ("plan", "# Guidance: plan\n\n- **G-plan-1** Rule. (manual)\n\n## godzilla\n", "unexpected heading", 5),
         ("dev", "# Guidance: dev\n\n## other\n", "unexpected heading", 3),
@@ -85,9 +93,24 @@ def test_continuation_lines_belong_to_the_rule():
     assert reasons("spec", missing) == ["rule without origin"]
 
 
-@pytest.mark.parametrize("origin", ["(manual)", "(retro-2: PROJ-12)", "(retro-2: PROJ-12, PROJ-17)"])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "(manual)",
+        "(retro-2: PROJ-12)",
+        "(retro-2: PROJ-12, PROJ-17)",
+        "(bootstrap: Makefile)",
+        "(bootstrap: #12)",
+        "(bootstrap: src/app/, #12, .github/workflows/ci.yml)",
+    ],
+)
 def test_valid_origins(origin):
     assert problems("review", f"# Guidance: review\n\n- **G-review-1** Rule. {origin}\n") == []
+
+
+def test_the_missing_origin_problem_names_every_origin():
+    (found,) = problems("plan", "# Guidance: plan\n\n- **G-plan-1** No origin.\n")
+    assert found.reason == "rule without origin: end it with (manual), (retro-<n>: KEY) or (bootstrap: <path or #PR>)"
 
 
 @pytest.mark.parametrize("text", ["", "\n", "  \n\t\n"])

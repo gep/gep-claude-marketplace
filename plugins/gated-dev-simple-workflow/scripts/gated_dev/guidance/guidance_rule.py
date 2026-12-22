@@ -11,6 +11,8 @@ class GuidanceRule:
 
     ORIGIN = re.compile(r"\(([^()]*)\)$")
     RETRO = re.compile(r"^retro-([1-9]\d*): (.+)$")
+    EVIDENCE = r"(?:#[1-9]\d*|[^\s(),#][^\s(),]*)"
+    BOOTSTRAP = re.compile(rf"^bootstrap: ({EVIDENCE}(?:, {EVIDENCE})*)$")
     ID_PREFIX = re.compile(r"^\*\*G-[a-z]+-\d+\*\*\s*")
 
     def __init__(self, id: str, line: int, section: str | None, text: str) -> None:
@@ -42,6 +44,17 @@ class GuidanceRule:
         if not match:
             return ()
         return tuple(key.strip() for key in match[2].split(",") if key.strip())
+
+    @property
+    def bootstrap(self) -> bool:
+        """An origin `bootstrap: <evidence>, ...`."""
+        return bool(self.evidence)
+
+    @property
+    def evidence(self) -> tuple[str, ...]:
+        """The evidence of a bootstrap origin (`#<n>` of a pull request or a repository path), empty for other origins."""
+        match = self.BOOTSTRAP.match(self.origin or "")
+        return tuple(match[1].split(", ")) if match else ()
 
     @property
     def body(self) -> str:

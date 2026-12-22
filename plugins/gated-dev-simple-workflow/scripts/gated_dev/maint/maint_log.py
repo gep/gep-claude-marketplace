@@ -1,4 +1,4 @@
-"""The committed maintenance log: what each retrospective and CLAUDE.md review delivered."""
+"""The committed maintenance log: what each retrospective, CLAUDE.md review and bootstrap delivered."""
 
 import json
 import os

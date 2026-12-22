@@ -1,10 +1,15 @@
-"""The retrospective agent (agents/ticket-retrospective.md): frontmatter, prompt contract, report contract, rule limits."""
+"""The retrospective agent (agents/ticket-retrospective.md): frontmatter, prompt contract, report contract, rule limits
+and config proposals."""
 
+import json
 import re
 
 import pytest
 
 from gated_dev.maint.maint_kinds import MaintKinds
+from gated_dev.proposals.config_proposal import ConfigProposal
+from gated_dev.proposals.proposal_key import ProposalKey
+from gated_dev.proposals.proposals_file import ProposalsFile
 from gd_testkit import GD
 
 AGENT = GD / "agents" / "ticket-retrospective.md"
@@ -18,6 +23,8 @@ CONTRACT_LINES = (
     "- `REPORTS_DIR=<abs>`",
     "- `MAINT_LOG=<abs>` (optional)",
     "- `OUTCOMES=<abs>` (optional)",
+    "- `PROPOSALS=<abs>` (optional)",
+    "- `CONFIG=<abs>` (optional)",
     "- `REPORT=<abs>`",
     "- `ABORTED:` (optional)",
     "- `CHECK_OUTPUT=<abs>` (optional)",
@@ -30,6 +37,7 @@ REPORT_HEADINGS = (
     "## Patterns",
     "## Effect of earlier rules",
     "## Changes",
+    "## Config proposals",
     "## Notes for the CLAUDE.md review",
     "## Not changed",
 )
@@ -171,3 +179,88 @@ def test_names_no_tracker_or_mcp_tool():
     text = _text()
     assert "mcp__" not in text
     assert not re.search(r"jira", text, re.IGNORECASE)
+
+
+def test_a_bootstrap_rule_is_handled_like_a_retro_rule():
+    manual = next(line for line in _section("Your task").splitlines() if line.startswith("`(manual)` rules are never edited"))
+    assert "A `retro-<m>` or `bootstrap` rule may be changed (it then carries this run's `retro-<RETRO>` origin with two keys of `CORPUS`), merged with another or removed." in manual
+    assert "You never write a `bootstrap` origin yourself" in manual
+
+
+def test_a_bootstrap_rule_is_judged_under_the_effect_of_earlier_rules():
+    effect = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Effect of earlier rules`"))
+    assert "for each existing rule (a `bootstrap` rule too, judged in the same way)" in effect
+    assert "a `retro-<m>` or `bootstrap` rule is removed" in effect
+    assert "removing a `retro-<m>` or `bootstrap` rule the numbers show has no effect" in _section("When to escalate")
+
+
+def _proposals() -> str:
+    match = re.search(r"^### Config proposals\n(.*?)(?=\n### |\n## |\Z)", _text(), re.DOTALL | re.MULTILINE)
+    assert match
+    return match.group(1)
+
+
+def test_the_report_lists_the_five_fields_and_the_two_ticket_rule():
+    line = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Config proposals`"))
+    for field in ConfigProposal.FIELDS:
+        assert f"`{field}`" in line, field
+    assert "at least two distinct keys" in line
+    assert '"None"' in line
+
+
+def test_proposals_name_the_allowed_and_the_forbidden_keys():
+    part = _proposals()
+    allowed = next(line for line in part.splitlines() if line.startswith("- The keys"))
+    assert tuple(re.findall(r"`([^`]+)`", allowed)) == (*ProposalKey.LISTS, *ProposalKey.SCALARS)
+    forbidden = next(line for line in part.splitlines() if line.startswith("- Never propose"))
+    for key in (*ProposalKey.FORBIDDEN_TREES, *ProposalKey.FORBIDDEN):
+        assert f"`{key}`" in forbidden, key
+
+
+def test_the_example_file_is_a_valid_proposals_file():
+    block = re.search(r"```json\n(.*?)```", _proposals(), re.DOTALL).group(1)
+    file = ProposalsFile(json.dumps(json.loads(block)))
+    assert file.problem() is None
+    [entry] = file.entries()
+    assert entry.problems() == []
+    assert ProposalsFile.NAME in _proposals()
+
+
+@pytest.mark.parametrize(
+    "needle",
+    (
+        "at least two distinct keys of `CORPUS`",
+        "`current` plus the new entries",
+        "No proposal lowers a mode",
+        "no `..`, no quote, backtick, `$` or backslash",
+        "control, invisible or direction-changing character",
+        "Keep every earlier entry unchanged and in place",
+        "only with a newer one for the same scalar key",
+        "Do not propose what the file or the config already has",
+        "may be public",
+        "looks like it holds a secret",
+        "Without a proposal, do not create the file",
+        "Without a `PROPOSALS` line",
+        "`current: null`",
+        "You never change the config",
+    ),
+)
+def test_proposal_rules(needle):
+    assert needle in _proposals(), needle
+
+
+def test_the_proposals_file_is_writable_and_the_config_is_not():
+    contract = _section("Prompt contract")
+    assert "except through `REPORT`, `GUIDANCE_DIR` and `PROPOSALS`" in contract
+    assert "read it only for the seven keys" in contract
+    rules = _section("Working rules")
+    assert "You write only `REPORT`, `PROPOSALS` and files directly in `GUIDANCE_DIR`." in rules
+    assert "Never change anything outside `REPORT`, `PROPOSALS` and `GUIDANCE_DIR`" in rules
+    escalate = _section("When to escalate")
+    assert "would change anything outside `REPORT`, `PROPOSALS` and `GUIDANCE_DIR`" in escalate
+    assert "a config proposal within the rules" in escalate
+
+
+def test_the_check_retry_keeps_the_proposals_section_in_step():
+    line = next(line for line in _section("Prompt contract").splitlines() if line.startswith("- `CHECK_OUTPUT=<abs>`"))
+    assert "`## Config proposals`" in line

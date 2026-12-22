@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gated_dev.locked_state_file import LockedStateFile
 from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.maint_kinds import MaintKinds
@@ -16,9 +17,14 @@ class DueCheck:
     """Decides from the committed log, the local state and the ticket corpus whether a kind is due. It never writes.
 
     A kind whose table entry has `id: number` counts completed tickets: it is due when at least `every` tickets came into the
-    base branch since the later of the log's last `baseCommit` and the state's last covering run (`covered.baseCommit`). A kind
-    with `id: date` is due when no run exists or the last run (the later of the log's last `at` and the state's last covering
-    `finishedAt`) is at least `everyDays` days old.
+    base branch since the later of the log's last `baseCommit` and the state's last covering run (`covered.baseCommit`). While
+    the committed log has no entry of a kind that has the setting `firstAfter`, that number is the threshold instead of `every`.
+    A kind with `id: date` is due when no run exists or the last run (the later of the log's last `at` and the state's last
+    covering `finishedAt`) is at least `everyDays` days old.
+
+    A `once` kind is due while the committed log has no entry of it. The state's covering run does not count, so a run whose
+    PR was closed without a merge does not block a new one. Its report always has `lastAt` and `report` (of the last log
+    entry, or None) and `guidanceDir`: whether `<workflowDir>/guidance/` has a file on the base branch.
 
     Whatever the kind: `enabled: false` is never due (and neither git nor `gh` is asked); an unfinished launch younger than
     `MaintState.STALE_HOURS` or a PR that `pr_state` reports `OPEN` blocks. A `pr_state` that answers None (`gh` failed) does not
@@ -91,10 +97,14 @@ class DueCheck:
     def check(self, kind: str) -> dict[str, Any]:
         """The due report of `kind`: `kind`, `due`, `reason`, `enabled`, `running`, `prOpen` and the numbers of its rule."""
         settings = self.settings(kind)
-        report: dict[str, Any] = {"kind": kind, "due": False, "reason": "", "enabled": bool(settings["enabled"]), "running": False, "prOpen": False}
-        if not settings["enabled"]:
+        enabled = bool(settings.get("enabled", True))
+        report: dict[str, Any] = {"kind": kind, "due": False, "reason": "", "enabled": enabled, "running": False, "prOpen": False}
+        if not enabled:
             report["reason"] = f"disabled ({self.kinds.config_key(kind)}.enabled is false)"
             return report
+        once = self.kinds.spec(kind).get("once", False)
+        if once:
+            report.update(self._once_fields(kind))
         stale = self.state.stale_launch(kind)
         if stale is not None:
             report["staleLaunch"] = stale["launchedAt"]
@@ -103,7 +113,10 @@ class DueCheck:
             report["running" if blocked == "running" else "prOpen"] = True
             report["reason"] = blocked
             return report
-        report.update(self._count_rule(kind, settings) if self._counts(kind) else self._date_rule(kind, settings))
+        if once:
+            report.update(self._once_rule(report))
+        else:
+            report.update(self._count_rule(kind, settings) if self._counts(kind) else self._date_rule(kind, settings))
         return report
 
     def _counts(self, kind: str) -> bool:
@@ -113,10 +126,14 @@ class DueCheck:
         since = self._window_start(kind)
         found = len(self.corpus.tickets(from_commit=since))
         every = settings["every"]
+        first = "firstAfter" in settings and self.log.last(kind) is None
+        needed = settings["firstAfter"] if first else every
         where = f"since {since[:7]}" if since else "in the whole history"
-        due = found >= every
-        reason = f"{found} completed tickets {where}, {'at least' if due else 'fewer than'} {every}"
-        return {"due": due, "reason": reason, "tickets": found, "every": every, "since": since}
+        due = found >= needed
+        reason = f"{found} completed tickets {where}, {'at least' if due else 'fewer than'} {needed}"
+        if first:
+            reason += f" ({self.kinds.config_key(kind)}.firstAfter: no retrospective yet)"
+        return {"due": due, "reason": reason, "tickets": found, "every": every, "needed": needed, "since": since}
 
     def _date_rule(self, kind: str, settings: Mapping[str, Any]) -> dict[str, Any]:
         every = settings["everyDays"]
@@ -127,6 +144,22 @@ class DueCheck:
         due = age >= every * self.DAY
         reason = f"last run {age / self.DAY:.1f} days ago, {'at least' if due else 'less than'} {every}"
         return {"due": due, "reason": reason, "lastAt": LockedStateFile.iso(last), "ageDays": round(age / self.DAY, 2), "everyDays": every}
+
+    def _once_fields(self, kind: str) -> dict[str, Any]:
+        """`lastAt`, `report` and `guidanceDir` of a `once` kind: the log's last entry and the guidance on the base branch."""
+        entry = self.log.last(kind)
+        base = self.corpus.base
+        directory = f"{self.config['workflowDir']}/{GuidanceRoles.DIRECTORY}"
+        return {
+            "lastAt": LockedStateFile.iso(self._moment(entry["at"])) if entry else None,
+            "report": entry["report"] if entry else None,
+            "guidanceDir": bool(base.tree_files(directory, at=base.head())),
+        }
+
+    def _once_rule(self, fields: Mapping[str, Any]) -> dict[str, Any]:
+        if fields["lastAt"] is None:
+            return {"due": True, "reason": "no run yet"}
+        return {"due": False, "reason": f"already ran on {fields['lastAt']} ({fields['report']})"}
 
     def _window_start(self, kind: str) -> str | None:
         """The later of the log's last `baseCommit` and the state's covering `baseCommit`, as a full hash; None for neither."""

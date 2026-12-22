@@ -57,6 +57,9 @@ iTerm2).
   removes the worktree and notifies you.
 - `/ticket-flow` works through the ticket files (ordered and linked by
   front matter), launching the next ready one as slots free.
+- `/ticket-init` adapts it to a project at once: guidance for the stage agents
+  and config values proposed from the repository and its merged pull requests,
+  delivered as a PR.
 - Optional Jira tracker: fetches the issue and moves it To Do → In Progress
   → In Review → Done; `/ticket-flow <PARENT>` then works through the
   subtasks of a Jira parent.

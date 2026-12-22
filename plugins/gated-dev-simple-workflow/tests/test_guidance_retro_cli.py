@@ -17,6 +17,7 @@ PLAN_TEXT = (
     "- **G-plan-2** List the generated files a step regenerates. (retro-2: PROJ-1, PROJ-2)\n"
 )
 GOOD_RULE = "Add a contract test next to every new API handler."
+PROPOSALS = f"{RetroRepo.WORKFLOW_DIR}/config-proposals.json"
 
 
 def new_rule(text: str = GOOD_RULE, origin: str = "retro-3: PROJ-1, PROJ-3") -> str:
@@ -50,6 +51,134 @@ def test_a_clean_change_exits_0_without_output(repo):
     repo.write(PLAN, new_rule())
     deliver(repo)
     assert retro(repo) == (0, [], [])
+
+
+def proposal(**changes) -> dict:
+    return {
+        "key": "riskPaths",
+        "current": ["infra/**"],
+        "proposed": ["infra/**", "src/billing/**"],
+        "evidence": ["PROJ-1", "PROJ-2"],
+        "reason": "Reviews found critical issues in src/billing in both tickets.",
+        **changes,
+    }
+
+
+def proposals(*entries: dict) -> str:
+    return json.dumps({"version": 1, "proposals": list(entries)}, indent=2) + "\n"
+
+
+def test_a_valid_proposals_file_exits_0(repo):
+    repo.write(PROPOSALS, proposals(proposal(), proposal(key="setupCommand", current=None, proposed="npm ci")))
+    deliver(repo)
+    assert retro(repo) == (0, [], [])
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "models.devPawn",
+        "autoMerge",
+        "autoApprovePlan",
+        "design.autoApprove",
+        "autoResolveConflicts",
+        "retro.autoApply",
+        "tracker",
+        "mode",
+        "modes",
+    ],
+)
+def test_a_forbidden_key_exits_1(repo, key):
+    repo.write(PROPOSALS, proposals(proposal(key=key)))
+    deliver(repo)
+    assert found(repo) == (1, [{"file": PROPOSALS, "line": None, "reason": f'proposal 1 ({key}): forbidden key: "{key}"'}])
+
+
+@pytest.mark.parametrize(
+    ("entry", "reason"),
+    [
+        (proposal(evidence=["PROJ-1"]), "proposal 1 (riskPaths): too little evidence: 1 ticket(s), at least 2 are needed"),
+        (proposal(evidence=["PROJ-1", "PROJ-1"]), "proposal 1 (riskPaths): too little evidence: 1 ticket(s), at least 2 are needed"),
+        (proposal(evidence=["PROJ-1", "PROJ-9"]), "proposal 1 (riskPaths): key not in the corpus: PROJ-9"),
+        (proposal(key="baseBranch"), 'proposal 1 (baseBranch): unknown key: "baseBranch"'),
+        (
+            proposal(key="devTier", current=None, proposed="senior"),
+            "proposal 1 (devTier): invalid proposed value: devTier must be one of auto, godzilla, pawn, workhorse",
+        ),
+        (
+            proposal(proposed=["infra/**", 7]),
+            "proposal 1 (riskPaths): invalid proposed value: riskPaths must be a non-empty list of non-blank strings",
+        ),
+        (
+            proposal(key="setupCommand", current=None, proposed=""),
+            "proposal 1 (setupCommand): invalid proposed value: setupCommand must be a non-blank string",
+        ),
+        (
+            proposal(key="setupCommand", current=None, proposed="npm ci\nrm -rf ."),
+            "proposal 1 (setupCommand): invalid proposed value: setupCommand holds a control, invisible or line-break character",
+        ),
+        (
+            proposal(key="formatCommand", current=None, proposed="fmt\u2028x"),
+            "proposal 1 (formatCommand): invalid proposed value: formatCommand holds a control, invisible or line-break character",
+        ),
+        (proposal(proposed=["src/billing/**"]), 'proposal 1 (riskPaths): drops an entry of current: "infra/**"'),
+        ({k: v for k, v in proposal().items() if k != "reason"}, "proposal 1 (riskPaths): missing field: reason"),
+    ],
+)
+def test_an_invalid_proposal_exits_1_with_one_line(repo, entry, reason):
+    repo.write(PROPOSALS, proposals(entry))
+    deliver(repo)
+    assert found(repo) == (1, [{"file": PROPOSALS, "line": None, "reason": reason}])
+
+
+@pytest.mark.parametrize("content", [b"not json", b"\xff\xfe"])
+def test_a_proposals_file_that_cannot_be_read_exits_1_with_one_line(repo, content):
+    repo.write(PROPOSALS, "").write_bytes(content)
+    deliver(repo)
+    code, out, _ = retro(repo)
+    assert code == 1
+    assert [json.loads(line)["file"] for line in out] == [PROPOSALS]
+
+
+def test_an_earlier_proposal_passes_unchanged_and_fails_when_removed(repo):
+    earlier = proposal(evidence=["OLD-1", "OLD-2"])
+    repo.commit_base({PROPOSALS: proposals(earlier)})
+    repo.wt_git("merge", "-q", "--ff-only", "origin/main")
+    repo.write(PROPOSALS, proposals(earlier, proposal(key="devTier", current=None, proposed="pawn")))
+    deliver(repo)
+    assert retro(repo) == (0, [], [])
+    repo.write(PROPOSALS, proposals())
+    assert found(repo) == (1, [{"file": PROPOSALS, "line": None, "reason": "earlier proposal removed or changed: riskPaths"}])
+
+
+def test_an_earlier_file_that_is_not_utf_8_counts_as_empty(repo):
+    (repo.root / PROPOSALS).parent.mkdir(parents=True, exist_ok=True)
+    (repo.root / PROPOSALS).write_bytes(b"\xff\xfe")
+    repo.maint.git("add", "--", PROPOSALS)
+    repo.maint.git("commit", "-q", "-m", "docs: base")
+    repo.maint.git("push", "-q", "origin", "main")
+    repo.wt_git("merge", "-q", "--ff-only", "origin/main")
+    repo.write(PROPOSALS, proposals(proposal()))
+    deliver(repo)
+    assert retro(repo) == (0, [], [])
+
+
+def test_a_deleted_proposals_file_exits_1(repo):
+    repo.commit_base({PROPOSALS: proposals(proposal())})
+    repo.wt_git("merge", "-q", "--ff-only", "origin/main")
+    repo.delete(PROPOSALS)
+    deliver(repo)
+    reason = f"changed outside the allowed paths: {PROPOSALS} (deleted)"
+    assert found(repo) == (1, [{"file": PROPOSALS, "line": None, "reason": reason}])
+
+
+def test_the_proposal_problems_come_after_the_rule_problems(repo):
+    repo.write(PLAN, new_rule(origin="retro-3: PROJ-1"))
+    repo.write(PROPOSALS, proposals(proposal(reason="")))
+    deliver(repo)
+    code, problems = found(repo)
+    assert code == 1
+    assert [p["file"] for p in problems] == [PLAN, PROPOSALS]
 
 
 def test_a_changed_file_outside_the_allowed_paths_exits_1(repo):
@@ -188,6 +317,9 @@ def test_a_bad_report_path_is_an_error(repo, report):
         ["check", "--retro", "--corpus"],
         ["check", "--retro", "--corpus", "c.json", "--report"],
         ["check", "--retro", "--corpus", "--report", "r.md"],
+        ["check", "--retro", "--corpus", "c.json", "--report", "r.md", "--prs", "p.json"],
+        ["check", "--retro", "--corpus", "c.json", "--report", "r.md", "--files", "d"],
+        ["check", "--retro", "--bootstrap", "--corpus", "c.json", "--report", "r.md"],
     ],
 )
 def test_usage_errors_exit_2_with_a_usage_outcome(argv):
@@ -202,6 +334,10 @@ def test_parse_args_reads_the_retro_options():
     assert (opts["command"], opts["retro"], opts["corpus"], opts["report"], opts["cwd"]) == ("check", True, "c.json", "docs/workflow/retro/retro-1.md", "x")
     plain = GuidanceCli.parse_args(["check"])
     assert (plain["retro"], plain["corpus"], plain["report"]) == (False, None, None)
+
+
+def test_the_usage_names_the_proposals_file():
+    assert "config-proposals.json" in GuidanceCli.USAGE
 
 
 def test_the_usage_names_the_retro_options():

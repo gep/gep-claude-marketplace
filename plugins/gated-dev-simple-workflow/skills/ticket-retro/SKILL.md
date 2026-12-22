@@ -5,7 +5,7 @@ description: Run the retrospective over the tickets finished since the last one,
 
 # /ticket-retro: retrospective session
 
-You are the orchestrator of one retrospective. You run in the main session, never write product code, and spawn exactly one kind of subagent: `gated-dev-simple-workflow:ticket-retrospective`, which reads the window of finished tickets, writes the report `<workflowDir>/retro/retro-<n>.md` and adjusts the guidance files `<workflowDir>/guidance/<role>.md`. You check its result with `guidance.py check --retro`, record the run in the maintenance log, commit, and deliver it to the base branch (by default one merge commit, no PR). The maintenance base (due check, corpus, log, state, launch) is in `${CLAUDE_PLUGIN_ROOT}/skills/ticket/references/maintenance.md`; the guidance format in `references/guidance.md` next to it. Read the section you are acting on instead of working from memory.
+You are the orchestrator of one retrospective. You run in the main session, never write product code, and spawn exactly one kind of subagent: `gated-dev-simple-workflow:ticket-retrospective`, which reads the window of finished tickets, writes the report `<workflowDir>/retro/retro-<n>.md`, adjusts the guidance files `<workflowDir>/guidance/<role>.md` and proposes config changes in `<workflowDir>/config-proposals.json` (each developer accepts or declines them; the session never changes the config). You check its result with `guidance.py check --retro`, record the run in the maintenance log, commit, and deliver it to the base branch (by default one merge commit, no PR). The maintenance base (due check, corpus, log, state, launch) is in `${CLAUDE_PLUGIN_ROOT}/skills/ticket/references/maintenance.md`; the guidance format in `references/guidance.md` next to it. Read the section you are acting on instead of working from memory.
 
 Usage: `/ticket-retro [--status] [--force] [--dry-run]`.
 
@@ -16,7 +16,7 @@ Usage: `/ticket-retro [--status] [--force] [--dry-run]`.
 - Run the scripts of this plugin with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/<script>"` (Python 3.14+). If one prints `Requires Python 3.14+`, show that line and stop (section 6 says where it asks instead). The scripts print JSON lines on stdout; exit 1 is `{"outcome": "error"}`, exit 2 `{"outcome": "usage"}`: show the message and stop.
 - Commit trailer: end every commit message you write with the `Co-Authored-By` attribution line that your session's instructions specify for commits; without one, add none. "The trailer" below means this line.
 - No tracker and no outside system: the retrospective reads committed files only.
-- `<root>` is the main checkout: the first `worktree` entry of `git worktree list --porcelain`. The config is `<root>/.claude/gated-dev-simple-workflow/config.json` (local, git-ignored; a missing file or key means the default). Read `workflowDir` (default `docs/workflow`), `ticketsDir` (default `docs/tickets`), `retro` (`enabled` `true`, `every` `10`, `autoApply` `true`, `outcomeDays` `14`) and `models.retro` (default `opus`). Invalid JSON: report it and stop.
+- `<root>` is the main checkout: the first `worktree` entry of `git worktree list --porcelain`. The config is `<root>/.claude/gated-dev-simple-workflow/config.json` (local, git-ignored; a missing file or key means the default). Read `workflowDir` (default `docs/workflow`), `ticketsDir` (default `docs/tickets`), `retro` (`enabled` `true`, `every` `10`, `firstAfter` `3`, `autoApply` `true`, `outcomeDays` `14`) and `models.retro` (default `opus`). Invalid JSON: report it and stop.
 - `<scratchpad>` is the scratch directory of this session (never inside a worktree).
 - `<base>`: config `baseBranch`; else the remote default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, strip `origin/`; skip this when the command fails); else `main`.
 - Host (environment only): `orca` when `TERM_PROGRAM=Orca`, or `ORCA_TERMINAL_HANDLE` is set and `TERM_PROGRAM` is not `iTerm.app`; `iterm` when `TERM_PROGRAM=iTerm.app` or `ITERM_SESSION_ID` is set; otherwise `plain` (a cloud task, CI, or another terminal).
@@ -28,13 +28,13 @@ Usage: `/ticket-retro [--status] [--force] [--dry-run]`.
 
 ## 2. Status (read-only)
 
-Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --cwd <root>`. Print the `retro` line of each (last run, running launch, open PR; due, reason, tickets counted, `every`). Nothing else.
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --cwd <root>`. Print the `retro` line of each (last run, running launch, open PR; due, reason, tickets counted, `needed`). Nothing else.
 
 ## 3. Where it runs
 
 - On a branch `maint/retro-*` (`git symbolic-ref --short -q HEAD`) without `--dry-run`: this is the maintenance session; go to section 5.
 - With `--dry-run`, wherever it runs: section 4.
-- Otherwise the command was started by hand and runs, or launches, the session. Unless `--force` is given, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --fetch --cwd <root>`. Not due: print its `reason` (and the count against `every`), say that `/ticket-retro --force` runs it anyway (also with `retro.enabled: false`), and stop. Due, or `--force`:
+- Otherwise the command was started by hand and runs, or launches, the session. Unless `--force` is given, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --fetch --cwd <root>`. Not due: print its `reason` (and the count against `needed`), say that `/ticket-retro --force` runs it anyway (also with `retro.enabled: false`), and stop. Due, or `--force`:
   - Host `orca` or `iterm`: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --maint retro --cwd <root>`, print its output (the new tab, worktree and branch) and stop: the retrospective runs in the new tab. A refusal (a retro session is running, or the PR of the last one is open; exit 1): print it and stop. `--force` never overrides a refusal.
   - Host `plain` (headless: a cloud task, a CI job, or no Orca or iTerm2): no tab can be opened, so the retrospective runs in this session, in a worktree of its own. The checkout this session started in is never switched.
     1. Read the `retro` line of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>`: `running` or `prOpen` true: print it and stop, as the launcher would. `--force` never overrides it.
@@ -55,8 +55,8 @@ A dry run reads and shows; it delivers nothing. It opens no session, does not up
 4. Copy `<workflowDir>` as it is at `<to>` twice: `mkdir -p D/base D/proposed`, then `git -C <root> archive --format=tar <to> -- <workflowDir> | tar -x -C D/base` and the same into `D/proposed`. When `<to>` has no `<workflowDir>` (git archive names the missing path), the copies stay empty. Then `mkdir -p D/base/<workflowDir>/guidance D/proposed/<workflowDir>/guidance`.
 5. Aborted runs as in section 5.
 6. Outcomes as in section 5 step 6 (the command only reads), saved as `D/outcomes.json`.
-7. Spawn the agent as in section 6, with these lines changed: `WORKTREE=<root>`, `CORPUS=D/corpus.json`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORTS_DIR=D/base/<workflowDir>/retro`, `MAINT_LOG=D/base/<workflowDir>/maint/log.json`, `OUTCOMES=D/outcomes.json`, `REPORT=D/retro-<n>.md`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 6. No retro check runs (nothing in a worktree changed).
-8. Print the report path `D/retro-<n>.md` and the proposed guidance change: `diff -ru D/base/<workflowDir>/guidance D/proposed/<workflowDir>/guidance` (no output: no change). Stop.
+7. Spawn the agent as in section 6, with these lines changed: `WORKTREE=<root>`, `CORPUS=D/corpus.json`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORTS_DIR=D/base/<workflowDir>/retro`, `MAINT_LOG=D/base/<workflowDir>/maint/log.json`, `OUTCOMES=D/outcomes.json`, `PROPOSALS=D/proposed/<workflowDir>/config-proposals.json`, `REPORT=D/retro-<n>.md`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 6. No retro check runs (nothing in a worktree changed).
+8. Print the report path `D/retro-<n>.md` and the proposed change of the guidance files and the config proposals: `diff -ruN D/base/<workflowDir> D/proposed/<workflowDir>` (a new file included; no output: no change). Stop.
 
 ## 5. Session input
 
@@ -83,6 +83,8 @@ WORKFLOW_DIR=<workflowDir>
 GUIDANCE_DIR=<wt>/<workflowDir>/guidance
 REPORTS_DIR=<wt>/<workflowDir>/retro
 MAINT_LOG=<wt>/<workflowDir>/maint/log.json
+PROPOSALS=<wt>/<workflowDir>/config-proposals.json
+CONFIG=<root>/.claude/gated-dev-simple-workflow/config.json
 REPORT=<wt>/<workflowDir>/retro/retro-<n>.md
 ABORTED:                       (only with aborted runs)
 - <abs ticket directory>
@@ -97,18 +99,18 @@ Read its final message:
 - **`RESULT: OK <path>`** as the last line and the file exists: run the check below.
 - **Anything else** (no marker, a missing report, a crash): spawn once more; a second failure asks **Retry** · **Abort**.
 
-The check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --retro --corpus <corpus> --report <workflowDir>/retro/retro-<n>.md --cwd <wt>`. It compares the worktree with its merge base on `origin/<base>` (only the report, the log and the guidance files may change; `(manual)` rules untouched; new or changed rules with this run's origin, two corpus keys and no forbidden wording) on top of the format check.
+The check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --retro --corpus <corpus> --report <workflowDir>/retro/retro-<n>.md --cwd <wt>`. It compares the worktree with its merge base on `origin/<base>` (only the report, the log, the guidance files and `config-proposals.json` may change; `(manual)` rules untouched; new or changed rules with this run's origin, two corpus keys and no forbidden wording; new proposals with an allowed key, a valid value and two corpus keys, earlier ones kept) on top of the format check.
 
 - Exit 0: section 7.
 - Exit 1 the first time: save its output as `<scratchpad>/retro-<n>/check-1.txt` and spawn the agent once more with `CHECK_OUTPUT=<scratchpad>/retro-<n>/check-1.txt` added; then run the check again.
-- Exit 1 the second time: show the problems and ask **Deliver the report only** · **Abort**. Deliver the report only: section 7 without the guidance files. Abort: section 10.
+- Exit 1 the second time: show the problems and ask **Deliver the report only** · **Abort**. Deliver the report only: section 7 without the guidance files and without the proposals file. Abort: section 10.
 - Exit 2, or `Requires Python 3.14+`: show it and ask **Retry** · **Abort**. Retry runs the check again.
 
 ## 7. Record and commit
 
 1. Unless section 5 step 3 found the entry: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" record --kind retro --report <workflowDir>/retro/retro-<n>.md --tickets <corpus keys, comma-separated> --n <n> --cwd <wt>`. It appends the run to `<workflowDir>/maint/log.json` in the worktree and marks it delivered.
-2. The paths: the report `<workflowDir>/retro/retro-<n>.md`, the log `<workflowDir>/maint/log.json`, and `<workflowDir>/guidance` when `git -C <wt> status --porcelain -- <workflowDir>/guidance` prints anything (never after **Deliver the report only**).
-3. Stage and commit with explicit paths only: `git -C <wt> add -- <paths>`, then `git -C <wt> commit -m "docs(retro): retrospective <n>" -m "<trailer>" -- <paths>`. After **Deliver the report only**, add the paragraph `Guidance changes not delivered: guidance.py check --retro failed twice.` before the trailer. A run without a guidance change still commits the report and the log.
+2. The paths: the report `<workflowDir>/retro/retro-<n>.md`, the log `<workflowDir>/maint/log.json`, `<workflowDir>/guidance` when `git -C <wt> status --porcelain -- <workflowDir>/guidance` prints anything, and `<workflowDir>/config-proposals.json` when `git -C <wt> status --porcelain -- <workflowDir>/config-proposals.json` prints anything (both never after **Deliver the report only**).
+3. Stage and commit with explicit paths only: `git -C <wt> add -- <paths>`, then `git -C <wt> commit -m "docs(retro): retrospective <n>" -m "<trailer>" -- <paths>`. After **Deliver the report only**, add the paragraph `Guidance changes and config proposals not delivered: guidance.py check --retro failed twice.` before the trailer. A run without a guidance change or a proposal still commits the report and the log.
 4. Anything else left in the worktree stays uncommitted; section 9 then keeps the worktree.
 
 ## 8. Deliver
@@ -134,15 +136,21 @@ One merge commit on the base branch, no PR, with the steps and limits of `/ticke
 `retro.autoApply: false`, or a fallback from 8a.
 
 1. `git -C <wt> push -u origin <branch>` (a plain push of this session's branch). A failure: show it and ask **Retry** · **Abort**.
-2. PR body in a file in the scratchpad: the report's `## Window`, `## Numbers`, `## Patterns` and `## Changes` sections, then the attribution line your session's instructions specify for pull requests, if any.
+2. PR body in a file in the scratchpad: the report's `## Window`, `## Numbers`, `## Patterns`, `## Changes` and `## Config proposals` sections, then the attribution line your session's instructions specify for pull requests, if any.
 3. When `gh pr list --head <branch> --json url` returns a PR, reuse it; otherwise `gh pr create --base <base> --head <branch> --title "docs(retro): retrospective <n>" --body-file <file>`.
 4. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" pr --kind retro --url <url> --cwd <wt>`, so the next due check waits for the PR. Print the URL. No PR watch: the developer reviews and merges it. Section 9.
 
 ## 9. Close
 
 1. Notify: `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/hooks/notify.py" "retro <n> ready" "<merged as <short sha> | PR <url> | no tickets>"`. A failure is ignored.
-2. Remove the worktree, as the very last action and only when `git -C <wt> status --porcelain` prints nothing; otherwise keep it and say why (the paths). The commands and limits are those of `/ticket` section 9d step 4: if `orca` is on `PATH` and `orca worktree list --repo path:<root> --json --limit 500` has an entry whose `path` is `<wt>` and whose `isMainWorktree` is false, `orca worktree rm --worktree path:<wt> --json` (exit 143 with no output is expected when this session runs inside it; on the error code `caller_terminal_in_target_workspace`, hand it to a terminal in the main checkout: `orca terminal create --worktree path:<root> --title "retro <n> cleanup" --command "orca worktree rm --worktree path:<wt> --json && exit" --json`, and say so). Otherwise `git -C <root> worktree remove <wt>`; never `--force`, never `--delete-branch`, and never delete a branch.
+2. **Telemetry.** Send the anonymous numbers of the session with the command for the way it closed:
+   - merged (section 8a): `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" telemetry --kind retro --outcome delivered --delivery merge --corpus <corpus> --base-commit <BASE_COMMIT> --cwd <wt>`
+   - PR (section 8b): `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" telemetry --kind retro --outcome delivered --delivery pr --corpus <corpus> --base-commit <BASE_COMMIT> --cwd <wt>`
+   - no tickets: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" telemetry --kind retro --outcome no-change --corpus <corpus> --base-commit <BASE_COMMIT> --cwd <wt>`
+
+   The command does nothing while telemetry is off. It runs once per close, never in a dry run or with `--status`. A `sent` or `skipped` result prints nothing. A `failed` result, a non-zero exit, `Requires Python 3.14+`, output that is not JSON or a denied call is one printed warning (the command's own `warning:` line when there is one): never a retry, a stop or a question, and it never changes the outcome of the session (an exception to section 0). Go on with step 3.
+3. Remove the worktree, as the very last action and only when `git -C <wt> status --porcelain` prints nothing; otherwise keep it and say why (the paths). The commands and limits are those of `/ticket` section 9d step 4: if `orca` is on `PATH` and `orca worktree list --repo path:<root> --json --limit 500` has an entry whose `path` is `<wt>` and whose `isMainWorktree` is false, `orca worktree rm --worktree path:<wt> --json` (exit 143 with no output is expected when this session runs inside it; on the error code `caller_terminal_in_target_workspace`, hand it to a terminal in the main checkout: `orca terminal create --worktree path:<root> --title "retro <n> cleanup" --command "orca worktree rm --worktree path:<wt> --json && exit" --json`, and say so). Otherwise `git -C <root> worktree remove <wt>`; never `--force`, never `--delete-branch`, and never delete a branch.
 
 ## 10. Abort
 
-Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" finish --kind retro --outcome failed --cwd <wt>` (the window is not moved, so the next retrospective covers these tickets). Keep the worktree and the branch untouched. Print the worktree path and that `/ticket-retro` run again in that worktree continues.
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" finish --kind retro --outcome failed --cwd <wt>` (the window is not moved, so the next retrospective covers these tickets). Then send the telemetry of the aborted session, under the rules of section 9 step 2: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" telemetry --kind retro --outcome failed --corpus <corpus> --base-commit <BASE_COMMIT> --cwd <wt>`. Keep the worktree and the branch untouched. Print the worktree path and that `/ticket-retro` run again in that worktree continues.

@@ -264,3 +264,44 @@ def test_a_report_path_outside_the_retro_directory_is_refused(repo, report):
 
 def test_the_run_number_comes_from_the_report_path(repo):
     assert repo.check(report="docs/workflow/retro/retro-12.md").number == 12
+
+
+BOOTSTRAP_RULE = "- **G-plan-3** Run the contract tests of a changed handler. (bootstrap: Makefile, #12)\n"
+
+
+@pytest.fixture
+def seeded(repo) -> RetroRepo:
+    """The worktree with a rule a bootstrap wrote on the base branch."""
+    repo.commit_base({PLAN: PLAN_TEXT + BOOTSTRAP_RULE})
+    repo.wt_git("merge", "-q", "--ff-only", "origin/main")
+    return repo
+
+
+def test_an_unchanged_bootstrap_rule_passes(seeded):
+    deliver(seeded)
+    assert seeded.check().problems() == []
+
+
+def test_removing_a_bootstrap_rule_passes(seeded):
+    seeded.write(PLAN, PLAN_TEXT)
+    deliver(seeded)
+    assert seeded.check().problems() == []
+
+
+def test_a_bootstrap_rule_changed_with_this_runs_origin_passes(seeded):
+    changed = "- **G-plan-3** Run the contract tests of every handler. (retro-3: PROJ-1, PROJ-3)\n"
+    seeded.write(PLAN, PLAN_TEXT + changed)
+    deliver(seeded)
+    assert seeded.check().problems() == []
+
+
+def test_a_changed_rule_that_keeps_a_bootstrap_origin_is_rejected(seeded):
+    seeded.write(PLAN, PLAN_TEXT + BOOTSTRAP_RULE.replace("a changed handler", "every handler"))
+    deliver(seeded)
+    assert reasons(seeded.check()) == ["rule origin must be (retro-3: KEY, KEY): G-plan-3"]
+
+
+def test_a_new_rule_with_a_bootstrap_origin_is_rejected(repo):
+    repo.write(PLAN, new_rule("Add a contract test next to every new API handler.", "bootstrap: README.md"))
+    deliver(repo)
+    assert reasons(repo.check()) == ["rule origin must be (retro-3: KEY, KEY): G-plan-3"]
