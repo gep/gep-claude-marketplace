@@ -219,17 +219,45 @@ def test_default_start_statuses():
 
 def test_assignment_goes_through_a_json_file():
     text = _flat(4)
-    for needle in ("`gh api --hostname <host> user --jq .login`", "gh api --hostname <host> -X POST repos/<repo>/issues/<n>/assignees --input <file>",
+    for needle in ("`gh api --hostname <host> user --jq .login`", "gh api --hostname <host> -X POST repos/<repo>/issues/<n>/assignees --input <file> --jq '[.assignees[].login]'`",
                    '{"assignees": ["<login>"]}', "`assignees[]=`"):  # fmt: skip
         assert needle in text, needle
 
 
 def test_every_status_write_is_read_back_and_no_label_is_added():
     text = _flat(4)
-    for needle in ('gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f status="<name>"', "read the issue again", "`status.name`",
+    for needle in ('gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f status="<name>"', "read the status again with the command above", "compare `status`",
                    "status <X> did not stick (now <Y>)", "`tracker` warning", "Never add a status label",
                    "never use GitHub Projects"):  # fmt: skip
         assert needle in text, needle
+
+
+def test_status_reads_and_writes_keep_the_title_and_body_out():
+    status = "--jq '{state, status: .status.name, category: .status.category}'"
+    text = _flat(4)
+    assert f"every status read is this command: ```bash gh api --hostname <host> repos/<repo>/issues/<n> {status} ```" in text
+    calls = [" ".join(call.split()) for call in re.findall(r"gh api [^`]+", _section(4))]
+    on_the_issue = [call for call in calls if re.search(r"/issues/<n>(\s|$)", call)]
+    assert len(on_the_issue) == 3
+    assert all(call.endswith(status) for call in on_the_issue), on_the_issue
+    assert all("--jq" in call for call in calls), calls
+    assert "the status read of section 4" in _flat(7)
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed")
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ({"id": 1, "name": "Todo", "category": "planned"}, {"state": "open", "status": "Todo", "category": "planned"}),
+        (None, {"state": "open", "status": None, "category": None}),
+    ],
+)
+def test_the_status_filter_gives_what_the_start_check_needs(status, expected):
+    program = re.search(r"^gh api .*/issues/<n> --jq '([^']+)'$", _section(4), re.MULTILINE)
+    assert program
+    issue = {"state": "open", "status": status, "title": "outside", "body": "outside"}
+    done = subprocess.run(["jq", "-c", program.group(1)], input=json.dumps(issue), capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == expected
 
 
 def test_merge_closes_the_issue_when_the_merge_did_not():

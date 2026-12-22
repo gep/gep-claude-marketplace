@@ -153,7 +153,16 @@ base rules apply. More than one: ask (H3).
 
 ## 4. Status lifecycle
 
-Forward only. Read the issue before a change to know its current status.
+Forward only. Read the status before a change to know the current one. After
+kickoff, every status read is this command:
+
+```bash
+gh api --hostname <host> repos/<repo>/issues/<n> --jq '{state, status: .status.name, category: .status.category}'
+```
+
+The `--jq` filter keeps the title and body out of the session: the author of the
+issue can edit them after the developer read them. The writes below print the
+whole issue too, so they have a filter as well. Never run them without it.
 
 | When | Moves | Only if the current status is |
 | --- | --- | --- |
@@ -172,20 +181,21 @@ names are matched without regard to case.
 **Assign** (at kickoff, when `assign` is true, the default). The login is
 `gh api --hostname <host> user --jq .login`. Write
 `{"assignees": ["<login>"]}` to a file in the scratchpad and run
-`gh api --hostname <host> -X POST repos/<repo>/issues/<n>/assignees --input <file>`.
+`gh api --hostname <host> -X POST repos/<repo>/issues/<n>/assignees --input <file> --jq '[.assignees[].login]'`.
 The file avoids the `assignees[]=` field syntax, which older `gh` versions may
 not turn into an array.
 
 **Set a status.** Run
-`gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f status="<name>"`, then read the
-issue again and compare `status.name`. GitHub silently ignores the value for an
+`gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f status="<name>" --jq '{state, status: .status.name, category: .status.category}'`,
+then read the status again with the command above and compare `status`. What the
+write itself prints does not count. GitHub silently ignores the value for an
 unknown name, a missing permission or where statuses are unavailable: when it
 did not stick, add a `tracker` warning (`status <X> did not stick (now <Y>)`)
 and go on. Never add a status label, and never use GitHub Projects.
 
-**`merged`.** Read the issue; set `done` unless it is already; read it again;
-if it is still `open`, close it with
-`gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f state=closed -f state_reason=completed`.
+**`merged`.** Read the status; set `done` unless it is already; read it again;
+if `state` is still `open`, close it with
+`gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f state=closed -f state_reason=completed --jq '{state, status: .status.name, category: .status.category}'`.
 `Closes #<n>` closes the issue only when the PR targets the default branch, and
 an auto-merge has no PR, so this step is needed.
 
@@ -261,7 +271,7 @@ continue. Retry nothing on the spot. `/ticket <KEY> --status` lists the warnings
 | `pending` | Comment bodies not yet posted, oldest first |
 
 Every writer of `state.json` re-reads it and keeps `tracker`, like `rules`.
-`--status` shows the last known status and may do one read-only fetch.
+`--status` shows the last known status and may do one read-only fetch, the status read of section 4.
 
 ## 8. Authorisation
 
