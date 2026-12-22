@@ -132,8 +132,8 @@ def test_the_config_line_names_the_outcome_days():
 
 def test_the_skill_uses_every_command_it_needs():
     commands = {argv[0] for doc, argv in invocations("maint") if doc == SKILL.parent.name}
-    # check-claude-md belongs to the CLAUDE.md review, not to the retrospective.
-    assert commands == set(MaintCli.COMMANDS) - {"check-claude-md"}
+    # check-claude-md belongs to the CLAUDE.md review, not to the retrospective, which does not run the audit yet.
+    assert commands == set(MaintCli.COMMANDS) - {"check-claude-md", "audit"}
     assert any("--retro" in argv for _, argv in invocations("guidance"))
     assert any(argv[:2] == ["--maint", "retro"] for _, argv in invocations("launch"))
     assert ["due", "--kind", "retro", "--fetch", "--cwd", "x"] in [argv for _, argv in invocations("maint")]

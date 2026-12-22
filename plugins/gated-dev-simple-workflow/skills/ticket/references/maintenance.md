@@ -7,7 +7,8 @@ window, a committed **log** and a local **state** of past runs, the
 **launcher** that opens a session in its own worktree, and the config keys)
 and, in [The CLAUDE.md review](#the-claudemd-review), what the `claude-md` kind
 does, and in [the retrospective session](#retrospective-session) what the
-`retro` kind does. Nothing here runs by
+`retro` kind does. [The audit](#the-audit) says which
+steps of the pipeline changed something lately. Nothing here runs by
 itself: [Scheduling](#scheduling) says what starts a session. The
 deterministic part is `scripts/maint.py` and `scripts/gated_dev/maint/`; the
 launch is `launch.py --maint KIND`. The stage agents never read this file.
@@ -140,7 +141,8 @@ longer.
 
 Started as `bash scripts/run.sh scripts/maint.py <command> [options]` (plugin
 root), from any directory inside the repository (`--cwd DIR` picks one). JSON
-lines on stdout, diagnostics on stderr. Exit 0; exit 1 with
+lines on stdout (`audit` prints a Markdown table instead), diagnostics on
+stderr. Exit 0; exit 1 with
 `{"outcome": "error", "message": ...}` (invalid log, unknown commit, busy
 lock, git failure); exit 2 with `{"outcome": "usage", "message": ...}` (no or
 unknown command, unknown kind, missing or inapplicable option, bad value).
@@ -154,12 +156,71 @@ unknown command, unknown kind, missing or inapplicable option, bad value).
 | `pr --kind K --url URL` | Remembers the PR of the current run (the entry must be committed before the PR exists, so `record` cannot take the URL). | `command`, `kind`, `prUrl`. |
 | `check-claude-md [--report PATH] [--budget N] [--base-commit SHA]` | The deterministic check of a CLAUDE.md review, see [The CLAUDE.md review](#the-claudemd-review). Exit 0 for `ok`, 1 for `rejected` or an error. | One document: `outcome` (`ok`, `rejected`), `baseRef`, `baseCommit`, `budget`, `targets`, `missingTargets`, `changed`, `changedTargets`, `problems` (`file`, `reason`, `detail`), `report` (`path`, `missingSections`) and `prBody`. |
 | `status` | One line per kind. | `kind`, `enabled`, `log` (last entry), `state` (`launch`, `finished`, `covered`, `prUrl`), `running`, `staleLaunch`, `prOpen`. |
+| `audit [--window N]` | What each stage, mode and tier of the finished tickets changed, see [The audit](#the-audit). `N` is a positive integer (default 10). | A Markdown table, not JSON. Errors are JSON as for every command. |
 | `telemetry --kind K --outcome delivered\|no-change\|failed [--delivery pr\|merge] --corpus FILE --base-commit SHA` | Sends the anonymous event of the closing session, once, to the collector of the `telemetry` config ([config.md](config.md#telemetry)); does nothing while telemetry is off. `delivered` needs `--delivery`. A failed send is one `warning:` line and exit 0. Exit 1 outside a `maint/<kind>-*` worktree or for an unknown commit. | `command`, `kind`, `outcome` (`sent`, `skipped`, `failed`), `reason`. |
 
-`due`, `corpus`, `status` and `check-claude-md` write nothing, not even the config file;
+`due`, `corpus`, `status`, `audit` and `check-claude-md` write nothing, not even the config file;
 `record`, `finish` and `pr` first complete the config like the launcher does.
 `telemetry` never touches the config; while telemetry is on it writes only its
 sent mark and, at the first send, the install id.
+
+## The audit
+
+`maint.py audit [--window N]` says which steps of the pipeline changed nothing
+lately. It reads the `run.json` of every finished ticket on `origin/<base>`
+(and `design.md` for a ticket whose design stage ran), never the working tree,
+and writes nothing: no log, no state, no config. It switches nothing off. A
+record it cannot read is skipped with one `warning:` line on stderr.
+
+It prints one row per stage, mode and tier that any ticket used:
+
+| Column | Holds |
+| --- | --- |
+| Step | `stage <name>`, `mode <name>` or `tier <name>` |
+| Runs | stage runs; for a mode, the tickets that were in it; for a tier, the dev-stage runs on it |
+| Time | the sum of the stage run times, `<h>h <mm>m` |
+| Tokens in / out | the sum of the recorded tokens |
+| Changed | what the step changed, `-` when not measured |
+| Result | see below |
+
+The time and tokens of a raised ticket count for the mode it ended in; an
+earlier mode gets 0.
+
+**The window.** Per step, the audit takes the newest tickets that ran it until
+they hold `N` runs, and the row covers those tickets only. So a step that
+stopped changing anything is found, even if it did something long ago.
+`no-effect` needs at least `N` runs.
+
+**What counts as a change:**
+
+| Step | Changed | Counted |
+| --- | --- | --- |
+| `stage spec` | `decisions` | decisions raised in the spec stage |
+| `stage design` | `other concept`, `revisions` | a chosen concept other than the recommendation in `design.md`; Revise rounds |
+| `stage review` | `critical`, `important`, `minor`, `rounds` | findings by severity over all rounds; `rounds` is printed and never counts as a change |
+| `stage plan`, `dev`, `fix-review`, `fix-pr` | `-` | not measured |
+| `mode <m>` | `raised from`, `raised to` | raises out of and into the mode |
+| `tier <t>` | `promoted from`, `promoted to`, `demoted from`, `demoted to` | tier moves, with `pawn` below `workhorse` below `godzilla` |
+
+**Results**, the first that applies:
+
+| Result | Means |
+| --- | --- |
+| `not measured` | the step has no measure |
+| `changed` | something above 0 |
+| `unknown` | a record in the window does not say: a version 1 record, a review file that could not be read, or a design without a readable recommendation |
+| `too few runs` | fewer than `N` runs |
+| `no-effect` | at least `N` runs and nothing changed |
+
+For a mode or tier, `no-effect` means it was never raised or promoted (or
+demoted): the choice was never corrected. It does not say that the mode or tier
+is useless.
+
+**Version 1 records** (and records without stage runs) do not say how often a
+stage or tier ran or what it cost. Their decisions, findings, raises and tier
+moves count; runs, time and tokens print `unknown` (or `<number> + unknown`
+next to known ones), and a step whose window holds such a record is never
+`no-effect`. Missing data never counts as zero.
 
 ## Launch
 

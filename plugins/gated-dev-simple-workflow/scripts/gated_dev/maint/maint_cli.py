@@ -6,11 +6,13 @@
     maint.py finish --kind K --outcome no-change|failed [--base-commit SHA]
     maint.py pr --kind K --url URL
     maint.py status
+    maint.py audit [--window N]
     maint.py check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
     maint.py telemetry --kind K --outcome delivered|no-change|failed [--delivery pr|merge] --corpus FILE --base-commit SHA
 
-Every command prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the others one
-document. Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
+Every command but `audit` prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the
+others one document. `audit` prints a Markdown table; it reads the run records of `origin/<base>` and writes nothing.
+Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
 `check-claude-md` exits 1 with `{"outcome": "rejected"}` when the review's change breaks a rule; it writes nothing.
 `telemetry` sends the anonymous event of the closing session once and exits 0, also when the send fails (one `warning:` line
 on stderr); while telemetry is off it does nothing.
@@ -25,6 +27,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from gated_dev.audit.audit_records import AuditRecords
+from gated_dev.audit.scaffolding_audit import ScaffoldingAudit
+from gated_dev.audit.step_audit import StepAudit
 from gated_dev.flow_error import FlowError
 from gated_dev.git_common_dir import GitCommonDir
 from gated_dev.launch.ticket_project import TicketProject
@@ -51,7 +56,7 @@ from gated_dev.watch.pr_client import PrClient
 class MaintCli:
     """Parses the arguments and runs one maintenance command."""
 
-    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md", "telemetry")
+    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "audit", "check-claude-md", "telemetry")
     PLUGIN_JSON = Path(__file__).resolve().parents[3] / ".claude-plugin" / "plugin.json"
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
         "--kind": "kind",
@@ -65,6 +70,7 @@ class MaintCli:
         "--outcome": "outcome",
         "--url": "url",
         "--budget": "budget",
+        "--window": "window",
         "--delivery": "delivery",
         "--corpus": "corpus",
         "--cwd": "cwd",
@@ -78,6 +84,7 @@ class MaintCli:
         "finish": frozenset(("kind", "outcome", "baseCommit", "cwd")),
         "pr": frozenset(("kind", "url", "cwd")),
         "status": frozenset(("cwd",)),
+        "audit": frozenset(("window", "cwd")),
         "check-claude-md": frozenset(("report", "budget", "baseCommit", "cwd")),
         "telemetry": frozenset(("kind", "outcome", "delivery", "corpus", "baseCommit", "cwd")),
     }
@@ -108,6 +115,8 @@ class MaintCli:
                                              end the run in the local state only (the log is not touched)
     pr      --kind K --url URL               remember the PR of the current run
     status                                   last run, running launch and open PR of every kind
+    audit   [--window N]                     what each stage, mode and tier changed, from the run records on
+                                             origin/<base>: a Markdown table, not JSON; writes nothing
     check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
                                              check the CLAUDE.md review's change in this worktree against the merge
                                              base with origin/<base> (or --base-commit); exit 1 when rejected
@@ -118,6 +127,7 @@ class MaintCli:
       --kind K          retro or claude-md
       --fetch           (due) run git fetch origin <base> first; a failure only warns on stderr
       --budget N        lines a target may grow by, net (default 40)
+      --window N        (audit) runs of a step that are looked at and that `no-effect` needs (default 10)
       --cwd DIR         a directory inside the repository (default: current)"""
 
     def __init__(
@@ -214,6 +224,10 @@ class MaintCli:
             if not re.fullmatch(r"[0-9]+", opts["n"]) or int(opts["n"]) < 1:
                 raise LaunchError(f"--n must be a positive integer, got {opts['n']!r}")
             opts["n"] = int(opts["n"])
+        if "window" in opts:
+            if not re.fullmatch(r"[0-9]+", opts["window"]) or int(opts["window"]) < 1:
+                raise LaunchError(f"--window must be a positive integer, got {opts['window']!r}")
+            opts["window"] = int(opts["window"])
         if "budget" in opts:
             if not re.fullmatch(r"[0-9]+", opts["budget"]):
                 raise LaunchError(f"--budget must be a non-negative integer, got {opts['budget']!r}")
@@ -259,6 +273,8 @@ class MaintCli:
         if command == "telemetry":
             return self._telemetry(config, opts, cwd)
         base = BaseBranch(self.root, self.run, project.resolve_base(ticket={}, config=config))
+        if command == "audit":
+            return self._audit(base, config, opts)
         if command == "check-claude-md":
             return self._check_claude_md(base, config, opts, cwd)
         state = self._state()
@@ -356,6 +372,13 @@ class MaintCli:
             since = window["since"]
             document.update({"since": since, "to": end, "tickets": corpus.tickets(since=datetime.fromisoformat(since), to=end)})
         self._emit(document)
+        return 0
+
+    def _audit(self, base: BaseBranch, config: Mapping[str, Any], opts: Mapping[str, Any]) -> int:
+        """Prints the table of the finished tickets on `origin/<base>`; reads only, writes nothing."""
+        tickets = AuditRecords(base, TicketCorpus(base, config["ticketsDir"]), self.err).tickets()
+        for line in ScaffoldingAudit(tickets, opts.get("window", StepAudit.WINDOW)).table().splitlines():
+            self.out(line)
         return 0
 
     def _status(self, due: DueCheck, log: MaintLog, state: MaintState) -> int:
