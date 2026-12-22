@@ -1,15 +1,15 @@
-"""The release headings of the README, compared with the plugin version instead of pinned to a number."""
+"""The release headings of the design history, compared with the plugin version instead of pinned to a number."""
 
 import re
 
 
 class ReleaseNotes:
-    """Finds `### <title> (X.Y.Z, <month year>)` headings in README text and compares them with the plugin version."""
+    """Finds `### <title> (X.Y.Z, <month year>)` headings in Markdown text and compares them with the plugin version."""
 
     VERSION = r"(\d+)\.(\d+)\.(\d+)"
 
-    def __init__(self, readme_text: str, plugin_version: str):
-        self.text = readme_text
+    def __init__(self, text: str, plugin_version: str):
+        self.text = text
         self.current = self._parts(plugin_version)
 
     def heading(self, title: str) -> str:

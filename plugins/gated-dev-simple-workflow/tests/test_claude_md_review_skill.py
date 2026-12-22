@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from gated_dev.maint.maint_cli import MaintCli
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 from gd_testkit.release_notes import ReleaseNotes
 
 AGENT = GD / "agents" / "claude-md-steward.md"
@@ -401,7 +401,7 @@ def test_readme_documents_the_review():
     section = _section(text.replace("### CLAUDE.md review\n", "## CLAUDE.md review\n", 1), "CLAUDE.md review")
     for needle in ("<!-- gated-dev: keep -->", "(binding)", "`--dry-run`", "`--status`", "`claudeMd.delivery: \"pr\"`", "cloud scheduled task", "CI\n  cron job", "report only"):
         assert needle in section, needle
-    assert ReleaseNotes(text, json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]).reached("CLAUDE.md review")
+    assert ReleaseNotes(_text(HISTORY), json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]).reached("CLAUDE.md review")
     assert "`gated-dev-simple-workflow:claude-md-steward`" in text
 
 
