@@ -16,7 +16,7 @@ Usage: `/ticket-retro [--status] [--force] [--dry-run]`.
 - Run the scripts of this plugin with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/<script>"` (Python 3.14+). If one prints `Requires Python 3.14+`, show that line and stop (section 6 says where it asks instead). The scripts print JSON lines on stdout; exit 1 is `{"outcome": "error"}`, exit 2 `{"outcome": "usage"}`: show the message and stop.
 - Commit trailer: end every commit message you write with the `Co-Authored-By` attribution line that your session's instructions specify for commits; without one, add none. "The trailer" below means this line.
 - No tracker and no outside system: the retrospective reads committed files only.
-- `<root>` is the main checkout: the first `worktree` entry of `git worktree list --porcelain`. The config is `<root>/.claude/gated-dev-simple-workflow/config.json` (local, git-ignored; a missing file or key means the default). Read `workflowDir` (default `docs/workflow`), `ticketsDir` (default `docs/tickets`), `retro` (`enabled` `true`, `every` `10`, `autoApply` `true`, `outcomeDays` `14`) and `models.retro` (default `opus`). Invalid JSON: report it and stop.
+- `<root>` is the main checkout: the first `worktree` entry of `git worktree list --porcelain`. The config is `<root>/.claude/gated-dev-simple-workflow/config.json` (local, git-ignored; a missing file or key means the default). Read `workflowDir` (default `docs/workflow`), `ticketsDir` (default `docs/tickets`), `retro` (`enabled` `true`, `every` `10`, `firstAfter` `3`, `autoApply` `true`, `outcomeDays` `14`) and `models.retro` (default `opus`). Invalid JSON: report it and stop.
 - `<scratchpad>` is the scratch directory of this session (never inside a worktree).
 - `<base>`: config `baseBranch`; else the remote default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, strip `origin/`; skip this when the command fails); else `main`.
 - Host (environment only): `orca` when `TERM_PROGRAM=Orca`, or `ORCA_TERMINAL_HANDLE` is set and `TERM_PROGRAM` is not `iTerm.app`; `iterm` when `TERM_PROGRAM=iTerm.app` or `ITERM_SESSION_ID` is set; otherwise `plain` (a cloud task, CI, or another terminal).
@@ -28,13 +28,13 @@ Usage: `/ticket-retro [--status] [--force] [--dry-run]`.
 
 ## 2. Status (read-only)
 
-Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --cwd <root>`. Print the `retro` line of each (last run, running launch, open PR; due, reason, tickets counted, `every`). Nothing else.
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --cwd <root>`. Print the `retro` line of each (last run, running launch, open PR; due, reason, tickets counted, `needed`). Nothing else.
 
 ## 3. Where it runs
 
 - On a branch `maint/retro-*` (`git symbolic-ref --short -q HEAD`) without `--dry-run`: this is the maintenance session; go to section 5.
 - With `--dry-run`, wherever it runs: section 4.
-- Otherwise the command was started by hand and runs, or launches, the session. Unless `--force` is given, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --fetch --cwd <root>`. Not due: print its `reason` (and the count against `every`), say that `/ticket-retro --force` runs it anyway (also with `retro.enabled: false`), and stop. Due, or `--force`:
+- Otherwise the command was started by hand and runs, or launches, the session. Unless `--force` is given, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" due --kind retro --fetch --cwd <root>`. Not due: print its `reason` (and the count against `needed`), say that `/ticket-retro --force` runs it anyway (also with `retro.enabled: false`), and stop. Due, or `--force`:
   - Host `orca` or `iterm`: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" --maint retro --cwd <root>`, print its output (the new tab, worktree and branch) and stop: the retrospective runs in the new tab. A refusal (a retro session is running, or the PR of the last one is open; exit 1): print it and stop. `--force` never overrides a refusal.
   - Host `plain` (headless: a cloud task, a CI job, or no Orca or iTerm2): no tab can be opened, so the retrospective runs in this session, in a worktree of its own. The checkout this session started in is never switched.
     1. Read the `retro` line of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>`: `running` or `prOpen` true: print it and stop, as the launcher would. `--force` never overrides it.
