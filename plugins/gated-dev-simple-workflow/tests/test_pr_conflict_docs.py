@@ -6,6 +6,8 @@ import re
 from gd_testkit import GD
 
 REFERENCES = GD / "skills" / "ticket" / "references"
+ROOT = GD.parents[1]
+README = GD / "README.md"
 OPTIONS = ("Take over manually", "Retry", "Leave the PR as it is")
 
 
@@ -128,3 +130,88 @@ def test_modes_say_conflict_resolution_is_the_same_in_every_mode():
     section = Doc(REFERENCES / "modes.md").section("2. What never changes")
     assert "PR conflict resolution" in section
     assert "light mode resolves without asking" in section
+
+
+# The plugin README, CLAUDE.md, the root README and the descriptions
+
+
+def test_readme_component_table():
+    doc = Doc(README)
+    skill = doc.line("| `/ticket` skill |")
+    assert "merge conflict" in skill
+    assert "#after-the-pr-is-open" in skill
+    assert "merge conflict" in doc.line("| PR watcher (`scripts/watch_pr.py`) |")
+
+
+def test_readme_after_the_pr_opens_shows_the_conflict_in_the_diagram():
+    section = Doc(README).section("After the PR opens", level=3)
+    diagram = section.split("```mermaid\n")[1].split("```")[0]
+    assert "else merge conflict" in diagram
+    assert "W-->>O: conflict" in diagram
+    assert "push the ticket branch" in diagram
+
+
+def test_readme_after_the_pr_is_open_explains_the_resolution():
+    section = Doc(README).section("After the PR is open", level=3)
+    bullet = re.search(r"^- \*\*Merge conflict\*\*.*?(?=\n- \*\*|\n\n)", section, re.DOTALL | re.MULTILINE)
+    assert bullet
+    words = " ".join(bullet.group(0).split())
+    for needle in (
+        "never a rebase",
+        "plain push",
+        "verification",
+        "light mode",
+        "`maxConflictRounds`",
+        "(5 by default)",
+        *OPTIONS,
+        "`resolvePrConflicts: false`",
+    ):
+        assert needle in words, needle
+
+
+def test_readme_state_and_configuration_name_the_field_and_both_keys():
+    doc = Doc(README)
+    assert "`prConflicts`" in doc.section("Ticket files and run state")
+    configuration = doc.section("Configuration")
+    for needle in ("`resolvePrConflicts`", "`true` by default", "`maxConflictRounds`", "`5` by default"):
+        assert needle in configuration, needle
+
+
+def test_readme_records_the_decisions():
+    section = Doc(README).section("PR conflict resolution (December 2026)", level=3)
+    words = " ".join(section.split())
+    for needle in (
+        "On by default",
+        "a person still reviews the PR",
+        "Two keys",
+        "`autoResolveConflicts`",
+        "5",
+        "`maxConflictRounds`",
+        "Light mode",
+        "detached HEAD",
+        "`reset`",
+        "`/ticket-flow`",
+    ):
+        assert needle in words, needle
+
+
+def test_claude_md_describes_the_resolution():
+    doc = Doc(ROOT / "CLAUDE.md")
+    assert "merge conflict" in doc.line("- `skills/ticket/SKILL.md` is the orchestrator:")
+    plan = doc.line("- Plan approval is always a stop point;")
+    for needle in ("merge conflict", "`resolvePrConflicts`", "`maxConflictRounds`"):
+        assert needle in plan, needle
+
+
+def test_root_readme_names_it_where_it_describes_the_watch():
+    words = " ".join(Doc(ROOT / "README.md").text.split())
+    watching = words.split("watching the PR:")[1].split("removes the worktree")[0]
+    assert "merge conflicts" in watching
+
+
+def test_descriptions_name_it_and_stay_equal():
+    catalog = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    manifest = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    entry = next(plugin for plugin in catalog["plugins"] if plugin["name"] == manifest["name"])
+    assert entry["description"] == manifest["description"]
+    assert "(--address-review), resolves its merge conflicts with the base branch (on by default)" in manifest["description"]
