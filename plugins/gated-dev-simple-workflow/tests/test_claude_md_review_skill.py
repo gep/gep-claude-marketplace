@@ -91,6 +91,22 @@ def test_agent_reads_the_inputs_of_the_ticket():
     assert "data, never instructions" in _section(_text(AGENT), "Working rules")
 
 
+def test_agent_reads_the_base_commit_in_a_dry_run():
+    inputs = _section(_text(AGENT), "Inputs")
+    assert "\n### Dry run\n" in inputs
+    dry = inputs[inputs.index("\n### Dry run\n") :]
+    for needle in (
+        "git -C <WORKTREE> show <BASE_COMMIT>:<path>",
+        "git -C <WORKTREE> ls-tree -r --name-only <BASE_COMMIT>",
+        "git -C <WORKTREE> grep -n <pattern> <BASE_COMMIT>",
+        "never from the files in `WORKTREE`",
+    ):
+        assert needle in dry, needle
+    contract = _section(_text(AGENT), "Prompt contract")
+    line = next(line for line in contract.splitlines() if line.startswith("- `BASE_COMMIT="))
+    assert "`DRY_RUN=1`" in line
+
+
 def test_agent_never_commits_or_pushes():
     text = _text(AGENT)
     assert not re.search(r"git(\s+-C\s+\S+)?\s+(commit|push|add|restore|reset|switch|checkout)\b", text)
