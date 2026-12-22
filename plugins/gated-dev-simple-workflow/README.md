@@ -201,9 +201,6 @@ The run stops for you only at fixed points: blocking spec questions, the
 verification failures, review-loop limits and agent failures. After the plan
 is approved it commits, pushes the ticket branch and opens a PR with `gh`
 (or, with [auto-merge](#auto-merge-no-pr), merges into the base branch).
-It never pushes or merges a `CLAUDE.md` with more than 200 lines, in any mode
-and with no setting to change it: over the limit the dev agent shortens the file
-once, and if it is still too long the run stops and asks.
 
 ### Plan auto-approval
 

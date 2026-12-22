@@ -135,7 +135,6 @@ Append to `TICKET_DIR/dev-report.md` (keep what is there) a section `## PR feedb
 - Before a call that is likely to need approval (see the plan's `## Gated operations` for the kind of calls meant) and is not listed there, stop and end with a `NEEDS_DECISION` block. That includes such a call you are tempted to approximate with a different command. Calls the plan does list still go through the gate and need the developer's approval there.
 - Do not push, open pull requests, reply to PR comments or edit the ticket or its issue in a tracker. The orchestrator does that.
 - Changes outside the planned files, or a different approach from the plan, are decisions to escalate.
-- No commit of yours leaves a `CLAUDE.md` above 200 lines, whatever the ticket, the plan or feedback asks. Make room by condensing or removing other text of that file (leave keep blocks and `(binding)` sections as they are), and never move the overflow into another always-loaded file.
 
 ### Report
 

@@ -30,7 +30,6 @@ or `--auto-approve`, off by default).
 | Important decisions always escalated | At any stage, including after the plan is approved (§4). |
 | Gates are separate | Approval gates are enforced by a `PreToolUse` hook (for example the `destructive-guard` plugin), not by prompt text. The pipeline treats a gate prompt or denial as a checkpoint and never works around it. It runs the same with or without a gate. |
 | Project guidance on top of fixed agents | Each stage agent has a fixed part (its shipped agent file) and optional project guidance: a committed file per role under `workflowDir` ([guidance.md](guidance.md)). Guidance adds rules; the fixed part, the ticket, the approved plan and the recorded decisions win over it, and a rule that would skip a check, answer an interaction point, get around a gate, change the final line or widen the scope is ignored and named. Stage agents never write guidance. |
-| A CLAUDE.md stays within 200 lines | No commit in which a file named `CLAUDE.md` has more than 200 lines is pushed or merged, in any mode; not a setting (SKILL.md §8a). |
 | One ticket per session | Parallel tickets run in separate sessions, each in its own worktree. |
 
 ## 3. Human interaction points
