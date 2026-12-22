@@ -397,11 +397,11 @@ for each issue that is not ready: closed, already in the flow state, a run or a
 `<KEY>/*` branch from an earlier run, a status outside `startFrom`, assigned to
 someone else, or an open native "blocked by" relation.
 
-The flow picks only issues opened by a repository owner, member or
-collaborator, with or without `autoApprovePlan`. Anyone can open an issue on a
-public repository, and its title and body become the ticket the agents follow.
-Other issues are listed with that reason, `flow.py launch` checks the author
-again, and `/ticket GH-<n>` started by hand still runs them.
+The flow picks only issues opened by a repository owner, member or collaborator,
+with or without `autoApprovePlan`. Anyone can open an issue on a public
+repository, and its title and body become the ticket the agents follow. Other
+issues are listed with that reason but without their title, `flow.py launch`
+checks the author again, and `/ticket GH-<n>` started by hand still runs them.
 
 ## Modes
 

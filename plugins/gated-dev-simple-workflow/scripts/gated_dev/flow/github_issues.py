@@ -96,6 +96,10 @@ class GithubIssues:
         association = issue.get("author_association")
         return isinstance(association, str) and association in self.TRUSTED
 
+    def title(self, issue: Mapping) -> str | None:
+        """The title, or None when the driver session must not read it: an untrusted author, or another repository."""
+        return issue.get("title") if self.is_own(issue) and self.trusted(issue) else None
+
     def blockers(self, number: int) -> list[dict]:
         """The native "blocked by" relations of the issue, open and closed."""
         return self._issues(f"issues/{number}/dependencies/blocked_by")
@@ -112,7 +116,7 @@ class GithubIssues:
     # --- the set of a flow ----------------------------------------------------
 
     def source(self, flow_set: GithubFlowSet) -> dict:
-        """`{kind, name, url}` of the set as GitHub names it; raises when it does not exist."""
+        """`{kind, name, url}` of the set as GitHub names it (`title` for a parent issue); raises when it does not exist."""
         found = self._source(flow_set)
         return {"kind": flow_set.kind, "name": found["name"], "url": found["url"]}
 
@@ -124,7 +128,7 @@ class GithubIssues:
 
     def _parent(self, number: int) -> dict:
         issue = self.issue(number)
-        return {"name": issue.get("title"), "url": issue.get("html_url"), "query": f"issues/{number}/sub_issues"}
+        return {"name": self.title(issue), "url": issue.get("html_url"), "query": f"issues/{number}/sub_issues"}
 
     def _milestone(self, title: str) -> dict:
         found = self._named("milestones?state=all", "title", title)

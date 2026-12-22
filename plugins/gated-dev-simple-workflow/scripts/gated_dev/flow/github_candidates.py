@@ -27,7 +27,10 @@ class GithubCandidates:
         self.issues = issues
 
     def list(self, *, flow_set: GithubFlowSet, config: Mapping, state: FlowState) -> list[dict]:
-        """Every issue of the set, in pick order, each with `ready` and the `reason` it is not ready."""
+        """Every issue of the set, in pick order, each with `ready` and the `reason` it is not ready.
+
+        The driver session reads this list, so `title` is None for an untrusted author and for another repository.
+        """
         return [self._entry(issue, config, state) for issue in self.issues.members(flow_set)]
 
     def check_author(self, number: int) -> None:
@@ -47,7 +50,7 @@ class GithubCandidates:
         return {
             "key": self.issues.key(issue),
             "number": issue["number"],
-            "title": issue.get("title"),
+            "title": self.issues.title(issue),
             "url": issue.get("html_url"),
             "author": self._author(issue),
             "association": issue.get("author_association"),
