@@ -20,6 +20,27 @@ CLI_SECTION = re.search(r"^## `guidance\.py`\n.*?(?=^## )", GUIDANCE, re.DOTALL 
 WORKFLOW_DIR = "docs/workflow"
 
 
+class DeveloperShell:
+    """Runs the documented block as pasted into a plain shell: no `CLAUDE_PLUGIN_ROOT`, and `gh` is a recording stub."""
+
+    def __init__(self, tmp_path, repo):
+        self.repo = repo
+        self.gh = FakeBin(tmp_path / "fake")
+        self.gh.add("gh")
+        self.env = {
+            **os.environ,
+            **GitRepo.git_env(tmp_path),
+            "PATH": f"{self.gh.path}{os.pathsep}{os.environ['PATH']}",
+            "GATE_INFRA_PYTHON": sys.executable,
+        }
+        self.env.pop("CLAUDE_PLUGIN_ROOT", None)
+
+    def run(self, script):
+        for placeholder, value in (("<base>", "main"), ("<workflowDir>", WORKFLOW_DIR), ("<plugin>", str(GD))):
+            script = script.replace(placeholder, value)
+        return subprocess.run(["bash", "-c", script], cwd=self.repo, env=self.env, capture_output=True, text=True, check=False)
+
+
 def section():
     found = re.search(rf"^### {HEADING}\n.*?(?=^##+ |\Z)", CLI_SECTION, re.DOTALL | re.MULTILINE)
     assert found, f"no '### {HEADING}' in the guidance.py section"
@@ -54,30 +75,44 @@ def test_the_documented_git_commands_bring_only_the_guidance_files_to_a_branch(t
     assert GitRepo.git(repo, "status", "--porcelain").splitlines() == [" M README.md", "?? notes.txt"]
 
 
+def test_the_documented_block_runs_to_the_pr_in_a_plain_shell(tmp_path):
+    origin = tmp_path / "origin.git"
+    repo = GitRepo.init_repo(tmp_path / "repo", origin=origin)
+    assert GuidanceCliRunner().run("init", "--cwd", str(repo))[0] == 0
+    (repo / "README.md").write_text("# demo\nmine\n")
+    (repo / "notes.txt").write_text("unrelated\n")
+    shell = DeveloperShell(tmp_path, repo)
+
+    proc = shell.run(block())
+
+    assert proc.returncode == 0, proc.stderr
+    pushed = GitRepo.git(origin, "diff", "--name-only", "main", "docs/guidance-files").splitlines()
+    assert pushed == sorted(f"{WORKFLOW_DIR}/guidance/{role}.md" for role in ("spec", "design", "plan", "dev", "review"))
+    assert GitRepo.git(repo, "status", "--porcelain").splitlines() == [" M README.md", "?? notes.txt"]
+    assert [call["argv"] for call in shell.gh.calls("gh")] == [["pr", "create", "--base", "main", "--fill"]]
+
+
+def test_the_reference_says_what_to_put_for_each_placeholder():
+    intro = section().split("```bash", 1)[0]
+    for placeholder in set(re.findall(r"<\w+>", block())):
+        assert f"`{placeholder}`" in intro, placeholder
+
+
 def test_the_documented_block_stops_when_the_branch_already_exists(tmp_path):
     origin = tmp_path / "origin.git"
     repo = GitRepo.init_repo(tmp_path / "repo", origin=origin)
     GitRepo.git(repo, "branch", "docs/guidance-files")
     assert GuidanceCliRunner().run("init", "--cwd", str(repo))[0] == 0
     head = GitRepo.git(repo, "rev-parse", "HEAD")
-    fake = FakeBin(tmp_path / "fake")
-    fake.add("gh")
-    env = {
-        **os.environ,
-        **GitRepo.git_env(tmp_path),
-        "PATH": f"{fake.path}{os.pathsep}{os.environ['PATH']}",
-        "CLAUDE_PLUGIN_ROOT": str(GD),
-        "GATE_INFRA_PYTHON": sys.executable,
-    }
+    shell = DeveloperShell(tmp_path, repo)
 
-    script = block().replace("<base>", "main").replace("<workflowDir>", WORKFLOW_DIR)
-    proc = subprocess.run(["bash", "-c", script], cwd=repo, env=env, capture_output=True, text=True, check=False)
+    proc = shell.run(block())
 
     assert proc.returncode != 0
     assert "already exists" in proc.stderr
     assert GitRepo.git(repo, "rev-parse", "HEAD") == head
     assert GitRepo.git(origin, "branch", "--list", "docs/guidance-files") == ""
-    assert fake.calls("gh") == []
+    assert shell.gh.calls("gh") == []
 
 
 def test_the_reference_says_what_a_later_change_does_differently():

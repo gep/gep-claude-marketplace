@@ -117,14 +117,19 @@ When it created a file, it also prints the next step on stderr.
 The files `init` creates are ordinary uncommitted files of the checkout it ran
 in. A ticket reads the copy in its own worktree, which starts from the base
 branch, so guidance counts only once it is on the base branch. Bring it there
-on a branch of its own, outside a ticket run. In the main checkout, with
-`<base>` the base branch (`baseBranch`, by default the default branch of
-`origin`):
+on a branch of its own, outside a ticket run. Run the block in the main
+checkout, in a plain shell, after replacing the placeholders:
+
+- `<base>`: the base branch (`baseBranch`, by default the default branch of
+  `origin`).
+- `<plugin>`: the absolute path of this plugin's directory, the one that holds
+  `scripts/run.sh` (for an installed plugin, below `~/.claude/plugins/cache/`).
+- `<workflowDir>`: the configured `workflowDir` (default `docs/workflow`).
 
 ```bash
 git fetch origin <base> &&
 git switch --no-track -c docs/guidance-files origin/<base> &&
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" init &&
+bash "<plugin>/scripts/run.sh" "<plugin>/scripts/guidance.py" init &&
 git add -- <workflowDir>/guidance &&
 git commit -m "docs: add the guidance files of the stage agents" -- <workflowDir>/guidance &&
 git push -u origin docs/guidance-files &&
