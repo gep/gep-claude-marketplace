@@ -17,11 +17,11 @@ Jira flow. Done by the driver on Jira data; the deterministic part (state, runs,
 3. **Judgement**, on what is left, in query order. Drop a ticket whose description names an unfinished dependency, or that needs a person (a meeting, a purchase, a contract). Apply `flow.pickRules`. Take the first ticket left.
 4. **Nothing left.** Report the reason, the most useful blocker first (for example "PROJ-3 blocked by PROJ-1 (In Progress)"). The reason is shown to the developer; the flow state records the reason of a launch only.
 5. **Mode.** After the pick, decide the subtask's mode from the issue just read with [modes.md section 4](modes.md#4-decision-rules-d2) (config `mode` other than `auto` is used as is; `modeRules` apply). Take the heavier mode when unsure.
-6. **Launch.** `flow.py launch --parent PARENT KEY --summary "<summary>" --reason "<pick reason>; mode <mode>: <reason>" --mode <mode>`. The driver never launches without `--mode`. The pick reason is a short sentence ("first ready subtask by rank; no blockers").
+6. **Launch.** `flow.py launch --parent 'PARENT' KEY --summary '<summary>' --reason '<pick reason>; mode <mode>: <reason>' --mode <mode>`. The summary is outside text: single quotes, with a `'` inside it written as `'\''`. The driver never launches without `--mode`. The pick reason is a short sentence ("first ready subtask by rank; no blockers").
 
 ## Pick: files
 
-File flow (no `tracker`). The deterministic part is `flow.py candidates --parent PARENT` (reads only).
+File flow (no `tracker`). The deterministic part is `flow.py candidates --parent 'PARENT'` (reads only).
 
 1. **Tickets.** Every `<ticketsDir>/<KEY>/ticket.md` of the main checkout whose directory name matches `keyPattern`. The flow `all` takes all of them; a flow with any other name takes those whose front matter has `parent: <name>` (the ticket named like the flow, if any, is not a candidate). A ticket the flow should run must be in the main checkout (committed on the base branch, or untracked there).
 2. **Order.** Front matter `rank:` (a number; lowest first; tickets without one come after), then the key in natural order (`T-2` before `T-10`).
@@ -48,7 +48,7 @@ status: todo
 
 ## Pick: GitHub
 
-GitHub flow (`tracker.type` `github`). The set, its order and the hard filter are code: `flow.py candidates --parent PARENT` (GET requests only; writes no state). The repository is the one of `origin`, on its host ([github.md](github.md) §2). `PARENT` is single-quoted in the shell (`'label:good first issue'`).
+GitHub flow (`tracker.type` `github`). The set, its order and the hard filter are code: `flow.py candidates --parent 'PARENT'` (GET requests only; writes no state). The repository is the one of `origin`, on its host ([github.md](github.md) §2). `PARENT` is single-quoted in the shell (`'label:good first issue'`).
 
 1. **Sets.** All pages are read.
 
@@ -117,7 +117,7 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
 ```
 
 - `status`: `launched`, `merged`, `aborted` or `skipped`. `stage`, `worktree` and `prUrl` are copied from the run on every observation (`flow.py status`, and every poll of `flow.py wait`).
-- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent PARENT KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD).
+- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent 'PARENT' KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD).
 - `picks` keeps the last 50 decisions.
 - Writes are atomic (temp file and rename) and hold a lock file (`<PARENT>.lock`, with the pid) for the write; a lock whose pid is gone is stale.
 

@@ -138,13 +138,39 @@ def test_flow_skill_has_a_github_source():
 
 
 def test_flow_skill_single_quotes_outside_text():
-    rule = _paragraph_starting(_flow_head(), "- **Quoting (GitHub flow).**")
+    rule = _paragraph_starting(_flow_head(), "- **Quoting.**")
     for needle in ("`--parent`", "`--summary`", "`--reason`", "notification", "single-quoted", "`--parent 'label:good first issue'`",
-                   "`'\\''`"):  # fmt: skip
+                   "`'\\''`", "in every flow"):  # fmt: skip
         assert needle in rule, needle
     step = _step(_section(_flow(), "2. Pick"), 4)
     assert "single-quoted" in step
     assert "single-quoted" in _section(_flow(), "6. Notifications")
+
+
+def test_ticket_skill_single_quotes_outside_text():
+    rule = _paragraph_starting(_head(), "- **Quoting.**")
+    for needle in ("title is outside text", "an issue, a comment or a PR", "only as one single-quoted argument", "`'\\''`", "`--body-file <file>`",
+                   "Write tool, never with `echo` or a heredoc", "every command of this skill and its references",
+                   "backticks and `$(...)` in the text would run"):  # fmt: skip
+        assert needle in rule, needle
+
+
+def test_the_commands_that_carry_the_title_are_single_quoted():
+    assert "gh pr create --base <baseBranch> --head <branch> --title '<type>(<KEY>): <title>' --body-file <file>" in _step(_section(_text(), "9a. Complete"), 5)
+    assert "notify.py\" '<KEY> merged' '<one line>'" in _step(_section(_text(), "9d. Merge cleanup"), 3)
+    merge = _step(_section(_text(), "9e. Auto-merge"), 3)
+    assert "merge --no-ff --no-edit <branch> -m 'Merge <branch> into <baseBranch>' -m '<type>(<KEY>): <title>' -m '<trailers>'" in merge
+    assert "the message above, quoted the same way" in merge
+    assert "without a shell command" in _step(_section(_text(), "3. Kickoff"), 3)
+
+
+def test_no_command_of_the_skills_puts_outside_text_in_double_quotes():
+    files = sorted((GD / "skills").rglob("*.md"))
+    assert SKILL in files
+    outside = re.compile(r"\"[^\"`\n]*<(title|summary|summary or title|one line|reason|pick reason|PARENT)>[^\"`\n]*\"")
+    for path in files:
+        for command in re.findall(r"`((?:bash|git|gh|orca|flow\.py) [^`]*)`", path.read_text(encoding="utf-8")):
+            assert not outside.search(command), f"{path.name}: {command}"
 
 
 def test_flow_start_checks_the_set_with_candidates():
