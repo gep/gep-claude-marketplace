@@ -4,17 +4,16 @@ None
 
 ## Important
 
-- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:348 — the PR is opened with `--title "<type>(<KEY>): <title>"` (the merge of section 9e, line 402, passes the same text with `-m`); with a GitHub tracker `<title>` is the issue title, outside text (any author for a hand-started `/ticket GH-<n>`), so backticks or `$(...)` in it run in the orchestrator's shell, a risk this branch names and guards against in the `/ticket-flow` skill ("Quoting") but not here — add the same rule to "Rules that hold everywhere" (a title or other ticket text enters a shell command only as one single-quoted argument, `'` written as `'\''`, or through a file), write both commands that way and pin it with a test in `tests/test_github_skill.py`.
+None
 
 ## Minor
 
-- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:131 — the `state.tracker` field list for `state.json` names `repo` for GitHub but not `host`, which `github.md` sections 2 and 7 require and every `gh api --hostname` call uses — add `host`.
-- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:348 — in a fork with an `upstream` remote, `gh pr create` without `--repo` can open the PR upstream, where `Closes #<n>` names the upstream issue of that number — write `Closes <repo>#<n>` (`state.tracker.repo`) when the PR's repository differs from it (also `github.md` section 5).
-- plugins/gated-dev-simple-workflow/skills/ticket-flow/SKILL.md:35 — a GitHub flow runs `candidates`, and stops on an error or an empty set, before the mode flags of step 4, so `--status`, `--skip` and `--retry` need GitHub to be reachable and the set to be non-empty, although the `flow.py` commands behind them do not — skip the `candidates` check for these three flags.
-- plugins/gated-dev-simple-workflow/skills/ticket/references/github.md:156 — the status reads after kickoff (before a change, read back, `merged`) have no `--jq`, so the whole issue, body included, enters the orchestrator session each time, also a body its outside author edited after the developer read it — read with `--jq '{state, status: .status.name}'` there.
+- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:45 — section 0 step 4 runs the tracker checks for every mode, so with a GitHub tracker the read-only `/ticket GH-<n> --status` stops when `gh` cannot reach GitHub, while `/ticket-flow --status` no longer needs it — skip the check for `--status` with a GitHub tracker and show the last known status from `state.tracker`.
+- plugins/gated-dev-simple-workflow/skills/ticket/references/github.md:67 — the intake read of the blockers has no `--paginate`, so blockers beyond GitHub's first page of 30 are missing from `ticket.md` (the flow reads all pages) — read `dependencies/blocked_by?per_page=100` with `--paginate`, keeping the same `--jq` filter.
+- plugins/gated-dev-simple-workflow/scripts/gated_dev/flow/github_candidates.py:59 — `title` is withheld for an issue of another repository, but its label names, text set in that repository, are still printed into the driver session — print `labels` as `[]` when `is_own` is false.
 
 ## Guidance applied
 
 None
 
-VERDICT: CHANGES_REQUIRED
+VERDICT: PASS
