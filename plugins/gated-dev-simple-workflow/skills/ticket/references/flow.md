@@ -97,3 +97,12 @@ A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `d
 | `error` | `gh` or git failed 5 polls in a row, or the state is unreadable (exit 1) | none; the line has `message` |
 
 The driver relaunches with `launch.py --resume KEY`, which refuses a key without a run instead of starting it again. At most 3 relaunches per ticket; the next one comes back once with `capped: true` and is then left alone.
+
+The driver sends a desktop notification for a `stale` run, a failed launch, a ticket left after its relaunch cap, and when nothing is ready while nothing runs; `GATED_DEV_NOTIFY=0` turns it off. Closing the driver session stops the wait; running `/ticket-flow` again for the same flow continues from the saved state.
+
+## Known limits
+
+- Run one driver session for each parent. The lock is held for each state write, not for a whole driver session, so it does not stop a second driver for the same parent from picking the same ticket.
+- A "nothing ready" pick is reported in chat with its reason, but the flow state does not record it. Only launch reasons are recorded.
+- A lost PR watch (its session was closed while the PR was open) is reopened with `launch.py --resume`, which resumes the run and restarts the watch, and refuses a ticket whose run is gone instead of starting it again. After 3 relaunches the ticket is left to you.
+- Not decided yet: whether an open PR should hold a slot (today it frees one), whether the driver moves the parent issue, and the relaunch cap of 3 (a constant, not a setting).
