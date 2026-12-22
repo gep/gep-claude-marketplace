@@ -15,13 +15,15 @@ Decisions made with the user while porting it:
   something to work around. It does not call into the other plugin and
   hard-codes no path into it (the optional gate dry-run was removed in
   1.1.0).
-- **Files by default, Jira optional.** The ticket is
+- **Files by default, a tracker optional.** The ticket is
   `<ticketsDir>/<KEY>/ticket.md`, and the key is free-form. The first port
   ruled out any tracker (2026-11-19). That was reversed on 2026-11-21: with
   `tracker` in `.claude/gated-dev-simple-workflow/config.json`, the orchestrator fetches the issue
   into `ticket.md` and moves it through its statuses using the session's own
-  Jira tools. The stage agents stay tracker-free either way. Other tracker
-  steps go into `orchestratorRules` (one section per pipeline event).
+  Jira tools. The stage agents stay tracker-free either way. GitHub issues
+  became a second tracker type in December 2026
+  ([GitHub tracker](#github-tracker-december-2026)). Other tracker steps go into
+  `orchestratorRules` (one section per pipeline event).
 - **Orca and iTerm2 are supported**, as well as plain `git worktree`. The
   skill detects the host and adopts a linked worktree it was opened in. The
   launcher opens one session per ticket.
@@ -886,6 +888,44 @@ Which stages, tiers and modes still change something: `maint.py audit`, and
   unknown.
 - **A suggestion that would lower a mode stays in the report.** The check of the
   config proposals refuses it on purpose, and it is not loosened.
+
+### GitHub tracker (December 2026)
+
+GitHub issues are a second tracker type, on the same level as Jira. The
+orchestrator reads and writes them with `gh api` (see
+[github.md](../skills/ticket/references/github.md), numbered like `jira.md`), so
+no newer `gh` and no GitHub MCP server is needed. Recorded decisions:
+
+- **Native status only.** The run sets GitHub's native issue status, assigns,
+  posts `Pipeline:` comments and closes the issue after the merge. Each status
+  write is read back, and a miss is a warning. No status labels, no GitHub
+  Projects.
+- **Native relations only.** "Blocked by" and parent come from issue
+  dependencies and sub-issues; task lists and body text are not parsed.
+- **Three flow sets:** the sub-issues of a parent, a milestone, a label.
+- **Trusted comments.** Only comments of owners, members and collaborators are
+  copied into `ticket.md`; the filter is part of the `gh` command, so other
+  text never reaches the session.
+- **Trusted titles of related issues.** The parent and the blockers are read
+  without their body, and `ticket.md` names one without its title when its
+  author is not an owner, member or collaborator or it is in another
+  repository: such a title can change after a maintainer linked the issue.
+- **Trusted authors in the flow.** `/ticket-flow` picks only issues opened by
+  an owner, member or collaborator. `/ticket GH-<n>` started by hand runs any
+  issue, because a person chose it.
+
+The set, its order, the hard filter and the author rule are code
+(`gated_dev/flow/`), tested with a fake `gh`: the rule that keeps outside text
+away from the agents must not depend on the driver following its instructions,
+so `flow.py launch` checks the author again. The repository is always the one of
+`origin`, because the `{owner}/{repo}` placeholders of `gh` can resolve to an
+`upstream` remote. Every call names the host of `origin` (`gh api --hostname`),
+because `gh` otherwise asks its default host, where another repository can have
+the same name.
+
+The automated tests never write to GitHub. A live run is a manual acceptance
+step in a sandbox repository: one `/ticket GH-<n>` and one
+`/ticket-flow label:<name> --dry-run`.
 
 ### PR conflict resolution (December 2026)
 

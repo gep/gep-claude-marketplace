@@ -78,7 +78,7 @@ one is reported as ignored.
 | --- | --- | --- |
 | `ticketsDir` | `docs/tickets` | Repo-relative directory of the ticket directories. A ticket's files live in `<ticketsDir>/<KEY>/`. |
 | `workflowDir` | `docs/workflow` | Repo-relative, committed directory of the project's workflow files; the stage agents' project guidance lives in `<workflowDir>/guidance/<role>.md` (see [guidance.md](guidance.md)). The maintenance sessions write `maint/`, `retro/`, `claude-md/`, `bootstrap/` and `config-proposals.json` there. Stage agents never change these or `guidance/`; any other file there, such as a report a ticket asks for, is an ordinary path. A config error when it is absolute or escapes the repo, lies inside `.claude/gated-dev-simple-workflow/` (git-ignored), or is equal to `ticketsDir`, inside it or contains it (the two directories must not contain each other, so a ticket directory never lies under `workflowDir`). A trailing `/` is dropped. |
-| `keyPattern` | `^[A-Za-z][A-Za-z0-9._-]*$`; with a `tracker`, `^[A-Z][A-Z0-9]*-\d+$` | Regex a ticket key must match. Keys never contain `/` or `..`. |
+| `keyPattern` | `^[A-Za-z][A-Za-z0-9._-]*$`; with a `tracker`, `^[A-Z][A-Z0-9]*-\d+$` (`jira`) or `^GH-\d+$` (`github`) | Regex a ticket key must match. Keys never contain `/` or `..`. |
 | `baseBranch` | remote default branch, else `main` | Branch new ticket branches start from and PRs target (or auto-merge merges into). A ticket's front matter `base:` overrides it. |
 | `setupCommand` | none | Run once in a new worktree (for example a dependency install). Failure: H6. |
 | `formatCommand` | none | Formatter; the files to format are appended. Passed to the dev agent as `FORMAT_CMD=`. |
@@ -87,7 +87,7 @@ one is reported as ignored.
 | `devTier` | `auto` | Developer tier: `auto` (the planner picks per ticket), `godzilla`, `workhorse` or `pawn`. A fixed tier skips the planner's choice. |
 | `models` | `spec: sonnet`, `design: opus`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku`, `retro: opus`, `claudeMd: sonnet`, `bootstrap: opus` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `retro`, `claudeMd` and `bootstrap` are the models of the [maintenance sessions](#maintenance), which are sessions, so `haiku` and any `claude-...haiku...` id are rejected for them. `models.dev` was replaced by the three tier keys and stops with an error. |
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
-| `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Only Jira is supported; see [Tracker: Jira](#tracker-jira). |
+| `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Jira and GitHub issues are supported; see [Tracker: Jira](#tracker-jira) and [Tracker: GitHub](#tracker-github). |
 | `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
 | `autoMerge` | `false` | `true`: no PR. After the review the run merges the ticket branch into the base branch it was created from (one `--no-ff` merge commit with the trailer `Ticket-Merge: <KEY>`, pushed to `origin/<base>` with a plain push; the local base branch is fast-forwarded when that is safe), then closes as after a PR merge: tracker to Done, notification, worktree removed, branch kept. A light run is raised to medium so the review runs (R5). A conflict (unless `autoResolveConflicts` is on), a failing verification of the merge result or a rejected push asks Open a PR instead · Take over manually (or Retry) · Abort; nothing is forced. Shown at H2. `/ticket <KEY> --auto-merge` (and `launch.py --auto-merge`) turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 9e. |
 | `autoResolveConflicts` | `false` | Only matters when the run auto-merges. `true`: a merge conflict is resolved in the merge commit without asking, keeping the intent of both sides; the plan's verification always runs on the result before the push, and the resolved paths are named in the merge commit, `state.json` and the final report. It still asks when the two sides contradict each other or the resolution needs an escalated decision. Read at the time of the conflict, so turning it on and running `/ticket <KEY> --resume` is enough. Shown at H2. Must be a boolean; no command-line flag. See SKILL.md section 9e. |
@@ -98,7 +98,7 @@ one is reported as ignored.
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
 | `design` | `{when: auto, paths: [], rules: [], systemDocs: [], mockups: true, autoApprove: false}` | Steers the optional design stage (UI/UX concepts you choose from at H8); entries override one by one. See [Design](#design). |
-| `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent; see [Flow](#flow). |
+| `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent, or the sub-issues, milestone or label of GitHub; see [Flow](#flow). |
 | `retro` | `{"enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
 | `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
 | `bootstrap` | `{"prs": 30}` | The cold-start bootstrap (`/ticket-init`); see [Maintenance](#maintenance). |
@@ -125,7 +125,7 @@ tokens, no client of its own); behaviour is described in
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `type` | required | Only `jira`. Any other value stops the run. |
+| `type` | required | `jira` here, or `github` ([Tracker: GitHub](#tracker-github)). Any other value stops the run. |
 | `site` | the only site the tools can reach; otherwise kickoff asks once and suggests setting the key | Jira site host name. |
 | `statuses.inProgress` / `.inReview` / `.done` | `In Progress` / `In Review` / `Done` | Target status names, matched without regard to case. `inReview: null` skips that step (for workflows without In Review). |
 | `startFrom` | any status in Jira's To Do category | Statuses kickoff may move to In Progress. |
@@ -138,6 +138,54 @@ tokens, no client of its own); behaviour is described in
 - `keyPattern` defaults to `^[A-Z][A-Z0-9]*-\d+$` (Jira keys such as `PROJ-1`).
 - `orchestratorRules` may not have a `## intake` section when a `tracker` is
   set, because the tracker does the intake. That is a config error.
+
+## Tracker: GitHub
+
+Opt-in, like Jira: the ticket is a GitHub issue of the repository of `origin`,
+with the key `GH-<n>`. The orchestrator uses `gh` only (installed and
+authenticated; no GitHub MCP server); behaviour is described in
+[github.md](github.md).
+
+```json
+"tracker": {
+  "type": "github",
+  "statuses": { "inProgress": "In progress", "inReview": "In review", "done": "Done" },
+  "startFrom": ["Backlog", "Todo"],
+  "assign": true,
+  "comments": true,
+  "baseFromParent": "feature/{parent}/*"
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `type` | required | `github`. |
+| `statuses.inProgress` / `.inReview` / `.done` | `In progress` / `In review` / `Done` | Native issue status names to set, matched without regard to case. `inReview: null` skips that step. |
+| `startFrom` | every status of category `backlog` or `planned` except the status `Draft`, or no status | Statuses kickoff may move to In progress, and the ones `/ticket-flow` picks from. An issue without a status always counts as one of them. |
+| `assign` | `true` | Assign the issue to the `gh` user at kickoff. |
+| `comments` | `true` | Post the `Pipeline:` comments. Status changes happen either way. |
+| `baseFromParent` | unset | Branch glob containing `{parent}`, replaced by the parent issue's `GH-<n>`. Matching as for Jira. |
+
+- There is no `site` key: the repository is the one of `origin`, read on the
+  host of its URL (an SSH host alias is resolved), never on another host. An
+  unknown sub-key or a wrong type stops the run with a message.
+- `keyPattern` defaults to `^GH-\d+$`. `/ticket` also takes `12`, `#12` and the
+  issue URL and turns them into `GH-12`.
+- The status is GitHub's native issue status, a public preview. GitHub silently
+  ignores a status it cannot set (an unknown name, a missing permission, or
+  where statuses are unavailable), so each write is read back and one that did
+  not stick is a `tracker` warning, not a stop. No status labels, no GitHub
+  Projects.
+- A merged PR, or an auto-merge, sets Done and closes the issue when it is
+  still open. The PR body carries `Closes #<n>`
+  (`Closes <owner>/<repo>#<n>` when the PR goes to another repository, for
+  example the upstream of a fork).
+- `orchestratorRules` may not have a `## intake` section, as with Jira.
+- `/ticket-flow` takes one of three sets: `GH-<n>` (the sub-issues of an issue),
+  `milestone:<title>` or `label:<name>`
+  ([flow.md](flow.md#pick-github)). It picks only issues opened by a repository
+  owner, member or collaborator, with or without `autoApprovePlan`;
+  `/ticket GH-<n>` started by hand runs an issue by any author.
 
 ## Modes
 
@@ -212,8 +260,10 @@ the run with a message (`launch.py --ensure-config` reports it).
 ## Flow
 
 Optional, for `/ticket-flow` (pick rules and state: [flow.md](flow.md)). Without
-a `tracker` the flow takes the ticket files of `ticketsDir`; `jql` then has no
-use, and setting it is a config error.
+a `tracker` the flow takes the ticket files of `ticketsDir`; with a Jira tracker
+the subtasks of a parent; with a GitHub tracker the sub-issues of an issue
+(`GH-<n>`), a milestone (`milestone:<title>`) or a label (`label:<name>`).
+`jql` belongs to the Jira flow; setting it otherwise is a config error.
 
 ```json
 "flow": {
@@ -232,7 +282,7 @@ use, and setting it is a config error.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max` | `1` | Runs holding a slot at once. 1 to 10. |
-| `jql` | `parent = {parent} ORDER BY Rank ASC` | Jira flow only. Candidate query; must contain `{parent}`. The order is the base priority. |
+| `jql` | `parent = {parent} ORDER BY Rank ASC` | Jira flow only. Candidate query; must contain `{parent}`. The order is the base priority. With a GitHub tracker, setting it is a config error. |
 | `pickRules` | `[]` | Extra plain-language rules for the judgement step of the pick. |
 | `pollSeconds` | `60` | Poll interval of `flow.py wait`. 15 to 3600. |
 | `staleHours` | `3` | A slot-holding run whose `state.json` has not changed for this long is reported once. |
@@ -408,7 +458,7 @@ a proposal again, delete its entry from the answers file.
 ## The ticket file
 
 `<ticketsDir>/<KEY>/ticket.md`, written by the developer (or by `/ticket`
-from a pasted description), or, with a `tracker`, generated from Jira. The first `# ` heading is the title; it names
+from a pasted description), or, with a `tracker`, generated from the issue. The first `# ` heading is the title; it names
 the branch (`<KEY>/<slug>`) and the PR. Optional front matter:
 
 ```markdown
@@ -421,9 +471,10 @@ base: release/2.x
 Users want to export a report ... (free text: goal, context, links, notes)
 ```
 
-With a `tracker`, kickoff generates the file from the Jira issue. Its front
-matter has `tracker: jira`, `url`, `type`, `status`, `parent` and `fetchedAt`,
-plus `base` when `baseFromParent` found a branch. The orchestrator uses only
+With a `tracker`, kickoff generates the file from the issue. Its front matter
+has `tracker: jira`, `url`, `type`, `status`, `parent` and `fetchedAt`, or, for
+GitHub, `tracker: github`, `url`, `type`, `labels`, `status`, `parent` and
+`fetchedAt`, plus `base` when `baseFromParent` found a branch. The orchestrator uses only
 `base:`, `design:` (`true` or `false`, see [Design](#design)) and `tracker:`; the rest is for readers. A file-based `/ticket-flow`
 also reads `parent:`, `rank:`, `blockedBy:` and `status:` ([flow.md](flow.md#pick-files)). A hand-written file with no
 `tracker:` key is kept only if the developer chooses that at kickoff.
@@ -436,7 +487,7 @@ into the ticket worktree, and it is committed there with the spec and plan.
 
 | File | Written by | Committed |
 | --- | --- | --- |
-| `ticket.md` | developer / kickoff, or generated from Jira | at plan approval |
+| `ticket.md` | developer / kickoff, or generated from the tracker (Jira or GitHub) | at plan approval |
 | `spec.md` | spec agent | at plan approval |
 | `design.md`, `design/` | designer (optional stage) | at plan approval |
 | `plan.md` | planner | at plan approval |

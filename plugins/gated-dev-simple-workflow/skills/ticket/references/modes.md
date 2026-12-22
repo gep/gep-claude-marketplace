@@ -58,9 +58,10 @@ In every mode:
   light mode resolves without asking too, with the plan's verification as the
   only check, and has the same limit of `maxConflictRounds`.
 - Stage agents stay file-based and tracker-free. Tracker steps
-  ([jira.md](jira.md)) run at the same events; an event of a stage that does
-  not run in the mode (`spec-done` outside heavy, `review-done` in light) does
-  not happen; `design-done` happens only when a design ran.
+  ([jira.md](jira.md) or [github.md](github.md)) run at the same events; an
+  event of a stage that does not run in the mode (`spec-done` outside heavy,
+  `review-done` in light) does not happen; `design-done` happens only when a
+  design ran.
 - Each stage agent gets its `model` from `models` explicitly, whatever the
   session model is.
 
