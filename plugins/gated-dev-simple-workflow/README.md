@@ -1010,45 +1010,6 @@ findings.
 The decisions behind each feature, and what was tried before them, are in
 [docs/history.md](docs/history.md). Read it before you change the plugin.
 
-### Cold-start bootstrap (December 2026)
-
-A fresh install had no guidance until the first retrospective, which came after
-ten finished tickets. Decisions:
-
-- **Scripts decide, the agent proposes.** The due rule, the collection of the
-  merged PRs, the check of the result and the writing of config values are
-  scripts with tests; `ticket-bootstrap` only reads and proposes, and the skill
-  launches, delivers and asks.
-- **A third maintenance kind, not a second mechanism.** `bootstrap` uses the
-  same launcher, log, state and refusals. It runs once: only the committed log
-  says that it ran, so a PR closed without a merge does not block a new run.
-- **A new origin.** `(bootstrap: <path or #PR>, ...)` names the evidence.
-  `guidance.py check` tests its format only, so a file moved later is no problem
-  at a ticket kickoff; whether the evidence exists is checked by the session's
-  `check --bootstrap`.
-- **Always a PR.** Nothing has tested these rules yet, so the run never merges
-  into the base branch, whatever `autoMerge` or `retro.autoApply` say.
-- **PR text is untrusted.** On a public repository anyone can comment, and the
-  text reaches an agent that writes rules for later agents. It is marked as
-  data, an outsider's comment is never the only evidence, the two commands for
-  the config never come from PR text, the forbidden list runs on every new rule,
-  and the result is only a PR. The list catches obvious wording only, so the
-  developer's review is the real safeguard. No author name is collected.
-- **Config needs a choice.** The question comes after the PR exists, and only
-  the selected keys are written; the report records what was proposed, not what
-  was applied.
-- **The first retrospective after `retro.firstAfter` tickets (3).** This changes
-  existing installs: a project without a retrospective entry gets its first one
-  after 3 tickets instead of 10, and one with `retro.every` 1 or 2 waits for 3
-  unless it sets `firstAfter`.
-- **The retrospective owns bootstrap rules.** It may change or remove them like
-  its own, so a seeded rule that does not help goes away.
-- **A hint, not a start.** `/ticket` and `/ticket-flow` name `/ticket-init` in
-  one line; nothing starts a bootstrap by itself.
-- **Limits.** A headless run records no launch, so two parallel starts in plain
-  terminals are not refused as running. `gh pr list` picks by creation date, so
-  the PRs read are the most recently created merged ones.
-
 ## Requirements
 
 `git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook; optional `notify-send` (Linux) for notifications (silent without Python).
