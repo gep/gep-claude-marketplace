@@ -9,3 +9,8 @@
 
 - Question: branch conflicts with origin/main (issue 65) in marketplace.json and plugin.json: how to handle it before the PR?
 - Answer: merge origin/main into the ticket branch; keep main's versions and this branch's descriptions; verify again, then open the PR
+
+## 2026-12-22T10:13:59Z (addressing_review)
+
+- Question: PR #78 comment "I don't need all those complex changes. Only pipeline and retrospective agent should be affected": how far to cut it back?
+- Answer: Rule plus line count: keep only a short rule in /ticket and its stage agents, a plain shell line count before each push or merge (over 200: shorten, else stop and ask), and the line in the retrospective agent. Remove the Python class, both maint.py changes, the CLAUDE.md review changes, the CI step, the root CLAUDE.md rule and most docs and tests. This replaces the parts of spec.md and plan.md that ask for them.
