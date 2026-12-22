@@ -561,6 +561,18 @@ def test_invalid_tracker_config_exits_1(tmp_path):
     assert "tracker.type" in r.stderr
 
 
+@pytest.mark.parametrize(("tracker", "status"), [({"type": "github"}, 0), ({"type": "github", "site": "acme.example.net"}, 1)])
+def test_ensure_config_with_a_github_tracker(tmp_path, tracker, status):
+    p = LaunchProject(tmp_path, config={"tracker": tracker})
+    r = p.launch("--ensure-config")
+    assert r.status == status, r.stderr
+    if status:
+        assert "config.json: tracker has unknown key \"site\"" in r.stderr
+    else:
+        written = json.loads((p.root / ".claude" / "gated-dev-simple-workflow" / "config.json").read_text())
+        assert written["tracker"] == tracker
+
+
 def test_flow_jql_without_tracker_exits_1(tmp_path):
     p = LaunchProject(tmp_path, config={"flow": {"jql": "parent = {parent}"}})
     r = p.launch("--dry-run", "PROJ-7", host=ORCA)

@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.design_config import DesignConfig
 from gated_dev.launch.launch_naming import LaunchNaming
+from gated_dev.launch.tracker_config import TrackerConfig
 from gated_dev.launch_error import LaunchError
 from gated_dev.maint.maint_kinds import MaintKinds
 from gated_dev.maint.maint_settings import MaintSettings
@@ -46,9 +47,6 @@ class TicketProject:
     }
     # Models of sessions (not subagents): haiku is refused, like for `modes.*.session`.
     SESSION_MODEL_KEYS = frozenset(MaintKinds.MODEL_DEFAULTS)
-    TRACKER_KEY_PATTERN = r"^[A-Z][A-Z0-9]*-\d+$"
-    TRACKER_KEYS = frozenset(("type", "site", "statuses", "startFrom", "assign", "comments", "baseFromParent"))
-    TRACKER_TYPES = frozenset(("jira",))
     FLOW_KEYS = frozenset(("max", "jql", "pickRules", "pollSeconds", "staleHours", "lostWatchMinutes", "remoteControl"))
     FLOW_DEFAULTS: ClassVar[dict[str, Any]] = {
         "max": 1,
@@ -65,8 +63,6 @@ class TicketProject:
         "medium": {"session": "sonnet"},
         "light": {"session": "sonnet"},
     }
-    DEFAULT_STATUSES: ClassVar[dict[str, str]] = {"inProgress": "In Progress", "inReview": "In Review", "done": "Done"}
-    _SITE = re.compile(r"[A-Za-z0-9.-]+")
 
     def __init__(self, root: str | Path, run: ProcessRunner.Run = ProcessRunner.default_run) -> None:
         self.root = root
@@ -185,12 +181,12 @@ class TicketProject:
         if not isinstance(tickets_dir, str) or not tickets_dir or TicketProject._outside_repo(tickets_dir):
             raise LaunchError(f"{file}: ticketsDir must be a relative path inside the repo")
         workflow_dir = TicketProject._read_workflow_dir(raw.get("workflowDir"), tickets_dir, file)
-        tracker = TicketProject._read_tracker(raw.get("tracker"), file)
+        tracker = TrackerConfig(raw.get("tracker"), file).checked()
         remote_control = LaunchNaming._first(raw.get("remoteControl"), True)
         if not isinstance(remote_control, bool):
             raise LaunchError(f"{file}: remoteControl must be true or false")
         flow = TicketProject._read_flow(raw.get("flow"), file, tracker, remote_control)
-        default_pattern = TicketProject.TRACKER_KEY_PATTERN if tracker else TicketProject.DEFAULT_KEY_PATTERN
+        default_pattern = TrackerConfig.KEY_PATTERNS[tracker["type"]] if tracker else TicketProject.DEFAULT_KEY_PATTERN
         try:
             key_pattern = re.compile(LaunchNaming._first(raw.get("keyPattern"), default_pattern))
         except (re.error, TypeError) as error:
@@ -309,54 +305,6 @@ class TicketProject:
         return {**TicketProject.MODEL_DEFAULTS, **raw}
 
     @staticmethod
-    def _read_tracker(raw: Any, file: Path) -> dict | None:
-        """The checked, normalised `tracker` config, or None when it is not set."""
-        if raw is None:
-            return None
-        if not isinstance(raw, dict):
-            raise LaunchError(f"{file}: tracker must be an object")
-        for k in raw:
-            if k not in TicketProject.TRACKER_KEYS:
-                raise LaunchError(f'{file}: tracker has unknown key "{k}"')
-        if "type" not in raw:
-            raise LaunchError(f"{file}: tracker.type is required")
-        if raw["type"] not in TicketProject.TRACKER_TYPES:
-            raise LaunchError(f"{file}: tracker.type {LaunchNaming._json(raw['type'])} is not supported (only jira)")
-        site = raw.get("site")
-        if site is not None and not (isinstance(site, str) and TicketProject._SITE.fullmatch(site)):
-            raise LaunchError(f"{file}: tracker.site must be a host name without scheme or path")
-        given = raw.get("statuses", {})
-        if not isinstance(given, dict):
-            raise LaunchError(f"{file}: tracker.statuses must be an object")
-        for k in given:
-            if k not in TicketProject.DEFAULT_STATUSES:
-                raise LaunchError(f'{file}: tracker.statuses has unknown key "{k}"')
-        statuses = {**TicketProject.DEFAULT_STATUSES, **given}
-        for k, v in statuses.items():
-            if not (v is None and k == "inReview") and not (isinstance(v, str) and v):
-                raise LaunchError(f"{file}: tracker.statuses.{k} must be a non-empty string")
-        start_from = raw.get("startFrom")
-        if start_from is not None and not (isinstance(start_from, list) and all(isinstance(x, str) and x for x in start_from)):
-            raise LaunchError(f"{file}: tracker.startFrom must be a list of non-empty strings")
-        for flag in ("assign", "comments"):
-            if not isinstance(raw.get(flag, True), bool):
-                raise LaunchError(f"{file}: tracker.{flag} must be true or false")
-        base = raw.get("baseFromParent")
-        if base is not None and not (
-            isinstance(base, str) and "{parent}" in base and LaunchNaming._SAFE_REF.fullmatch(base.replace("{parent}", "PROJ-1").replace("*", "x"))
-        ):
-            raise LaunchError(f"{file}: tracker.baseFromParent must contain {{parent}} and only safe branch characters and *")
-        return {
-            "type": raw["type"],
-            "site": site,
-            "statuses": statuses,
-            "startFrom": start_from,
-            "assign": raw.get("assign", True),
-            "comments": raw.get("comments", True),
-            "baseFromParent": base,
-        }
-
-    @staticmethod
     def _read_flow(raw: Any, file: Path, tracker: dict | None, remote_control: bool = True) -> dict | None:
         """The checked `flow` config with defaults filled in, or None when it is not set.
 
@@ -371,6 +319,8 @@ class TicketProject:
                 raise LaunchError(f'{file}: flow has unknown key "{k}"')
         if tracker is None and raw.get("jql") is not None:
             raise LaunchError(f"{file}: flow.jql needs tracker (without one the flow takes the ticket files of ticketsDir)")
+        if tracker is not None and tracker["type"] == "github" and raw.get("jql") is not None:
+            raise LaunchError(f"{file}: flow.jql needs a jira tracker (with github the flow takes GH-<n>, milestone:<title> or label:<name>)")
         flow = {**TicketProject.FLOW_DEFAULTS, "pickRules": [], **raw}
         if not isinstance(flow["max"], int) or isinstance(flow["max"], bool) or not 1 <= flow["max"] <= 10:
             raise LaunchError(f"{file}: flow.max must be an integer from 1 to 10")
