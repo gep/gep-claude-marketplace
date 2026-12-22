@@ -182,8 +182,14 @@ flowchart TD
     LA --> Q
     Q -->|"no slot / nothing ready"| WT["flow.py wait<br/>(background)"]
     WT -->|"slot freed, lost watch,<br/>stale run"| L
-    Q -->|"nothing left"| E["Done"]
+    WT -->|"new ready ticket<br/>(Jira: time to query)"| L
+    Q -->|"nothing runs, --watch:<br/>wait while idle"| WT
+    Q -->|"nothing left, not watching"| E["Done"]
 ```
+
+While it waits with a free slot, `flow.py wait` also checks the ticket source
+for a new ready ticket. When nothing runs or is in review the flow ends, unless
+it is set to wait while idle ([Running a whole parent](#running-a-whole-parent)).
 
 A run holds a slot from launch until its PR is open (plan approval included);
 `flow.max` sets the number of slots. Flow state lives in the git common dir,
@@ -295,7 +301,10 @@ worktree adopts it.
 ticket.
 
 **File flow (default, no tracker).** The tickets are the
-`<ticketsDir>/<KEY>/ticket.md` files of the main checkout. The optional front
+`<ticketsDir>/<KEY>/ticket.md` files of the main checkout, plus those only on
+`origin/<base>` (merged there and not yet pulled): the flow and the launched
+session read them from `origin`, and your checkout is only fetched, never
+changed. Where the checkout has the file, its copy wins. The optional front
 matter orders and links them:
 
 ```markdown
@@ -313,6 +322,7 @@ status: done          # never picked (also counts as done for blockedBy)
 /ticket-flow                                # every ticket of ticketsDir (the flow "all")
 /ticket-flow export                         # the tickets with parent: export
 /ticket-flow --max 1 --dry-run              # show the pick, launch nothing
+/ticket-flow --watch                        # stay open and wait for new tickets
 ```
 
 A ticket is not picked when it says `status: done`, is already in the flow
@@ -333,6 +343,7 @@ epic, or a story with subtasks) and the flow takes its subtasks:
 /ticket-flow PROJ-100 --status              # launched, skipped and merged tickets, free slots
 /ticket-flow PROJ-100 --skip PROJ-104 needs a vendor contract
 /ticket-flow PROJ-100 --retry PROJ-104      # make a skipped or aborted ticket pickable again
+/ticket-flow PROJ-100 --watch               # stay open and wait for new subtasks
 ```
 
 Each pick opens its own `/ticket <KEY>` session through the launcher, in the
@@ -364,6 +375,19 @@ open an issue on a public repository, and its title and body become the ticket
 the agents follow. Other issues are listed as not ready, without their title;
 `/ticket GH-<n>` started by hand still runs them. Every reason an issue is not
 ready: [flow.md](skills/ticket/references/flow.md#pick-github).
+
+**New tickets while the flow runs.** While a slot is free, the wait checks the
+ticket source every `flow.sourcePollSeconds` (default 300) and wakes the driver
+for a ticket that was added or unblocked. A ticket it already reported or
+passed over does not wake it again, but the next pick still considers it. File
+and GitHub flows are checked by the script. A Jira flow can only be queried by
+the session, so each check costs a turn of the driver session; a longer
+interval costs less.
+
+By default the flow ends once nothing is ready and nothing runs or is in
+review. With `--watch` (one run) or `flow.watchNew: true` it stays open and
+waits for new tickets, and notifies you once when it goes idle and once when it
+picks again. Closing the session is what stops it.
 
 ## Modes
 
@@ -690,6 +714,7 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals       
 | --- | --- |
 | New ticket, Orca, repo registered in Orca | A new Orca worktree on `<KEY>/<slug>` (base: front matter `base:`, `baseBranch`, `origin/HEAD`, `main`), with `ticket.md` and `.claude/settings.local.json` copied in; the session adopts it |
 | New ticket, iTerm2 (or a repo Orca does not know) | The main checkout; the session creates its worktree |
+| New ticket only on `origin/<base>` (no `tracker`) | As a new ticket: title and `base:` come from `origin/<base>` as last fetched, and an Orca worktree gets the `ticket.md`; `--all` does not list it |
 | New ticket without `ticket.md`, `orchestratorRules` set | The main checkout; the session's `intake` rules write the ticket, then it creates its worktree |
 | New issue key (Jira, or `GH-<n>`) without `ticket.md` (`tracker` set) | The main checkout, titled with the plain key; the session fetches the issue and writes `ticket.md`, then creates its worktree |
 | Ticket with a run | Its worktree, with `/ticket <KEY> --resume` (for a finished run, `stage: done`, that restarts the PR watch) |

@@ -14,16 +14,18 @@ Jira flow. Done by the driver on Jira data; the deterministic part (state, runs,
    - it is in the flow state, with any status (`launched`, `merged`, `aborted`, `skipped`);
    - it already has a run that this flow did not launch (started by hand): `flow.py status --candidate KEY` lists it under `foreign`; it is shown, never picked;
    - an `is blocked by` link points to an issue that is not Done. An issue whose PR (or auto-merge) this flow saw merged counts as Done even when Jira has not caught up (the `merged` status in the flow state).
-3. **Judgement**, on what is left, in query order. Drop a ticket whose description names an unfinished dependency, or that needs a person (a meeting, a purchase, a contract). Apply `flow.pickRules`. Take the first ticket left.
+3. **Judgement**, on what is left, in query order. Drop a ticket whose description names an unfinished dependency, or that needs a person (a meeting, a purchase, a contract). Apply `flow.pickRules`. Take the first ticket left. Record each ready ticket this step drops with `flow.py pass --parent 'PARENT' KEY --reason '<why>'`: it only stops wake-ups for that ticket, and the next pick considers it again. A failed launch is recorded the same way, so a timer never retries it.
 4. **Nothing left.** Report the reason, the most useful blocker first (for example "PROJ-3 blocked by PROJ-1 (In Progress)"). The reason is shown to the developer; the flow state records the reason of a launch only.
 5. **Mode.** After the pick, decide the subtask's mode from the issue just read with [modes.md section 4](modes.md#4-decision-rules-d2) (config `mode` other than `auto` is used as is; `modeRules` apply). Take the heavier mode when unsure.
 6. **Launch.** `flow.py launch --parent 'PARENT' KEY --summary '<summary>' --reason '<pick reason>; mode <mode>: <reason>' --mode <mode>`. The summary is outside text: single quotes, with a `'` inside it written as `'\''`. The driver never launches without `--mode`. The pick reason is a short sentence ("first ready subtask by rank; no blockers").
 
 ## Pick: files
 
-File flow (no `tracker`). The deterministic part is `flow.py candidates --parent 'PARENT'` (reads only).
+File flow (no `tracker`). The deterministic part is `flow.py candidates --parent 'PARENT'` (writes no flow state).
 
-1. **Tickets.** Every `<ticketsDir>/<KEY>/ticket.md` of the main checkout whose directory name matches `keyPattern`. The flow `all` takes all of them; a flow with any other name takes those whose front matter has `parent: <name>` (the ticket named like the flow, if any, is not a candidate). A ticket the flow should run must be in the main checkout (committed on the base branch, or untracked there).
+1. **Tickets.** Every `<ticketsDir>/<KEY>/ticket.md` of the main checkout whose directory name matches `keyPattern`, and every one that is only on `origin/<base>` (`<base>` is config `baseBranch`, else the remote default branch, else `main`; a ticket merged there and not yet pulled). The flow `all` takes all of them; a flow with any other name takes those whose front matter has `parent: <name>` (the ticket named like the flow, if any, is not a candidate).
+   - The main checkout's copy wins, also when `origin` differs. An origin-only ticket has `file: null` and `originFile` (`origin/<base>:<path>`) in the output; the launcher and `/ticket` read it there. The main checkout's files, index and HEAD are never changed.
+   - `candidates` fetches the base first. A failed fetch is a warning on stderr and the last fetched refs are used; without an `origin` remote only the main checkout is read.
 2. **Order.** Front matter `rank:` (a number; lowest first; tickets without one come after), then the key in natural order (`T-2` before `T-10`).
 3. **Hard filter.** A ticket is not ready, with the reason shown, when:
    - it cannot be read or has no `# ` title;
@@ -112,18 +114,26 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
   },
   "picks": [
     { "at": "2026-11-22T09:01:00Z", "key": "PROJ-101", "reason": "first ready subtask by rank; no blockers" }
-  ]
+  ],
+  "seen": {
+    "PROJ-102": { "at": "2026-11-22T09:01:00Z", "by": "passed", "reason": "needs a meeting" },
+    "PROJ-103": { "at": "2026-11-22T11:12:00Z", "by": "reported", "reason": "" }
+  },
+  "idleReported": false
 }
 ```
 
 - `status`: `launched`, `merged`, `aborted` or `skipped`. `stage`, `worktree` and `prUrl` are copied from the run on every observation (`flow.py status`, and every poll of `flow.py wait`).
 - A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent 'PARENT' KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD).
 - `picks` keeps the last 50 decisions.
+- `seen`: ready tickets that do not wake a wait again. `by` is `reported` (a wait returned it in `new-ready`) or `passed` (`flow.py pass`: the judgement step dropped it, or its launch failed). It suppresses wake-ups only: `candidates`, `launch` and the pick never read it. `flow.py retry` forgets the key.
+- `idleReported`: `false` while a change to "nothing running or in review" is still to be reported as `idle`.
+- A file of an older version has neither field and loads: `seen` is empty, and `idleReported` is `true` unless a ticket is `launched`.
 - Writes are atomic (temp file and rename) and hold a lock file (`<PARENT>.lock`, with the pid) for the write; a lock whose pid is gone is stale.
 
 ## Wait outcomes
 
-`flow.py wait` prints one line `{outcome, parent, tickets, at}`:
+`flow.py wait` prints one line `{outcome, parent, tickets, at}`. When several are due in one poll it returns the first that applies, in the order of the table:
 
 | Outcome | When | Entries in `tickets` |
 | --- | --- | --- |
@@ -131,15 +141,26 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
 | `lost-watch` | a `done` run, PR open, watch heartbeat older than `flow.lostWatchMinutes` | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
 | `merged-orphan` | PR merged, the run (its worktree) still exists in stage `done` or `addressing_review`, and its watch is gone; never a run that is gone or an auto-merge | as `lost-watch` |
 | `stale` | a slot-holding run unchanged for `flow.staleHours` (once per run; a run waiting for plan approval or for the design choice is never stale) | `key`, `stage`, `idleHours` |
-| `error` | `gh` or git failed 5 polls in a row, or the state is unreadable (exit 1) | none; the line has `message` |
+| `new-ready` | file and GitHub flows, only with a free slot: the source check found ready tickets that are neither in the flow state nor in `seen` (it records them as `reported`) | `key` |
+| `idle-check` | Jira flow, only with a free slot: a source check is due, and only the driver session can query Jira | none |
+| `idle` | nothing runs or is in review (no `launched` ticket, and no merged run still waiting for its cleanup). With watching off whenever that is so; with watching on once for each change to it | none |
+| `error` | `gh` or git failed 5 polls in a row, 5 source checks in a row failed, or the state is unreadable (exit 1) | none; the line has `message` |
+
+**Source check.** While a slot is free, the wait checks the ticket source at most every `flow.sourcePollSeconds` (never less than the poll interval), for the first time one interval after it started. Run polls stay at `flow.pollSeconds`. The file flow fetches the base and reads the ticket files; the GitHub flow reads the issues of the set (GET only, the same hard filter, keys only in the output). A failed check is logged and the wait goes on; failures are counted apart from the failures of the run polls.
+
+**Watching.** `flow.py wait --watch`, or `flow.watchNew: true`, keeps the wait going after `idle` was returned once, also for a flow that has launched nothing yet and has no state file, and for a set with no tickets. Without it a wait needs a flow state and ends with `idle`.
 
 The driver relaunches with `launch.py --resume KEY`, which refuses a key without a run instead of starting it again. At most 3 relaunches per ticket; the next one comes back once with `capped: true` and is then left alone.
 
-The driver sends a desktop notification for a `stale` run, a failed launch, a ticket left after its relaunch cap, and when nothing is ready while nothing runs; `GATED_DEV_NOTIFY=0` turns it off. Closing the driver session stops the wait; running `/ticket-flow` again for the same flow continues from the saved state.
+The driver sends a desktop notification for a `stale` run, a failed launch, a ticket left after its relaunch cap, and when nothing is ready while nothing runs. With watching on, instead of the last one it sends `waiting for new tickets` when the flow goes idle and one notification when it next launches a ticket, once per idle period. `GATED_DEV_NOTIFY=0` turns notifications off. Closing the driver session stops the wait; running `/ticket-flow` again for the same flow continues from the saved state.
 
 ## Known limits
 
 - Run one driver session for each parent. The lock is held for each state write, not for a whole driver session, so it does not stop a second driver for the same parent from picking the same ticket.
 - A "nothing ready" pick is reported in chat with its reason, but the flow state does not record it. Only launch reasons are recorded.
+- A changed text does not wake the flow again: a reported or passed-over ticket stays in `seen` until `flow.py retry`, though the next pick still considers it.
+- A change on `origin` to a ticket file that the main checkout already has (`status: done`, `blockedBy`) is seen only after you update the checkout.
+- A ticket finished outside the flow without `status: done`, whose branch is gone in this clone, counts as ready, also when it is read from `origin`. Mark it `status: done`.
+- There is no maximum idle time: a watching flow waits until you close the driver session.
 - A lost PR watch (its session was closed while the PR was open) is reopened with `launch.py --resume`, which resumes the run and restarts the watch, and refuses a ticket whose run is gone instead of starting it again. After 3 relaunches the ticket is left to you.
 - Not decided yet: whether an open PR should hold a slot (today it frees one), whether the driver moves the parent issue, and the relaunch cap of 3 (a constant, not a setting).

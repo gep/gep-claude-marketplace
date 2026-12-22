@@ -926,3 +926,28 @@ the same name.
 The automated tests never write to GitHub. A live run is a manual acceptance
 step in a sandbox repository: one `/ticket GH-<n>` and one
 `/ticket-flow label:<name> --dry-run`.
+
+### Watching the ticket source (December 2026)
+
+`/ticket-flow` looked only at the runs it had launched, so a ticket added or
+unblocked while it ran waited until the developer started it again. `flow.py
+wait` now checks the source too (`new-ready`, `idle-check`, `idle`; see
+[flow.md](../skills/ticket/references/flow.md#wait-outcomes)). Recorded
+decisions:
+
+- **Opt-in idle.** The source check runs while runs are active or in review.
+  The flow stays open when idle only with `--watch` or `flow.watchNew: true`;
+  otherwise it ends as before.
+- **Timed wake-up** for Jira. The waiter cannot use the session's Jira tools,
+  so it returns `idle-check` every source interval while a slot is free and the
+  driver runs the query. The plugin holds no credentials.
+- **Read from origin.** `candidates`, the launcher and `/ticket` read a
+  `ticket.md` from `origin/<base>` when the main checkout lacks it. The
+  developer's checkout is not changed.
+
+**Wake-ups are suppressed, picks are not.** A ticket the judgement step dropped
+would wake the driver every interval, so the flow state records the keys already
+reported or passed over. Only the wait reads that record: the pick at a flow
+start and on `slot-free` still judges every ready ticket, because a dependency
+named in its text may be done by then, and a ticket that found no free slot must
+not be lost.

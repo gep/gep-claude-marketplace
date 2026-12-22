@@ -1,18 +1,21 @@
-"""Watching the ticket source in the /ticket-flow driver and in /ticket (where the ticket file is read)."""
+"""Watching the ticket source: the /ticket-flow driver, /ticket (where the ticket file is read), the references and the README."""
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
-from gd_testkit import GD
+from gated_dev.flow.flow_cli import FlowCli
+from gd_testkit import GD, HISTORY
 
 FLOW = GD / "skills" / "ticket-flow" / "SKILL.md"
 TICKET = GD / "skills" / "ticket" / "SKILL.md"
+REFERENCES = GD / "skills" / "ticket" / "references"
 
 
-class SkillText:
-    """One skill: its lines, `## ` sections, numbered steps and `- ` bullets."""
+class MarkdownText:
+    """One Markdown file: its lines, `## ` sections, numbered steps and `- ` bullets."""
 
     def __init__(self, path: Path) -> None:
         self.text = path.read_text(encoding="utf-8")
@@ -34,8 +37,11 @@ class SkillText:
         return found.group(1)
 
 
-DRIVER = SkillText(FLOW)
-RUN = SkillText(TICKET)
+DRIVER = MarkdownText(FLOW)
+RUN = MarkdownText(TICKET)
+REFERENCE = MarkdownText(REFERENCES / "flow.md")
+CONFIG = MarkdownText(REFERENCES / "config.md")
+README = MarkdownText(GD / "README.md")
 ORIGIN_SHOW = "git -C <root> show 'origin/<tickets-base>:<ticketsDir>/<KEY>/ticket.md'"
 
 
@@ -134,3 +140,66 @@ def test_ticket_reads_the_file_from_origin_before_pasted_text_and_intake():
 def test_ticket_puts_the_origin_text_in_the_worktree():
     step = RUN.step("3. Kickoff", 6)
     assert "write the text read from `origin/<tickets-base>`" in step
+
+
+@pytest.mark.parametrize("outcome", FlowCli.EXIT)
+def test_the_reference_has_a_row_for_every_wait_outcome(outcome):
+    assert REFERENCE.line(f"| `{outcome}` |", within="Wait outcomes")
+
+
+def test_the_reference_orders_the_outcomes_and_bounds_the_source_check():
+    section = REFERENCE.section("Wait outcomes")
+    rows = [section.index(f"| `{name}` |") for name in ("slot-free", "lost-watch", "merged-orphan", "stale", "new-ready", "idle-check", "idle")]
+    assert rows == sorted(rows)
+    for needle in ("first that applies", "`flow.sourcePollSeconds`", "5 source checks in a row", "waiting for new tickets"):
+        assert needle in section, needle
+
+
+def test_the_reference_documents_origin_only_tickets():
+    section = REFERENCE.section("Pick: files")
+    for needle in ("only on `origin/<base>`", "main checkout's copy wins", "`originFile`", "fetches", "warning", "`flow.py pass"):
+        assert needle in section + REFERENCE.section("Pick"), needle
+    assert "must be in the main checkout" not in REFERENCE.text
+
+
+def test_the_reference_documents_the_new_state_fields():
+    section = REFERENCE.section("Flow state")
+    for needle in ('"seen": {', '"idleReported": false', "`seen`", "`idleReported`", "older version"):
+        assert needle in section, needle
+
+
+def test_the_reference_names_the_limits_of_watching():
+    section = REFERENCE.section("Known limits")
+    for needle in ("changed text", "main checkout already has", "no maximum idle time", "`status: done`"):
+        assert needle in section, needle
+
+
+@pytest.mark.parametrize("key", ["sourcePollSeconds", "watchNew"])
+def test_the_config_reference_has_the_keys(key):
+    assert CONFIG.line(f"| `{key}` |", within="Flow")
+
+
+def test_the_readme_describes_watching():
+    many = README.text.split("### Running many tickets: `/ticket-flow`", 1)[1].split("\n## ", 1)[0]
+    for needle in ("new ready ticket", "idle"):
+        assert needle in many, needle
+    whole = README.section("Running a whole parent")
+    for needle in ("--watch", "`flow.watchNew: true`", "`flow.sourcePollSeconds`", "`origin/<base>`", "turn of the driver session"):
+        assert needle in whole, needle
+    assert "`ticket.md` files of the main checkout. The optional" not in " ".join(whole.split())
+
+
+def test_the_history_records_the_three_decisions():
+    found = re.search(r"^### Watching the ticket source \(December 2026\)\n(.*?)(?=^### |^## |\Z)", HISTORY.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE)
+    assert found
+    notes = " ".join(found.group(1).split())
+    for needle in ("Opt-in idle", "Timed wake-up", "Read from origin", "Wake-ups are suppressed, picks are not"):
+        assert needle in notes, needle
+
+
+def test_the_manifests_say_the_flow_can_wait_for_new_tickets():
+    plugin = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    catalog = json.loads((GD.parents[1] / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    entry = next(p for p in catalog["plugins"] if p["name"] == plugin["name"])
+    assert entry["description"] == plugin["description"]
+    assert "can keep waiting for new tickets" in plugin["description"]
