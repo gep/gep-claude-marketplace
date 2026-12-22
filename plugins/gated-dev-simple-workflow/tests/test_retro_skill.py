@@ -1,7 +1,7 @@
 """The /ticket-retro skill: its maint.py, guidance.py and launch.py commands parse, and the text keeps its contract.
 
 `DOCS` lists every Markdown file whose `maint.py"`, `guidance.py"` and `launch.py" --maint` commands are parsed with
-the real command line parsers; a skill that starts a retrospective adds itself here.
+the real command line parsers; a skill that starts a retrospective adds itself here, and so does `/ticket-init`.
 """
 
 import re
@@ -17,7 +17,7 @@ from gd_testkit import GD
 
 SKILL = GD / "skills" / "ticket-retro" / "SKILL.md"
 AGENT = GD / "agents" / "ticket-retrospective.md"
-DOCS = [SKILL, GD / "skills" / "ticket" / "SKILL.md", GD / "skills" / "ticket-flow" / "SKILL.md"]
+DOCS = [SKILL, *(GD / "skills" / name / "SKILL.md" for name in ("ticket", "ticket-flow", "ticket-init"))]
 # A full command (`.../scripts/maint.py" due ...`); a bare `maint.py due` in prose is a name, not a command.
 SPAN = re.compile(r"(maint|guidance|launch)\.py\"\s+([^`\n]*)")
 OUTCOME_SPAN = re.compile(r"run_record\.py\"\s+(outcome\s+[^`\n]*)")
