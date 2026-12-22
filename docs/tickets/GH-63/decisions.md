@@ -34,3 +34,8 @@
 
 - Question: origin/main gained five merged PRs that conflict with the branch in 8 files; how to handle it?
 - Answer: Merge origin/main into the ticket branch now with a godzilla dev agent, keep the intent of both sides, re-run the full verification, then review the merged result. No rebase, no force push.
+
+## 2026-12-22T16:52:25Z (review)
+
+- Question: origin/main moved again and conflicts in 4 files before review round 3; how to handle it?
+- Answer: Orchestrator, applying the developer's decision of 2026-12-22T15:03:22Z: merge origin/main into the ticket branch with a godzilla dev agent, verify, then review the merged result.
