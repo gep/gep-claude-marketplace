@@ -2,15 +2,16 @@
 
 ## Critical
 
-None
+- plugins/gated-dev-simple-workflow/skills/ticket/references/guidance.md:127 — the documented block does not work as written (AC2): `CLAUDE_PLUGIN_ROOT` is not set in the developer's shell, so since the `&&` chaining of `899b3cd` the `init` line always fails (`bash: /scripts/run.sh: No such file or directory`, exit 127, reproduced in a scratch repository where `init` had already run); nothing is added, committed or pushed, the developer is left on `docs/guidance-files`, and a second paste stops at `git switch` because the branch now exists; `tests/test_guidance_init_docs.py:69` sets the variable and so hides it — write the line with `<plugin>` as the README does and say next to `<base>` what to put there (or drop the line from the block), and add a test that runs the whole block to the end without `CLAUDE_PLUGIN_ROOT` with `gh` stubbed.
 
 ## Important
 
-- plugins/gated-dev-simple-workflow/skills/ticket/references/guidance.md:126 — the block does not stop when `git switch` fails, and line 144 ("A later change by hand takes the same way") leads straight to that: `docs/guidance-files` still exists after the first use, so `git switch -c` fails, the following `git commit` lands on the current branch (for example `main`) and `git push -u origin docs/guidance-files` pushes the old branch (reproduced in a scratch repository); a refused switch because `origin/<base>` already has one of the untracked files ends the same way — say to stop at the first failing command (or chain the lines after `git switch` with `&&`) and, for a later change, to use a branch name that does not exist yet (and a commit message that fits a change), keeping `tests/test_guidance_init_docs.py` in step.
+None
 
 ## Minor
 
-- plugins/gated-dev-simple-workflow/skills/ticket/references/guidance.md:127 — this block is for the developer to run, but `CLAUDE_PLUGIN_ROOT` is not set in their shell, so the `init` line fails as written when pasted (harmless when `init` already ran) — say next to `<base>` what to put there (the plugin directory, `<plugin>` as in the README).
+- plugins/gated-dev-simple-workflow/skills/ticket/references/guidance.md:135 — the bullet names two reasons for `git switch` to fail, but it also refuses when an uncommitted change would be overwritten by `origin/<base>` (the case of "other uncommitted changes" on a checkout behind the base branch) — add that third reason.
+- plugins/gated-dev-simple-workflow/tests/test_guidance_init_docs.py:23 — `section()` and `block()` are module-level helper functions, against the class rule of `CLAUDE.md` (other test files here do the same, and the plan asked for plain functions) — optionally move them into one helper class.
 
 ## Guidance applied
 
