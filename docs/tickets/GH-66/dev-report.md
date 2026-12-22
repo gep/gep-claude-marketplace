@@ -95,3 +95,32 @@ Run at `7f2e01d`.
 ## Guidance applied
 
 None
+
+## PR feedback round 1
+
+The developer chose "rule plus line count" (`decisions.md`). It replaces the parts of `spec.md` and `plan.md` that asked for the removed code; the sections above describe the branch before this round.
+
+- Item `7946645485`: commit `d438eb5`.
+  - Restored to `343943d`: the root `CLAUDE.md`, the CI workflow, the CLAUDE.md review (steward agent, skill, `claude_md_check.py`), `maint_cli.py`, `maintenance.md` and their tests. Removed `claude_md_limit.py` and its test.
+  - Kept: the retrospective agent line and the sentence in both plugin descriptions. No version changed.
+  - Reduced: one bullet in each dev agent and in the reviewer (the planner bullet was already one sentence), a section `8a` in `/ticket` with a `git grep -c` count before each push or merge, three sentences in the README, one row in `pipeline-spec.md`, and a 65-line `test_claude_md_limit_text.py`.
+  - Against `343943d`, outside `docs/`: 12 files, 89 lines added.
+
+Choices and consequences:
+
+- The feedback item of section `8a` has the id `claude-md-limit`; a second limit fix on the same branch uses `claude-md-limit-2`, because a dev agent skips an id that a `PR-Fix:` trailer already names.
+- With auto-merge, the limit fix commit is not reviewed again before it reaches the base branch.
+- The CLAUDE.md review has no limit of its own any more, although the retrospective line says it applies notes only within 200 lines. A review that grows a file past 200 is only caught by the next `/ticket` run.
+- The count does not cover a `CLAUDE.md` that is a symlink.
+
+Verification (run at `d438eb5`):
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 2828 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: passed.
+- `jq -e . .claude-plugin/marketplace.json`: exit 0.
+- `git grep -c '' HEAD -- ':(glob)**/CLAUDE.md'` (replaces `maint.py check-claude-md-limit`, which no longer exists): `HEAD:CLAUDE.md:104`.
+
+## Guidance applied
+
+None
