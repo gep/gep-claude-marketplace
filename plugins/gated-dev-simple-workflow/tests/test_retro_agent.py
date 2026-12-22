@@ -23,6 +23,7 @@ CONTRACT_LINES = (
     "- `REPORTS_DIR=<abs>`",
     "- `MAINT_LOG=<abs>` (optional)",
     "- `OUTCOMES=<abs>` (optional)",
+    "- `AUDIT=<abs>` (optional)",
     "- `PROPOSALS=<abs>` (optional)",
     "- `CONFIG=<abs>` (optional)",
     "- `REPORT=<abs>`",
@@ -37,6 +38,7 @@ REPORT_HEADINGS = (
     "## Patterns",
     "## Effect of earlier rules",
     "## Changes",
+    "## Scaffolding",
     "## Config proposals",
     "## Notes for the CLAUDE.md review",
     "## Not changed",
@@ -251,3 +253,37 @@ def test_the_proposals_file_is_writable_and_the_config_is_not():
 def test_the_check_retry_keeps_the_proposals_section_in_step():
     line = next(line for line in _section("Prompt contract").splitlines() if line.startswith("- `CHECK_OUTPUT=<abs>`"))
     assert "`## Config proposals`" in line
+
+
+def _scaffolding() -> str:
+    """The report's `## Scaffolding` item with its indented rules."""
+    match = re.search(r"^- `## Scaffolding`:.*\n(?:  .*\n)*", _section("Your task"), re.MULTILINE)
+    assert match
+    return match.group(0)
+
+
+@pytest.mark.parametrize(
+    "needle",
+    (
+        "one item per `no-effect` row of `AUDIT`",
+        "the step, its runs, time and tokens",
+        "a proposal the developer can judge",
+        "Rows with another result are not listed",
+        "`_None._` without such a row or without `AUDIT`",
+        "nothing is switched off",
+        "also goes to `PROPOSALS` and `## Config proposals`",
+        "a rule that lowers a mode, `mode`, `modes`, or dropping a stage or tier",
+        "stays in this section only",
+        "never evidence for a guidance rule that skips a stage, a review or a check",
+        "does not say that the mode or tier is useless",
+    ),
+)
+def test_scaffolding_rules(needle):
+    assert needle in _scaffolding(), needle
+
+
+def test_the_audit_line_says_what_it_covers():
+    line = next(line for line in _section("Prompt contract").splitlines() if line.startswith("- `AUDIT=<abs>`"))
+    for needle in ("`maint.py audit`", "not only this window", "A missing line means no audit"):
+        assert needle in line, needle
+    assert "`AUDIT`" in _section("Your task").split("###", 1)[0]

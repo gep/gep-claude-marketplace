@@ -132,8 +132,8 @@ def test_the_config_line_names_the_outcome_days():
 
 def test_the_skill_uses_every_command_it_needs():
     commands = {argv[0] for doc, argv in invocations("maint") if doc == SKILL.parent.name}
-    # check-claude-md belongs to the CLAUDE.md review, not to the retrospective, which does not run the audit yet.
-    assert commands == set(MaintCli.COMMANDS) - {"check-claude-md", "audit"}
+    # check-claude-md belongs to the CLAUDE.md review, not to the retrospective.
+    assert commands == set(MaintCli.COMMANDS) - {"check-claude-md"}
     assert any("--retro" in argv for _, argv in invocations("guidance"))
     assert any(argv[:2] == ["--maint", "retro"] for _, argv in invocations("launch"))
     assert ["due", "--kind", "retro", "--fetch", "--cwd", "x"] in [argv for _, argv in invocations("maint")]
@@ -339,3 +339,38 @@ def test_the_dry_run_shows_the_proposed_change():
 
 def test_the_pr_body_has_the_config_proposals():
     assert "`## Config proposals`" in _section("8b. PR")
+
+
+def test_the_pr_body_has_the_scaffolding_between_changes_and_config_proposals():
+    pr = _section("8b. PR")
+    assert pr.index("`## Changes`") < pr.index("`## Scaffolding`") < pr.index("`## Config proposals`")
+
+
+def test_section_0_says_the_audit_prints_a_table():
+    line = next(line for line in _section("0. Rules").splitlines() if "maint.py audit" in line)
+    assert "Markdown table instead of JSON" in line
+
+
+def test_the_session_runs_the_audit_before_the_agent_and_never_stops_on_it():
+    session = _section("5. Session input")
+    step = next(line for line in session.splitlines() if line.startswith("7. "))
+    assert 'run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" audit --cwd <wt>`' in step
+    assert "<scratchpad>/retro-<n>/audit.md" in step
+    assert "`<audit>`" in step
+    assert "`Requires Python 3.14+`" in step
+    assert "`audit skipped (<message>)`" in step
+    assert "no `AUDIT` line" in step
+    assert "never a stop" in step
+
+
+def test_the_prompt_passes_the_audit_after_the_outcomes():
+    block = _section("6. Agent and check")
+    assert "\nOUTCOMES=<outcomes>\nAUDIT=<audit>" in block
+
+
+def test_the_dry_run_passes_the_audit_of_the_main_checkout():
+    dry = _section("4. Dry run")
+    assert "section 5 step 7 with `--cwd <root>`" in dry
+    assert "D/audit.md" in dry
+    assert "AUDIT=D/audit.md" in dry
+

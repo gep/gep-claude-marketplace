@@ -495,18 +495,24 @@ The session:
    <KEY>` (reverted, follow-up fixes and CI after the merge, for
    `retro.outcomeDays` days) and saves the lines as `outcomes.json` in the
    scratchpad; a ticket that fails gives one warning and `null`, never a stop.
+   It also saves the table of `maint.py audit` ([The audit](#the-audit)) as
+   `audit.md` in the scratchpad; a failed audit is one warning, never a stop.
    The agent also gets `PROPOSALS`, the file
    `<workflowDir>/config-proposals.json` of the worktree, and `CONFIG`, the
    config of the main checkout (read only, for the keys a proposal may name).
 2. **Agent.** `ticket-retrospective` (model `models.retro`) reads the window
    from git (the stage times, tokens and `guidance.applied` of version 2 run
-   records, and `outcomes.json` as `OUTCOMES`), writes
-   `<workflowDir>/retro/retro-<n>.md` (sections `Window`, `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Config proposals`, `Notes for the
+   records, `outcomes.json` as `OUTCOMES` and `audit.md` as `AUDIT`), writes
+   `<workflowDir>/retro/retro-<n>.md` (sections `Window`, `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Scaffolding`, `Config proposals`, `Notes for the
    CLAUDE.md review`, `Not changed`) and edits only the files in
    `<workflowDir>/guidance/` and `<workflowDir>/config-proposals.json`, never
    the config. `(manual)` rules are never edited; changes to them are proposals
    in the report. Settings that only the developer may change go to
    `## Config proposals` and the file ([config.md](config.md#config-proposals)).
+   `## Scaffolding` lists the audit's `no-effect` rows with a proposal for each
+   (`_None._` without one). Nothing is switched off; a config change goes only
+   through the config proposals, and a suggestion they refuse (lowering a mode,
+   dropping a stage or tier) stays in that section.
 3. **Check.** `guidance.py check --retro --corpus FILE --report PATH` compares
    the worktree with its merge base on `origin/<base>` and fails on a change
    outside the report, the log, the guidance files and
@@ -529,8 +535,8 @@ The session:
    back to a PR without a question; any other push failure asks **Open a PR
    instead** or **Abort**. `false`: a PR (`maint.py pr` remembers it, so the next
    due check waits for it); no PR watch. The PR body includes the report's
-   `## Config proposals`. Delivery applies no proposal: each clone answers for
-   itself.
+   `## Scaffolding` and `## Config proposals`. Delivery applies no proposal: each
+   clone answers for itself.
 6. **Close.** A notification, then `maint.py telemetry` once (also for an empty
    window and an aborted session; nothing is sent while telemetry is off, and a
    failure is one warning), then the worktree is removed when clean (the branch
