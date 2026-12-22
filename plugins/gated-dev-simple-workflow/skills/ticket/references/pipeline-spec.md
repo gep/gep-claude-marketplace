@@ -24,7 +24,7 @@ or `--auto-approve`, off by default).
 
 | Principle | Meaning |
 | --- | --- |
-| Files between stages | The ticket is `ticket.md`; context passes between stages only through files in the ticket directory and the recorded decisions. An issue tracker (Jira, `tracker` config) is read once at kickoff into `ticket.md` and updated by the orchestrator at fixed events; stage agents never use it. |
+| Files between stages | The ticket is `ticket.md`; context passes between stages only through files in the ticket directory and the recorded decisions. An issue tracker (Jira or GitHub, `tracker` config) is read once at kickoff into `ticket.md` and updated by the orchestrator at fixed events; stage agents never use it. |
 | Project steps are additions | A project can add its own steps at fixed events (`orchestratorRules`). Tracker steps run before the project's rules at the same event. They run in the orchestrator, never in a stage agent, and cannot skip an interaction point or widen what the plan authorises. |
 | Plan approval always required | No product code is written and no gated action is attempted before the plan is approved (H2): by the developer, or by auto-approval when the developer turned it on (`autoApprovePlan`, `--auto-approve`; off by default). Auto-approval falls back to asking when the plan lists gated operations, and is recorded in `decisions.md` and the PR. |
 | Important decisions always escalated | At any stage, including after the plan is approved (§4). |
@@ -60,9 +60,10 @@ a decision of §4 (SKILL.md §9e). Rejecting the plan sends the feedback to the
 planner and H2 is asked again, without a round limit.
 
 With a `tracker`, `/ticket <KEY>` itself authorises reading the issue,
-assigning it, the three forward transitions of `jira.md` §4 and the
-`Pipeline:` comments. Reading and assigning happen before H2. Nothing else in
-the tracker is ever changed.
+assigning it, the three forward transitions of section 4 of its reference
+(`jira.md` or `github.md`) and the `Pipeline:` comments; with GitHub also
+closing the issue after the merge. Reading and assigning happen before H2.
+Nothing else in the tracker is ever changed.
 
 ## 4. Important decisions and `NEEDS_DECISION`
 
@@ -151,7 +152,7 @@ the branch changes files in its `guidance/`, `maint/`, `retro/` or
 `claude-md/` directory, and the reviewer names each such path as a critical
 finding.
 
-With a `tracker` (details in `jira.md`), the orchestrator runs these steps at
+With a `tracker` (details in `jira.md` or `github.md`), the orchestrator runs these steps at
 the stage boundaries. Each posts a `Pipeline:` comment; a failed call is a
 warning and never stops the run.
 
@@ -166,7 +167,7 @@ warning and never stops the run.
 | `review-done` | review exit (not in light unless raised) | yes | none |
 | `pr-opened` | PR opened or reused | yes, with the PR link | to In Review |
 | `pr-feedback-addressed` | end of a round (§5a) | yes | none |
-| `merged` | merge cleanup (PR merged, or auto-merge) | yes, once | to Done |
+| `merged` | merge cleanup (PR merged, or auto-merge) | yes, once | to Done (GitHub: also close the issue if it is still open) |
 | `aborted` | abort | yes | none |
 
 ### 5a. PR follow-up
@@ -315,6 +316,11 @@ rounds and `autoApproved` is true when `design.autoApprove` chose the concept.
 without `mode` counts as `heavy`. `merge.conflictsResolved` exists only when
 the auto-merge resolved conflicts.
 
+With a GitHub tracker, `tracker` is
+`{ "type": "github", "repo": "owner/repo", "url": "...", "status": "In review", "statusAt": "ISO-8601", "pending": [] }`:
+`repo` (the repository of `origin`) instead of `site`, and `status` is `null`
+where the issue has no native status.
+
 `--resume` re-enters the recorded stage from its start, with the recorded
 mode (a `--mode` that differs is refused). Stages are safe to run
 again: they overwrite their own file, and dev skips steps whose `Plan-Step: N`
@@ -424,5 +430,4 @@ of the key, or a usage error, exits 2.
 ## 8. Not in this version
 
 - Running without a developer present, or in CI.
-- Picking the next ticket from a tracker (parent-based picker).
-- Trackers other than Jira.
+- Trackers other than Jira and GitHub.

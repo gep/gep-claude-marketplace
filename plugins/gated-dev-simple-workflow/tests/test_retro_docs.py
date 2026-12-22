@@ -87,7 +87,7 @@ def test_claude_md_lists_the_retrospective():
 def test_docs_use_neutral_ticket_keys():
     for name, text in DOCS.items():
         for key in re.findall(r"\b[A-Z]{2,}-\d+\b", text):
-            assert key.rsplit("-", 1)[0] in {"PROJ", "EXP", "UTF", "ISO", "SHA"}, (name, key)
+            assert key.rsplit("-", 1)[0] in {"PROJ", "EXP", "UTF", "ISO", "SHA", "GH"}, (name, key)
 
 
 def test_plugin_json_and_catalog_agree_on_the_release():
