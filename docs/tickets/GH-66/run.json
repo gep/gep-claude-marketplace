@@ -4,7 +4,7 @@
   "title": "CLAUDE.md never exceeds 200 lines (unbreakable rule)",
   "baseBranch": "main",
   "startedAt": "2026-12-21T21:07:51Z",
-  "completedAt": "2026-12-21T22:28:11Z",
+  "completedAt": "2026-12-22T11:00:28Z",
   "mode": "heavy",
   "modeHistory": [],
   "planAutoApproved": true,
@@ -35,7 +35,7 @@
     }
   ],
   "devTierHistory": [],
-  "reviewRounds": 1,
+  "reviewRounds": 3,
   "findings": [
     {
       "round": 1,
@@ -43,17 +43,32 @@
       "important": 0,
       "minor": 3,
       "verdict": "PASS"
+    },
+    {
+      "round": 2,
+      "critical": 0,
+      "important": 2,
+      "minor": 6,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 3,
+      "critical": 0,
+      "important": 0,
+      "minor": 7,
+      "verdict": "PASS"
     }
   ],
   "decisions": {
-    "count": 2,
+    "count": 4,
     "byStage": {
+      "addressing_review": 2,
       "complete": 1,
       "plan": 1
     }
   },
   "warnings": [],
-  "prFeedbackRounds": 0,
+  "prFeedbackRounds": 1,
   "stages": [
     {
       "stage": "spec",
@@ -115,6 +130,42 @@
       "startedAt": "2026-12-21T21:58:44Z",
       "finishedAt": "2026-12-21T22:14:09Z",
       "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-pr",
+      "round": 1,
+      "startedAt": "2026-12-22T10:14:01Z",
+      "finishedAt": "2026-12-22T10:31:00Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 2,
+      "startedAt": "2026-12-22T10:31:01Z",
+      "finishedAt": "2026-12-22T10:48:17Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 1,
+      "startedAt": "2026-12-22T10:48:55Z",
+      "finishedAt": "2026-12-22T10:55:35Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 3,
+      "startedAt": "2026-12-22T10:55:36Z",
+      "finishedAt": "2026-12-22T10:57:53Z",
+      "model": "sonnet",
       "tier": null,
       "tokens": null
     }
