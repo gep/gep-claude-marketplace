@@ -102,6 +102,54 @@ def test_done_run_without_any_heartbeat_falls_back_to_the_state_file_age(repo):
     assert repo.wait(state)["outcome"] == "lost-watch"
 
 
+@pytest.mark.parametrize(("status", "minutes"), [("asking", 600), ("manual", 600), ("resolving", 120), ("resolving", 179)])
+def test_an_open_pr_conflict_is_not_a_lost_watch(repo, status, minutes):
+    state = repo.state()
+    repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(60), conflict={"status": status, "at": repo.heartbeat(minutes)})
+    repo.launched(state, "PROJ-1")
+    with pytest.raises(FlowWaitStop):
+        repo.wait(state, stale_hours=3, lost_watch_minutes=10)
+    assert repo.saved().tickets["PROJ-1"]["relaunches"] == 0
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        {"status": "resolving", "minutes": 181},
+        {"status": "resolving", "at": "garbage"},
+        {"status": "resolving", "at": "2026-10-22T11:00:00"},  # no time zone: unreadable
+        {"status": "resolving"},
+        {"status": "something-else", "minutes": 1},
+        {"status": ["asking"], "minutes": 1},
+        "asking",
+        None,
+    ],
+    ids=["too-old", "bad-at", "naive-at", "no-at", "unknown-status", "status-not-text", "current-not-an-object", "no-prConflicts"],
+)
+def test_a_conflict_record_that_holds_nothing_is_still_a_lost_watch(repo, conflict):
+    if isinstance(conflict, dict) and "minutes" in conflict:
+        conflict = {"status": conflict["status"], "at": repo.heartbeat(conflict["minutes"])}
+    state = repo.state()
+    repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(60), conflict=conflict)
+    repo.launched(state, "PROJ-1")
+    assert repo.wait(state, stale_hours=3, lost_watch_minutes=10)["outcome"] == "lost-watch"
+
+
+def test_how_long_a_resolution_holds_follows_stale_hours(repo):
+    state = repo.state()
+    repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(60), conflict={"status": "resolving", "at": repo.heartbeat(120)})
+    repo.launched(state, "PROJ-1")
+    assert repo.wait(state, stale_hours=1)["outcome"] == "lost-watch"
+
+
+def test_an_open_conflict_does_not_hide_a_merged_orphan(repo):
+    state = repo.state()
+    repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(60), conflict={"status": "asking", "at": repo.heartbeat(60)})
+    repo.prs[PR] = "MERGED"
+    repo.launched(state, "PROJ-1")
+    assert repo.wait(state)["outcome"] == "merged-orphan"
+
+
 def test_relaunch_cap_reports_once_and_leaves_the_ticket(repo):
     state = repo.state()
     repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(60))
