@@ -124,3 +124,23 @@ Verification (run at `d438eb5`):
 ## Guidance applied
 
 None
+
+## Review fixes round 1
+
+Both `## Important` findings of `review.md`. The minor findings are left as they are.
+
+- `review.md` "skills/ticket/SKILL.md:307: with auto-merge, the limit fix commit is pushed to the base branch without a review": commit `f72e159`. Section 8a now sends an `autoMerge` run through section 8 once the check passes after a fix (the dev run or a hand edit), before anything is merged; a light run is raised to medium first. One test added to `test_claude_md_limit_text.py`; it failed before the edit. This replaces the consequence "not reviewed again" named under PR feedback round 1.
+- `review.md` "plugin.json:4 and marketplace.json:20: the published guarantee is false": commit `c9f572d`. Both descriptions now say "/ticket never pushes or merges a CLAUDE.md over 200 lines: a fixed limit, checked before each of its pushes and merges." No version changed.
+
+Verification (run at `c9f572d`):
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`, split by test file into 6 parallel processes: 2862 passed, 0 failed, 64 deselected.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: passed.
+- `jq -e . .claude-plugin/marketplace.json`: exit 0.
+- `git grep -c '' HEAD -- ':(glob)**/CLAUDE.md'` (replaces `maint.py check-claude-md-limit`): `HEAD:CLAUDE.md:104`.
+- `python3.14 -I release/release.py guard` against the merge base with `origin/main`: no version changes.
+
+## Guidance applied
+
+None
