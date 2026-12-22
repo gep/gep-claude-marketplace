@@ -276,7 +276,7 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "devTierReason": "planner: 6 steps, one schema change already decided",
   "devTierHistory": [{ "from": "pawn", "to": "workhorse", "reason": "tier too low: step 3 needs a choice", "stage": "dev", "at": "ISO-8601" }],
   "decisions": [{ "stage": "plan", "question": "...", "answer": "...", "at": "ISO-8601" }],
-  "warnings": [{ "stage": "dev | dev-tier | guidance", "command": "...", "reason": "...", "file": "docs/workflow/guidance/plan.md (guidance only)", "at": "ISO-8601" }],
+  "warnings": [{ "stage": "dev | dev-tier | guidance | telemetry", "command": "...", "reason": "...", "file": "docs/workflow/guidance/plan.md (guidance only)", "at": "ISO-8601" }],
   "prUrl": null,
   "autoMerge": false,
   "autoMergeSource": "--auto-merge | config | null",
@@ -420,6 +420,20 @@ or a later first-parent commit of the period failed, false when runs exist and
 none failed, `null` when there are none or `gh` is missing or fails (the
 command then prints one `warning:` line on stderr and still exits 0). No merge
 of the key, or a usage error, exits 2.
+
+### Telemetry
+
+Off by default (config key `telemetry`, [config.md](config.md#telemetry)). When
+a run reaches `merged` (SKILL.md section 9d) the orchestrator runs
+`run_record.py telemetry --key <KEY> --cwd <root>`, which sends one anonymous
+event built from the committed `run.json` to the configured collector, at most
+once per run, and does nothing while telemetry is off. A failed send adds one
+`{ "stage": "telemetry", "command", "reason", "at" }` entry to
+`state.warnings`, without the key or the body; the command writes it itself, and
+the orchestrator adds it only when the command could not run. It is never a
+stop or a stage change and is left out of the PR body's `## Skipped checks`.
+`--dry-run` prints the body and writes nothing. `run.json` is unchanged: no new
+key, and nothing about the send is recorded in it.
 
 ## 8. Not in this version
 
