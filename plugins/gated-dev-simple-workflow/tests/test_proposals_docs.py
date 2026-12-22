@@ -1,4 +1,6 @@
-"""The references name the config proposals: the command, the file, the keys, the answers file and the check's reasons."""
+"""The documentation of the config proposals: the command, the file, the keys, the answers file and the check's reasons."""
+
+import json
 
 from gated_dev.proposals.proposal_answers import ProposalAnswers
 from gated_dev.proposals.proposal_key import ProposalKey
@@ -11,6 +13,8 @@ MAINTENANCE = (REFERENCES / "maintenance.md").read_text(encoding="utf-8")
 GUIDANCE = (REFERENCES / "guidance.md").read_text(encoding="utf-8")
 PIPELINE = (REFERENCES / "pipeline-spec.md").read_text(encoding="utf-8")
 FLOW = (REFERENCES / "flow.md").read_text(encoding="utf-8")
+README = (GD / "README.md").read_text(encoding="utf-8")
+CLAUDE_MD = (GD.parents[1] / "CLAUDE.md").read_text(encoding="utf-8")
 ANSWERS = "gated-dev/proposals/answers.json"
 COMMAND = "--apply-proposals [--dry-run] [--accept ID]... [--decline ID]... [--cwd DIR]"
 
@@ -100,3 +104,33 @@ def test_the_flow_reference_puts_the_question_before_the_first_pick():
     text = section(FLOW, "## Pick")
     assert "config proposals" in text
     assert "before the first pick" in text
+
+
+def test_the_readme_says_what_may_be_proposed_and_how_to_answer():
+    text = section(README, "### Retrospective")
+    for needle in (ProposalsFile.NAME, "--apply-proposals", "accept", "decline", "## Config proposals"):
+        assert needle in text, needle
+    for key in (*ProposalKey.LISTS, *ProposalKey.SCALARS):
+        assert f"`{key}`" in text, key
+
+
+def test_the_readme_names_the_command_where_the_launcher_and_the_config_are_described():
+    for heading in ("## Launching several tickets", "## Configuration"):
+        assert "--apply-proposals" in section(README, heading), heading
+
+
+def test_the_readme_records_the_decisions_under_a_month():
+    text = section(README, "### Config proposals (December 2026)")
+    for needle in ("Seven keys", "only grow", "per clone", "origin/<base>", "checked again", "--auto-approve"):
+        assert needle in text, needle
+
+
+def test_claude_md_describes_the_config_proposals():
+    for needle in (ProposalsFile.NAME, COMMAND, ANSWERS, "gated_dev/proposals/"):
+        assert needle in CLAUDE_MD, needle
+
+
+def test_the_description_says_that_nothing_is_applied_without_an_answer():
+    description = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["description"]
+    assert "proposes changes to seven config keys" in description
+    assert "nothing is applied without your answer" in description
