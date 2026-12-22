@@ -172,6 +172,22 @@ Files: `plugins/gated-dev-simple-workflow/README.md`, `CLAUDE.md`, `plugins/gate
 
 Check: `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow/tests -k "docs"` and `claude plugin validate .` pass; `git diff origin/main -- '*.json' | grep '"version"'` shows no changed version line.
 
+### Step 9: Merge the moved base branch
+
+Added after T4 by a developer decision (see `decisions.md`). `git merge --no-ff origin/main` into the ticket branch, one merge commit with the trailer `Plan-Step: 9`. Expected conflicts: `plugin.json` and `.claude-plugin/marketplace.json` only. Keep the version of `origin/main` and the description of this branch in both; never take one side of a file wholesale. A conflict in any other file: keep the intent of both sides. Read the files that git merged on its own and that both sides changed (`README.md`, `skills/ticket/SKILL.md`, `config.md`, `guidance.md`, `pipeline-spec.md`) for text that no longer fits together.
+
+Files: `plugins/gated-dev-simple-workflow/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`
+
+Check: `git diff --check` reports nothing; `git diff origin/main -- '*.json' | grep '"version"'` prints nothing; `claude plugin validate .` passes.
+
+### Step 10: Put the proposals file behind the review fence
+
+Tests first, in `test_workflow_dir_fence.py`. The review fence covers `<workflowDir>/config-proposals.json` next to `guidance/`, `maint/`, `retro/` and `claude-md/`: only a retrospective writes it, so a ticket branch that adds, changes, renames or deletes it makes the check of SKILL.md section 8 print it, and the reviewer names it as a critical finding. Add it to the fence command and to every passage that names the fenced paths (they are no longer only directories; word it so). A file with a similar name, such as `config-proposals.json.md`, is not fenced. Correct in the same commit any text of this branch that states the fence differently, and add one line to the "Config proposals" part of the README's design history.
+
+Files: `plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md`, `plugins/gated-dev-simple-workflow/agents/ticket-reviewer.md`, `plugins/gated-dev-simple-workflow/skills/ticket/references/config.md`, `plugins/gated-dev-simple-workflow/skills/ticket/references/guidance.md`, `plugins/gated-dev-simple-workflow/skills/ticket/references/pipeline-spec.md`, `plugins/gated-dev-simple-workflow/README.md`, `plugins/gated-dev-simple-workflow/tests/test_workflow_dir_fence.py`
+
+Check: `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow/tests -k "fence or proposals or skill or docs"` passes.
+
 ## Tasks
 
 ### Task T1: Proposal model and retrospective check
@@ -217,6 +233,16 @@ Read first: `plugins/gated-dev-simple-workflow/tests/test_retro_docs.py`, `plugi
 Provides: None
 
 Tier: workhorse - 2 documentation steps over 10 files; heavy mode does not allow `pawn`.
+
+### Task T5: Merge the base branch and close the fence gap
+
+Steps: 9, 10
+
+Read first: `plugins/gated-dev-simple-workflow/tests/test_workflow_dir_fence.py` (exists after step 9), `docs/tickets/AD-4/dev-report.md`
+
+Provides: None
+
+Tier: workhorse - 2 steps with known conflicts and an existing test file to extend.
 
 ## Gated operations
 
