@@ -60,7 +60,7 @@ def test_config_row_of_max_conflict_rounds():
 
 def test_config_lost_watch_row_names_the_conflict_exception():
     row = Doc(REFERENCES / "config.md").line("| `lostWatchMinutes` |")
-    for needle in ("`asking`", "`manual`", "`resolving`", "`staleHours`"):
+    for needle in ("`state.json`", "both older", "`asking`", "`manual`", "`resolving`", "`staleHours`"):
         assert needle in row, needle
 
 
@@ -120,7 +120,7 @@ def test_pipeline_spec_state_has_pr_conflicts_and_the_resume_rule():
 def test_flow_reference_names_the_lost_watch_exception_and_the_detached_run():
     doc = Doc(REFERENCES / "flow.md")
     row = doc.line("| `lost-watch` |")
-    for needle in ("`prConflicts.current`", "`asking`", "`manual`", "`resolving`", "`flow.staleHours`"):
+    for needle in ("both older", "`prConflicts.current`", "`asking`", "`manual`", "`resolving`", "`flow.staleHours`"):
         assert needle in row, needle
     detached = next(line for line in doc.section("Flow state").splitlines() if "detached worktree" in line)
     assert "PR conflict resolution" in detached

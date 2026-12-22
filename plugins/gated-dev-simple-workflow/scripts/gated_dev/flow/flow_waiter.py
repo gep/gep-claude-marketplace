@@ -165,6 +165,15 @@ class FlowWaiter:
         age = self._age_seconds(conflict.get("at"), now)
         return status == self.CONFLICT_RESOLVING and age is not None and age <= stale_seconds
 
+    def _watch_lost(self, seen: Mapping, now: datetime, lost_seconds: float) -> bool:
+        """The heartbeat and the last write of `state.json` are both older than `lost_seconds`.
+
+        A session between two watches (a PR conflict just resolved or answered) has an old heartbeat but
+        has just written `state.json`; a dead session writes nothing. No readable time at all: not lost.
+        """
+        ages = [age for stamp in (seen["heartbeatAt"], seen["changedAt"]) if (age := self._age_seconds(stamp, now)) is not None]
+        return bool(ages) and min(ages) > lost_seconds
+
     def _relaunches(
         self, state: FlowState, observed: Mapping, now: datetime, lost_seconds: float, stale_seconds: float
     ) -> tuple[str | None, list[dict]]:
@@ -177,8 +186,7 @@ class FlowWaiter:
                 continue  # a relaunched session needs time to start its watch
             if ticket["status"] == "launched" and ticket.get("stage") == "done" and ticket.get("prUrl") and key in observed:
                 seen = observed[key]
-                age = self._age_seconds(seen["heartbeatAt"] or seen["changedAt"], now)
-                if age is not None and age > lost_seconds and not self._conflict_open(seen["conflict"], now, stale_seconds):
+                if self._watch_lost(seen, now, lost_seconds) and not self._conflict_open(seen["conflict"], now, stale_seconds):
                     lost.append(key)
             elif ticket["status"] == "merged" and ticket.get("orphan"):
                 orphans.append(key)

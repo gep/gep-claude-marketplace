@@ -93,7 +93,7 @@ A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `d
 | Outcome | When | Entries in `tickets` |
 | --- | --- | --- |
 | `slot-free` | a slot-holding run reached `done`, `merged` or `aborted` | `key`, `status`, `stage`, `prUrl` |
-| `lost-watch` | a `done` run, PR open, watch heartbeat older than `flow.lostWatchMinutes`; not while `prConflicts.current` of its `state.json` is `asking` or `manual` (it waits for a person), or `resolving` with an `at` at most `flow.staleHours` old | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
+| `lost-watch` | a `done` run, PR open, watch heartbeat and last change of its `state.json` both older than `flow.lostWatchMinutes` (a session that just ended a conflict resolution has written the file and is about to start its watch again); not while `prConflicts.current` of its `state.json` is `asking` or `manual` (it waits for a person), or `resolving` with an `at` at most `flow.staleHours` old | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
 | `merged-orphan` | PR merged, the run (its worktree) still exists in stage `done` or `addressing_review`, and its watch is gone; never a run that is gone or an auto-merge | as `lost-watch` |
 | `stale` | a slot-holding run unchanged for `flow.staleHours` (once per run; a run waiting for plan approval or for the design choice is never stale) | `key`, `stage`, `idleHours` |
 | `error` | `gh` or git failed 5 polls in a row, or the state is unreadable (exit 1) | none; the line has `message` |

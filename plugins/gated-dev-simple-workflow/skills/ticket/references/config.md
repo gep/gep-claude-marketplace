@@ -236,7 +236,7 @@ use, and setting it is a config error.
 | `pickRules` | `[]` | Extra plain-language rules for the judgement step of the pick. |
 | `pollSeconds` | `60` | Poll interval of `flow.py wait`. 15 to 3600. |
 | `staleHours` | `3` | A slot-holding run whose `state.json` has not changed for this long is reported once. |
-| `lostWatchMinutes` | `10` | A `done` run with an open PR and a watch heartbeat older than this has lost its watch; the driver reopens its session. Not while the watch is off on purpose: the session asks about a PR merge conflict or you took it over (`prConflicts.current.status` `asking` or `manual`), or it is resolving one (`resolving`, at most `staleHours` old). |
+| `lostWatchMinutes` | `10` | A `done` run with an open PR whose watch heartbeat and `state.json` (its last change) are both older than this has lost its watch; the driver reopens its session. Not while the watch is off on purpose: the session asks about a PR merge conflict or you took it over (`prConflicts.current.status` `asking` or `manual`), or it is resolving one (`resolving`, at most `staleHours` old). |
 | `remoteControl` | top-level `remoteControl` (`true`) | Launch the flow's sessions with `--remote-control`; `false` turns it off for the flow only. |
 
 An unknown sub-key or a wrong type stops the run with a message. The flags

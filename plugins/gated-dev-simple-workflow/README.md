@@ -392,6 +392,8 @@ Known limits:
   relaunches the ticket is left to you. A run that asks about a PR merge
   conflict, was taken over by you or is resolving one has its watch off on
   purpose and is not reopened (a resolution older than `flow.staleHours` is).
+  Neither is a run whose `state.json` changed within `flow.lostWatchMinutes`:
+  its session is alive and about to watch again.
 - Not decided yet: whether an open PR should hold a slot (today it frees
   one), whether the driver moves the parent issue, and the relaunch cap of 3
   (a constant, not a setting).
@@ -2032,7 +2034,8 @@ side. Decisions:
 - **The flow leaves such a run alone.** `/ticket-flow` would report its watch
   as lost and open a second session in the same worktree; it does not while the
   session asks, after **Take over manually**, or while a resolution is at most
-  `flow.staleHours` old.
+  `flow.staleHours` old. Between the end of a resolution and the next watch, the
+  fresh `state.json` keeps it from doing so.
 - **Limits.** The resolution is instructions to the session, not code: tests
   check that the skill states the rules, not that a resolution is right.
 
