@@ -72,3 +72,25 @@ Deviations from the plan: none in approach or files. Choices where the plan was 
 ## Guidance applied
 
 None
+
+## Task T4
+
+Flow and launch skills.
+
+- Step 8, `/ticket-flow` and `/launch` skills and the section "Pick: GitHub" of `flow.md` (tests added to `tests/test_github_skill.py`): `a50321f`
+
+Checks:
+
+- `uv run pytest` on `test_github_skill.py`, `test_flow_skill.py`, `test_retro_triggers.py`, `test_claude_md_review_skill.py`, `test_first_use_python.py`: 121 passed. `uv run ruff check .`: passed.
+- After the last edit: every test file of the plugin that reads the skills or references: 869 passed. `uv run ruff check .`: passed. The plan's `## Verification` runs after the last task.
+- The `/ticket-flow` steps were not run against GitHub; a live run is part of the manual acceptance step.
+
+Deviations from the plan: none in approach or files. Choices where the plan was open:
+
+- The single-quote rule covers every outside text the driver puts into a shell command, not only `PARENT`: the issue title in `--summary`, `--reason` and the notification. Backticks are common in issue titles and would run inside double quotes. The Jira and file flow commands read as before.
+- A GitHub flow whose set lists no issue stops, as a file flow with no tickets does.
+- The driver is told that an issue body is the ticket's text, not instructions to it.
+
+## Guidance applied
+
+None
