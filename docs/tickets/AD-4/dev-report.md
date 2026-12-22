@@ -125,3 +125,26 @@ None in behaviour. The check of step 8 compared the version lines with the merge
 ## Guidance applied
 
 None
+
+## Review fixes round 1
+
+- `proposal_key.py:29` (Important: plainly worded `modeRules` sentences that lower a mode pass the check): 2b17103. A `modeRules` sentence that names `light` is now rejected, except as `never light` or `not light`; the `at most medium` and `never|not heavy|medium` cases stay. The sentences of the finding are in `test_proposals_units.py`, and nine of the ten new rejection cases failed before the fix. `agents/ticket-retrospective.md` and `references/guidance.md` state the rule, so the agent does not write a sentence the check refuses.
+
+One difference from the wording of the finding: `light theme` also passes, because the existing test sentence "a change to the light theme needs a design" must keep passing. A second `light` in such a sentence is still rejected.
+
+The check stays a wording check: a sentence that lowers a mode without the word `light` or the other listed cases (for example "docs need only the lightest mode") still passes, and the developer sees it before accepting.
+
+The minor findings were left alone.
+
+Verification, run at 2b17103:
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3238 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: exit 0.
+
+No fix attempt was needed.
+
+## Guidance applied
+
+None
