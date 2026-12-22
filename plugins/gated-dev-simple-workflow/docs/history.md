@@ -164,7 +164,7 @@ and release). Binding decisions:
   Superseded in 0.20: the file flow is the default (see
   [File flow](#file-flow-020-december-2026)).
 
-Known limits and open questions are in [Running a whole parent](../README.md#running-a-whole-parent).
+Known limits and open questions are in [the flow reference](../skills/ticket/references/flow.md#known-limits).
 The manual acceptance run (a demo repo and a sandbox Jira project, never a
 real team project) is still to do. The plan is in git history
 (`docs/plans/ticket-flow.md`).
