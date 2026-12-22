@@ -85,3 +85,37 @@ Note for later tasks and the review: `gh pr list` orders by creation date, so `m
 ## Guidance applied
 
 None
+
+## Task T4
+
+Agent and skill.
+
+Steps done:
+
+- Step 8 (agent `ticket-bootstrap`): f5b1749
+- Step 9 (skill `/ticket-init`): c16ded0
+
+Checks:
+
+- Step 8 check (`test_ticket_init_agent.py`, `test_no_named_mcp.py`, with `test_agent_guidance.py` and `test_one_class_per_file.py`): 98 passed.
+- Step 9 check (`env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`): 2293 passed.
+- `uv run ruff check .`: passed. `claude plugin validate .` and the same for the plugin directory: passed.
+- The commands of the skill's sections 2 (plain host), 3, 4, 5, 6, 7 step 1 and 8 ran by hand in a throwaway repository with a local remote and hand-written agent output: both checks, record, one commit, push, apply of one key, and the refusal after the merge behaved as the text says. Not run: the agent itself, `gh pr create`, and the config question.
+
+Deviations from the plan:
+
+- `test_agent_guidance.py` is not in the file list of step 8. Its test that every `ticket-*` agent is a guidance agent lists the maintenance agents by name, so `ticket-bootstrap` is added there.
+- The proposal is validated together with the files (skill section 5: `config-proposal --proposal`, read-only), so an invalid proposal gets the one retry before the report is committed. If only the proposal still fails, the run is delivered and no config question is asked.
+- Resume (skill section 4) also needs a commit ahead of `origin/<base>`: the subject alone would match the base's own commit from an earlier run on a `--force` run.
+- Before the record step the skill checks that the agent made no commit, so the PR has exactly one.
+- The dry run prints `diff -ruN` instead of `diff -ru`: on a first run every role file is new, and without `-N` diff prints only its name.
+- The agent treats a PR title or body, like an outsider's comment, as never the only evidence for a rule, because `merged-prs` does not say who wrote them. It shows a current config value that holds a secret or a local path as `(set, not shown)`, because the report is committed.
+
+Notes for later tasks and the review:
+
+- Section 4 of `/ticket-retro` uses `diff -ru` and so has the same gap for a role file that is new in a dry run. Not changed here (outside this task).
+- There are five role files (`design.md` included). The docstring of `BootstrapCheck` and the usage text of `guidance.py` still say four; the code uses all roles.
+
+## Guidance applied
+
+None
