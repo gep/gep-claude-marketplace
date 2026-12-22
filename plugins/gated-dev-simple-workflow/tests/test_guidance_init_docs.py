@@ -1,9 +1,13 @@
 """The documented way of the files `guidance.py init` creates to the base branch."""
 
+import os
 import re
 import shlex
+import subprocess
+import sys
 
 from gd_testkit import GD
+from gd_testkit.fake_bin import FakeBin
 from gd_testkit.git_repo import GitRepo
 from gd_testkit.guidance_cli_runner import GuidanceCliRunner
 
@@ -39,7 +43,7 @@ def test_the_documented_git_commands_bring_only_the_guidance_files_to_a_branch(t
     (repo / "README.md").write_text("# demo\nmine\n")
     (repo / "notes.txt").write_text("unrelated\n")
 
-    lines = [line for line in block().splitlines() if line.startswith("git ")]
+    lines = [line.removesuffix(" &&") for line in block().splitlines() if line.startswith("git ")]
     for line in lines:
         command = line.replace("<base>", "main").replace("<workflowDir>", WORKFLOW_DIR)
         GitRepo.git(repo, *shlex.split(command)[1:])
@@ -48,6 +52,39 @@ def test_the_documented_git_commands_bring_only_the_guidance_files_to_a_branch(t
     assert committed == sorted(f"{WORKFLOW_DIR}/guidance/{role}.md" for role in ("spec", "design", "plan", "dev", "review"))
     assert GitRepo.git(origin, "branch", "--list", "docs/guidance-files").split() == ["docs/guidance-files"]
     assert GitRepo.git(repo, "status", "--porcelain").splitlines() == [" M README.md", "?? notes.txt"]
+
+
+def test_the_documented_block_stops_when_the_branch_already_exists(tmp_path):
+    origin = tmp_path / "origin.git"
+    repo = GitRepo.init_repo(tmp_path / "repo", origin=origin)
+    GitRepo.git(repo, "branch", "docs/guidance-files")
+    assert GuidanceCliRunner().run("init", "--cwd", str(repo))[0] == 0
+    head = GitRepo.git(repo, "rev-parse", "HEAD")
+    fake = FakeBin(tmp_path / "fake")
+    fake.add("gh")
+    env = {
+        **os.environ,
+        **GitRepo.git_env(tmp_path),
+        "PATH": f"{fake.path}{os.pathsep}{os.environ['PATH']}",
+        "CLAUDE_PLUGIN_ROOT": str(GD),
+        "GATE_INFRA_PYTHON": sys.executable,
+    }
+
+    script = block().replace("<base>", "main").replace("<workflowDir>", WORKFLOW_DIR)
+    proc = subprocess.run(["bash", "-c", script], cwd=repo, env=env, capture_output=True, text=True, check=False)
+
+    assert proc.returncode != 0
+    assert "already exists" in proc.stderr
+    assert GitRepo.git(repo, "rev-parse", "HEAD") == head
+    assert GitRepo.git(origin, "branch", "--list", "docs/guidance-files") == ""
+    assert fake.calls("gh") == []
+
+
+def test_the_reference_says_what_a_later_change_does_differently():
+    words = " ".join(section().split())
+    assert "without the `init` line" in words
+    assert "a branch name that does not exist yet" in words
+    assert "a commit message that says what changed" in words
 
 
 def test_the_reference_keeps_the_way_out_of_a_ticket_worktree_and_names_the_bootstrap():

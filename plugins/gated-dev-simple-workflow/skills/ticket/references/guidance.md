@@ -122,15 +122,18 @@ on a branch of its own, outside a ticket run. In the main checkout, with
 `origin`):
 
 ```bash
-git fetch origin <base>
-git switch --no-track -c docs/guidance-files origin/<base>
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" init
-git add -- <workflowDir>/guidance
-git commit -m "docs: add the guidance files of the stage agents" -- <workflowDir>/guidance
-git push -u origin docs/guidance-files
+git fetch origin <base> &&
+git switch --no-track -c docs/guidance-files origin/<base> &&
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" init &&
+git add -- <workflowDir>/guidance &&
+git commit -m "docs: add the guidance files of the stage agents" -- <workflowDir>/guidance &&
+git push -u origin docs/guidance-files &&
 gh pr create --base <base> --fill
 ```
 
+- The lines are chained with `&&`: the first command that fails stops the
+  rest. `git switch` fails, and changes nothing, when the branch already exists
+  or when `origin/<base>` already has one of the untracked files.
 - When `init` already ran, the new files move to the branch with `git switch`,
   and running `init` again changes nothing. Other uncommitted changes stay
   uncommitted.
@@ -141,7 +144,9 @@ gh pr create --base <base> --fill
   use the files; a running ticket does not.
 - Do not do this in a ticket worktree: there a change in `guidance/` is a
   critical review finding ([below](#stage-agents-never-write-guidance)).
-- A later change by hand takes the same way, without `init`.
+- A later change by hand takes the same way, without the `init` line, with a
+  branch name that does not exist yet (in the `switch` and the `push` line) and
+  a commit message that says what changed.
 - To have the first rules proposed from the repository instead of writing them,
   use `/ticket-init`, which opens its own PR
   ([below](#the-bootstrap-writes-guidance)).
