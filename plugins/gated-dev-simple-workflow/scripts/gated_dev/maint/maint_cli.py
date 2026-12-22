@@ -8,11 +8,12 @@
     maint.py status
     maint.py check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
     maint.py merged-prs
+    maint.py config-proposal [--proposal FILE [--apply KEY,KEY]]
 
 Every command prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the others one
 document. Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
 `check-claude-md` exits 1 with `{"outcome": "rejected"}` when the review's change breaks a rule; it writes nothing.
-`merged-prs` writes nothing and exits 0 also when `gh` cannot answer.
+`merged-prs` writes nothing and exits 0 also when `gh` cannot answer; `config-proposal` writes the config only with `--apply`.
 """
 
 import json
@@ -32,6 +33,7 @@ from gated_dev.locked_state_file import LockedStateFile
 from gated_dev.maint.base_branch import BaseBranch
 from gated_dev.maint.claude_md_check import ClaudeMdCheck
 from gated_dev.maint.claude_md_targets import ClaudeMdTargets
+from gated_dev.maint.config_proposal import ConfigProposal
 from gated_dev.maint.due_check import DueCheck
 from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.maint_kinds import MaintKinds
@@ -46,7 +48,7 @@ from gated_dev.watch.pr_client import PrClient
 class MaintCli:
     """Parses the arguments and runs one maintenance command."""
 
-    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md", "merged-prs")
+    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md", "merged-prs", "config-proposal")
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
         "--kind": "kind",
         "--from": "from",
@@ -59,6 +61,8 @@ class MaintCli:
         "--outcome": "outcome",
         "--url": "url",
         "--budget": "budget",
+        "--proposal": "proposal",
+        "--apply": "apply",
         "--cwd": "cwd",
     }
     BOOLEAN_OPTIONS: ClassVar[dict[str, str]] = {"--fetch": "fetch", "--report-only": "reportOnly"}
@@ -72,6 +76,7 @@ class MaintCli:
         "status": frozenset(("cwd",)),
         "check-claude-md": frozenset(("report", "budget", "baseCommit", "cwd")),
         "merged-prs": frozenset(("cwd",)),
+        "config-proposal": frozenset(("proposal", "apply", "cwd")),
     }
     REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
         "corpus": ("kind",),
@@ -106,6 +111,9 @@ class MaintCli:
                                              base with origin/<base> (or --base-commit); exit 1 when rejected
     merged-prs                               the last bootstrap.prs pull requests merged into <base>, with their review
                                              comments; without a working gh: available false, one warning, exit 0
+    config-proposal [--proposal FILE [--apply KEY,KEY]]
+                                             setupCommand, formatCommand, riskPaths, modeRules and design.paths next to
+                                             the values FILE proposes; --apply writes the named keys into the config
 
       --kind K          retro, claude-md or bootstrap
       --fetch           (due) run git fetch origin <base> first; a failure only warns on stderr
@@ -210,7 +218,9 @@ class MaintCli:
             if not re.fullmatch(r"[0-9]+", opts["budget"]):
                 raise LaunchError(f"--budget must be a non-negative integer, got {opts['budget']!r}")
             opts["budget"] = int(opts["budget"])
-        for name in ("tickets", "changed"):
+        if "apply" in opts and "proposal" not in opts:
+            raise LaunchError("config-proposal: --apply needs --proposal")
+        for name in ("tickets", "changed", "apply"):
             if name in opts:
                 opts[name] = [item.strip() for item in opts[name].split(",") if item.strip()]
                 if not opts[name]:
@@ -238,6 +248,8 @@ class MaintCli:
             return self._check_claude_md(base, config, opts, cwd)
         if command == "merged-prs":
             return self._merged_prs(base, config)
+        if command == "config-proposal":
+            return self._config_proposal(project, opts)
         state = MaintState(directory=GitCommonDir(self.root, self.run, MaintError).join("gated-dev", "maint"), now=self.now, is_alive=self.is_alive)
         if command == "pr":
             return self._pr(state, opts)
@@ -369,6 +381,12 @@ class MaintCli:
         limit = config["bootstrap"]["prs"]
         found = MergedPrs(self.root, self.gh_run, self.err).read(base.name, limit)
         self._emit({"command": "merged-prs", "available": found["available"], "baseRef": base.ref, "limit": limit, "prs": found["prs"]})
+        return 0
+
+    def _config_proposal(self, project: TicketProject, opts: Mapping[str, Any]) -> int:
+        """Shows the proposable keys; with `--apply` writes the named ones. `ConfigProposal` runs `ensure_config` only then."""
+        result = ConfigProposal(project, self.err).run(opts.get("proposal"), opts.get("apply", ()))
+        self._emit({"command": "config-proposal", **result})
         return 0
 
     def _record(self, state: MaintState, base: BaseBranch, config: Mapping[str, Any], opts: Mapping[str, Any], cwd: str) -> int:

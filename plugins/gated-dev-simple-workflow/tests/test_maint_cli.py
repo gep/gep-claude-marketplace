@@ -674,6 +674,8 @@ REPORT = ["--report", "retro/retro-1.md"]
         ["record", "--kind", "bootstrap", "--report", "r.md", "--n", "1"],
         ["merged-prs", "--kind", "bootstrap"],
         ["merged-prs", "--limit", "5"],
+        ["config-proposal", "--fetch"],
+        ["due", "--proposal", "p.json"],
     ],
 )
 def test_usage_errors_exit_2(h, argv):
