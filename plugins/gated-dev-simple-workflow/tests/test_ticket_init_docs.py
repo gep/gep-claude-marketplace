@@ -164,7 +164,7 @@ def test_config_reference_lists_the_new_keys_in_both_snippets_and_tables():
 
 
 def test_config_reference_names_the_filled_sub_keys_and_validates_them():
-    assert "the sub-keys of `retro`, `claudeMd` and `bootstrap` are added with their defaults" in _flat(CONFIG)
+    assert "the sub-keys of `retro`, `claudeMd`, `bootstrap` and `telemetry` are added with their defaults" in _flat(CONFIG)
     validation = _flat(_section(CONFIG, "## Maintenance"))
     assert "`every`, `firstAfter`, `everyDays`, `outcomeDays` or `prs` that is not a positive integer" in validation
 

@@ -53,5 +53,6 @@
   "flow": null,
   "retro": { "enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14 },
   "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
-  "bootstrap": { "prs": 30 }
+  "bootstrap": { "prs": 30 },
+  "telemetry": { "enabled": false, "endpoint": null, "key": null }
 }

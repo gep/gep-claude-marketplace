@@ -265,6 +265,41 @@ def test_cleanup_never_forces():
     assert "never `--force`" in close
 
 
+def test_telemetry_is_step_two_of_the_close_and_stands_before_the_removal():
+    close = _section("9. Close")
+    assert close.index("notify.py") < close.index("2. **Telemetry.**") < close.index("3. Remove the worktree, as the very last action")
+    spans = [argv for match in SPAN.finditer(close) if match.group(1) == "maint" for argv in [shlex.split(PLACEHOLDER.sub("x", match.group(2)))]]
+    closes = sorted((argv[argv.index("--outcome") + 1], argv[argv.index("--delivery") + 1] if "--delivery" in argv else "") for argv in spans)
+    assert [argv[0] for argv in spans] == ["telemetry"] * 3
+    assert closes == [("delivered", "merge"), ("delivered", "pr"), ("no-change", "")]
+    assert close.count("--corpus <corpus> --base-commit <BASE_COMMIT> --cwd <wt>") == 3
+    for needle in (
+        "does nothing while telemetry is off",
+        "once per close",
+        "never in a dry run or with `--status`",
+        "a non-zero exit",
+        "`Requires Python 3.14+`",
+        "a denied call",
+        "one printed warning",
+        "never a retry, a stop or a question",
+        "never changes the outcome",
+    ):
+        assert needle in close, needle
+
+
+def test_an_abort_sends_the_failed_event_after_finish():
+    abort = _section("10. Abort")
+    finish = abort.index('maint.py" finish --kind retro --outcome failed --cwd <wt>')
+    send = abort.index('maint.py" telemetry --kind retro --outcome failed --corpus <corpus> --base-commit <BASE_COMMIT> --cwd <wt>')
+    assert finish < send
+    assert "section 9 step 2" in abort
+
+
+@pytest.mark.parametrize("heading", ["2. Status", "4. Dry run"])
+def test_the_read_only_sections_send_no_telemetry(heading):
+    assert "telemetry" not in _section(heading)
+
+
 def test_names_no_tracker_or_mcp_tool():
     text = _text()
     assert "mcp__" not in text

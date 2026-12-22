@@ -112,6 +112,8 @@ VALUES = {
     "--base-commit": "4f1c2ab",
     "--url": "https://github.com/acme/my-app/pull/7",
     "--budget": "40",
+    "--delivery": "pr",
+    "--corpus": "/tmp/scratch/claude-md-corpus.json",
     "--cwd": "/tmp/wt",
 }
 
@@ -140,7 +142,7 @@ def test_skill_frontmatter():
 
 def test_skill_names_every_maint_command_it_needs():
     commands = {command for command, _ in _invocations()}
-    assert commands == {"due", "corpus", "record", "finish", "pr", "status", "check-claude-md"}
+    assert commands == {"due", "corpus", "record", "finish", "pr", "status", "check-claude-md", "telemetry"}
 
 
 @pytest.mark.parametrize(("command", "rest"), _invocations(), ids=lambda v: v.strip()[:40])
@@ -255,6 +257,42 @@ def test_cleanup_never_forces_or_deletes_a_branch():
     assert "status --porcelain" in cleanup
     assert "Never pass `--force` or `--delete-branch`" in cleanup
     assert 'hooks/notify.py" "CLAUDE.md review"' in cleanup
+
+
+def test_telemetry_is_step_two_of_the_close_and_stands_before_the_removal():
+    close = _section(_text(SKILL), "10. Notify and clean up")
+    step = close[close.index("2. **Telemetry.**") : close.index("3. After a failure, stop here.")]
+    assert close.index("notify.py") < close.index("**Telemetry.**") < close.index("worktree remove")
+    spans = [rest for command, rest in MAINT_SPAN.findall(step) if command == "telemetry"]
+    closes = sorted(re.search(r"--outcome ([\w-]+)(?: --delivery (\w+))?", rest).groups(default="") for rest in spans)
+    assert closes == [("delivered", "merge"), ("delivered", "pr"), ("failed", ""), ("no-change", "")]
+    for rest in spans:
+        assert "--corpus <scratchpad>/claude-md-corpus.json --base-commit <baseCommit> --cwd <wt>" in rest
+    for close_line in ("`PR <url>`", "`report only: <url>`", "`merged into <base>`", "`no change`", "`failed`"):
+        assert close_line in step, close_line
+
+
+def test_telemetry_never_stops_the_review():
+    step = _paragraph(_section(_text(SKILL), "10. Notify and clean up"), "2. **Telemetry.**")
+    text = _section(_text(SKILL), "10. Notify and clean up")
+    assert step in text
+    for needle in (
+        "does nothing while telemetry is off",
+        "once per close",
+        "never in a dry run or with `--status`",
+        "a non-zero exit",
+        "`Requires Python 3.14+`",
+        "a denied call",
+        "one printed warning",
+        "never a retry, a stop or a question",
+        "never changes the outcome",
+    ):
+        assert needle in text, needle
+
+
+@pytest.mark.parametrize("heading", ["4. Status", "6. Dry run"])
+def test_the_read_only_sections_send_no_telemetry(heading):
+    assert "telemetry" not in _section(_text(SKILL), heading)
 
 
 # --- the triggers in /ticket and /ticket-flow -------------------------------------

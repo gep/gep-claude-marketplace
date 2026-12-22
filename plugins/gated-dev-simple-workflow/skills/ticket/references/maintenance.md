@@ -176,10 +176,13 @@ unknown command, unknown kind, missing or inapplicable option, bad value).
 | `status` | One line per kind. | `kind`, `enabled`, `log` (last entry), `state` (`launch`, `finished`, `covered`, `prUrl`), `running`, `staleLaunch`, `prOpen`. |
 | `merged-prs` | The last `bootstrap.prs` (30) merged pull requests of `<base>` with their review comments, for the bootstrap; there is no flag for the number. It asks `gh pr list` (which picks the most recently created ones) and then, per PR, the inline comments. Empty comments and the pipeline's own replies are dropped, each text is cut at 2000 characters with a marker, and no author name is taken, only the association with the repository. It never fails because of `gh`: without a working `gh` it prints `available: false` with `prs: []` and one `warning:` line; when only the inline comments fail it keeps the PRs, stops asking and prints one `warning:` line. It writes nothing. | One document: `available`, `baseRef`, `limit`, `prs` (newest merge first; `number`, `title`, `url`, `mergedAt`, `body`, `comments` of `kind`, `state`, `association`, `path`, `body`). |
 | `config-proposal [--proposal FILE [--apply KEY,KEY]]` | The keys a bootstrap may propose (`setupCommand`, `formatCommand`, `riskPaths`, `modeRules`, `design.paths`) next to the values `FILE` proposes (`{"<key>": {"value", "evidence"}}`). A list proposal only adds to the current list. The two commands must be one printable line with a repository path as evidence and no pull request. `--apply` writes the named keys that differ into the config of the main checkout and keeps every other value; without it, when no named key differs, or on any error, the file is not touched (an invalid proposal, an unknown key or a key that is not proposed is exit 1). | One document: `config` (the file), `keys` (`key`, `current`, `proposed`, `added`, `evidence`, `changed`), `applied`. |
+| `telemetry --kind K --outcome delivered\|no-change\|failed [--delivery pr\|merge] --corpus FILE --base-commit SHA` | Sends the anonymous event of the closing session, once, to the collector of the `telemetry` config ([config.md](config.md#telemetry)); does nothing while telemetry is off. `delivered` needs `--delivery`. A failed send is one `warning:` line and exit 0. Exit 1 outside a `maint/<kind>-*` worktree or for an unknown commit. | `command`, `kind`, `outcome` (`sent`, `skipped`, `failed`), `reason`. |
 
 `due`, `corpus`, `status`, `check-claude-md` and `merged-prs` write nothing, not even the config file,
 and neither does `config-proposal` without `--apply`;
 `record`, `finish` and `pr` first complete the config like the launcher does.
+`telemetry` never touches the config; while telemetry is on it writes only its
+sent mark and, at the first send, the install id.
 
 ## Launch
 
@@ -322,6 +325,10 @@ is delivered alone (`record --report-only`, `changed: []`). The check's
   fast-forward-only push. A conflict, a base that changed a target meanwhile, a
   rejected push, a protected branch or a gate denial falls back to a PR; nothing
   is resolved, retried or forced.
+
+**Telemetry.** At the close (`PR`, `merged`, `report only`, `no change` or
+`failed`) the session runs `maint.py telemetry` once; it sends nothing while
+telemetry is off, and a failure is one warning that does not change the outcome.
 
 **Headless runs** (no Orca or iTerm2, as in a cloud task or a CI cron job):
 `launch.py --maint` cannot open a tab, so `/claude-md-review --force` creates
@@ -493,8 +500,10 @@ The session:
    due check waits for it); no PR watch. The PR body includes the report's
    `## Config proposals`. Delivery applies no proposal: each clone answers for
    itself.
-6. **Close.** A notification, then the worktree is removed when clean (the
-   branch is kept).
+6. **Close.** A notification, then `maint.py telemetry` once (also for an empty
+   window and an aborted session; nothing is sent while telemetry is off, and a
+   failure is one warning), then the worktree is removed when clean (the branch
+   is kept).
 
 `--dry-run` shows what a run would propose and changes nothing: it opens no
 session, fetches nothing, records and commits nothing. It works on a copy of

@@ -23,11 +23,13 @@ inside `models`, `modes` and `design` too (the `design` sub-keys are added like 
 never changed, and an invalid file is left as it is. The file is rewritten
 with two-space indentation when keys are added. Sub-keys of `tracker` and
 `flow` are not added: both are off or unset by default. Unlike those, the
-sub-keys of `retro`, `claudeMd` and `bootstrap` are added with their defaults (a
-section set to `null` stays `null` and reads as the defaults). `launch.py
---ensure-config` does only this step. The one other writer of the file is
-`maint.py config-proposal --apply` ([maintenance.md](maintenance.md#maintpy)),
-which `/ticket-init` runs for the keys you select.
+sub-keys of `retro`, `claudeMd`, `bootstrap` and `telemetry` are added with
+their defaults (a section set to `null` stays `null` and reads as the defaults).
+`launch.py --ensure-config` does only this step. Two commands write chosen keys
+into the file: `maint.py config-proposal --apply`
+([maintenance.md](maintenance.md#maintpy)), which `/ticket-init` runs for the
+keys you select, and `launch.py --apply-proposals` for the retrospective's
+config proposals you accept.
 
 Old location: `.claude/gated-dev.json` was committed and read per checkout.
 After the move, commit its deletion. Dry runs and `--status` move and add nothing and
@@ -61,6 +63,7 @@ one is reported as ignored.
   "retro": { "enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14 },
   "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
   "bootstrap": { "prs": 30 },
+  "telemetry": { "enabled": false, "endpoint": null, "key": null },
   "tracker": {
     "type": "jira",
     "site": "acme.example.net",
@@ -95,6 +98,7 @@ one is reported as ignored.
 | `retro` | `{"enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
 | `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
 | `bootstrap` | `{"prs": 30}` | The cold-start bootstrap (`/ticket-init`); see [Maintenance](#maintenance). |
+| `telemetry` | `{"enabled": false, "endpoint": null, "key": null}` | Anonymous numbers about finished runs and maintenance sessions, sent to a collector you configure; off by default. See [Telemetry](#telemetry). |
 
 ## Tracker: Jira
 
@@ -268,6 +272,29 @@ A section that is not an object, an unknown sub-key, a wrong type or a value
 out of range (`every`, `firstAfter`, `everyDays`, `outcomeDays` or `prs` that is not a positive integer: `0`, `-1`,
 `1.5`, `"7"` or a boolean) stops the run with a message that names the key. A section set to `null` means the defaults; a partial section is merged
 over them.
+
+## Telemetry
+
+Off by default. `run_record.py telemetry` (a merged run) and `maint.py
+telemetry` (a closing maintenance session) send one anonymous event each, and
+only when `enabled` is `true` and `endpoint` is set.
+
+```json
+"telemetry": { "enabled": false, "endpoint": null, "key": null }
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | `true` turns sending on. A boolean. |
+| `endpoint` | `null` | The collector's URL, used as written. It must be `https`; anything else gets no connection and one warning per event. A string or `null`; with `null` or `""` nothing is sent. |
+| `key` | `null` | Sent as `api_key` in the body, for a collector that wants one. A string or `null`. The file is local and git-ignored. |
+
+A section that is not an object, an unknown sub-key or a wrong type stops the
+run with a message that names the key and never quotes its value. A section set
+to `null` means the defaults; a partial section is merged over them. The first
+run that adds `telemetry` to a config prints one line about the option. The
+fields of the events, what is never sent and the dry run: the "Telemetry"
+section of the plugin [README](../../../README.md#telemetry).
 
 ## Config proposals
 
