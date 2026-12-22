@@ -298,6 +298,33 @@ def test_a_second_init_prints_nothing_and_changes_nothing(repo):
     assert {p.name: p.read_bytes() for p in guidance_dir(repo).iterdir()} == before
 
 
+def test_init_names_the_next_step_on_stderr(repo):
+    code, out, err = GuidanceCliRunner().run("init", "--cwd", str(repo))
+    assert code == 0
+    assert [list(json.loads(line)) for line in out] == [["created"]] * len(GuidanceRoles.ROLES)
+    assert err == [GuidanceCli.INIT_NEXT]
+
+
+def test_init_that_creates_only_some_files_names_the_next_step_once(repo):
+    write(guidance_dir(repo), "plan.md", "# Guidance: plan\n")
+    code, out, err = GuidanceCliRunner().run("init", "--cwd", str(repo))
+    assert code == 0
+    assert len(out) == len(GuidanceRoles.ROLES) - 1
+    assert err == [GuidanceCli.INIT_NEXT]
+
+
+@pytest.mark.parametrize("words", ["base branch", "PR", "references/guidance.md"])
+def test_the_next_step_of_init_says_where_the_files_go(words):
+    assert words in GuidanceCli.INIT_NEXT
+
+
+def test_usage_of_init_names_every_role_file():
+    lines = [line for line in GuidanceCli.USAGE.splitlines() if line.strip().startswith("init ")]
+    assert len(lines) == 1
+    for role in GuidanceRoles.ROLES:
+        assert f"{role}.md" in lines[0], role
+
+
 def test_init_keeps_a_hand_written_file_and_creates_the_others(repo):
     mine = "# Guidance: plan\n\n- **G-plan-1** Mine. (manual)\n"
     write(guidance_dir(repo), "plan.md", mine)
