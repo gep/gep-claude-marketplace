@@ -48,7 +48,9 @@ class TicketProject:
     }
     # Models of sessions (not subagents): haiku is refused, like for `modes.*.session`.
     SESSION_MODEL_KEYS = frozenset(MaintKinds.MODEL_DEFAULTS)
-    FLOW_KEYS = frozenset(("max", "jql", "pickRules", "pollSeconds", "staleHours", "lostWatchMinutes", "remoteControl"))
+    FLOW_KEYS = frozenset(
+        ("max", "jql", "pickRules", "pollSeconds", "staleHours", "lostWatchMinutes", "remoteControl", "sourcePollSeconds", "watchNew")
+    )
     FLOW_DEFAULTS: ClassVar[dict[str, Any]] = {
         "max": 1,
         "jql": "parent = {parent} ORDER BY Rank ASC",
@@ -57,6 +59,8 @@ class TicketProject:
         "staleHours": 3,
         "lostWatchMinutes": 10,
         "remoteControl": None,
+        "sourcePollSeconds": 300,
+        "watchNew": False,
     }
     MODE_NAMES = ("heavy", "medium", "light")
     MODE_DEFAULTS: ClassVar[dict[str, dict[str, str]]] = {
@@ -347,6 +351,15 @@ class TicketProject:
         poll = flow["pollSeconds"]
         if not isinstance(poll, int) or isinstance(poll, bool) or not 15 <= poll <= 3600:
             raise LaunchError(f"{file}: flow.pollSeconds must be an integer from 15 to 3600")
+        if "sourcePollSeconds" not in raw:
+            flow["sourcePollSeconds"] = max(flow["sourcePollSeconds"], poll)
+        source = flow["sourcePollSeconds"]
+        if not isinstance(source, int) or isinstance(source, bool) or not 60 <= source <= 3600:
+            raise LaunchError(f"{file}: flow.sourcePollSeconds must be an integer from 60 to 3600")
+        if source < poll:
+            raise LaunchError(f"{file}: flow.sourcePollSeconds must not be below flow.pollSeconds ({poll})")
+        if not isinstance(flow["watchNew"], bool):
+            raise LaunchError(f"{file}: flow.watchNew must be true or false")
         for hours in ("staleHours", "lostWatchMinutes"):
             if not TicketProject._is_number(flow[hours]) or flow[hours] <= 0:
                 raise LaunchError(f"{file}: flow.{hours} must be a positive number")

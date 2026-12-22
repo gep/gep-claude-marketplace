@@ -271,7 +271,9 @@ the subtasks of a parent; with a GitHub tracker the sub-issues of an issue
   "pollSeconds": 60,
   "staleHours": 3,
   "lostWatchMinutes": 10,
-  "remoteControl": true
+  "remoteControl": true,
+  "sourcePollSeconds": 300,
+  "watchNew": false
 }
 ```
 
@@ -284,6 +286,8 @@ the subtasks of a parent; with a GitHub tracker the sub-issues of an issue
 | `staleHours` | `3` | A slot-holding run whose `state.json` has not changed for this long is reported once. |
 | `lostWatchMinutes` | `10` | A `done` run with an open PR and a watch heartbeat older than this has lost its watch; the driver reopens its session. |
 | `remoteControl` | top-level `remoteControl` (`true`) | Launch the flow's sessions with `--remote-control`; `false` turns it off for the flow only. |
+| `sourcePollSeconds` | `300` | How often `flow.py wait` checks the ticket source for new ready tickets, only while a slot is free. 60 to 3600 and not below `pollSeconds`; left out, a larger `pollSeconds` raises the default to its value. In a Jira flow each check costs a turn of the driver session; a longer interval costs less. |
+| `watchNew` | `false` | Keep the flow open and wait for new tickets when nothing is ready and nothing runs or is in review. `--watch` of `/ticket-flow` turns it on for one run. |
 
 An unknown sub-key or a wrong type stops the run with a message. The flags
 `--max N` and `--once` of `/ticket-flow` override per run; `--max` is stored in
