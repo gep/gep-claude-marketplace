@@ -3,6 +3,8 @@
 import json
 import re
 
+from gated_dev.guidance.guidance_roles import GuidanceRoles
+from gated_dev.guidance.retro_check import RetroCheck
 from gd_testkit import GD
 from gd_testkit.release_notes import ReleaseNotes
 
@@ -51,6 +53,14 @@ def test_guidance_reference_describes_how_the_retrospective_writes_guidance():
     assert "--corpus" in GUIDANCE
     assert "--report" in GUIDANCE
     assert "Stage agents never write guidance" in GUIDANCE
+
+
+def test_the_retro_check_texts_state_the_number_of_guidance_roles():
+    count = {4: "four", 5: "five", 6: "six", 7: "seven"}[len(GuidanceRoles.ROLES)]
+    phrase = f"the {count} guidance role files"
+    row = next(line for line in GUIDANCE.splitlines() if line.startswith("| `changed outside the allowed paths`"))
+    assert phrase in row
+    assert phrase in " ".join(RetroCheck.__doc__.split())
 
 
 def test_config_reference_says_what_auto_apply_does():
