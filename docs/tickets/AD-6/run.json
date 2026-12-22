@@ -4,7 +4,7 @@
   "title": "Scaffolding audit: find stages, tiers and modes that no longer earn their cost",
   "baseBranch": "main",
   "startedAt": "2026-12-22T14:07:52Z",
-  "completedAt": "2026-12-22T16:09:33Z",
+  "completedAt": "2026-12-22T16:31:54Z",
   "mode": "medium",
   "modeHistory": [],
   "planAutoApproved": true,
@@ -59,7 +59,7 @@
     }
   },
   "warnings": [],
-  "prFeedbackRounds": 0,
+  "prFeedbackRounds": 1,
   "stages": [
     {
       "stage": "plan",
