@@ -1,0 +1,185 @@
+{
+  "version": 2,
+  "ticket": "AD-4",
+  "title": "Config proposals from the retrospective, applied with the developer's approval",
+  "baseBranch": "main",
+  "startedAt": "2026-12-21T23:28:55Z",
+  "completedAt": "2026-12-22T13:43:53Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "godzilla",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T4",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T5",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 2,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 1,
+      "minor": 4,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 2,
+      "critical": 0,
+      "important": 0,
+      "minor": 5,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 3,
+    "byStage": {
+      "dev": 1,
+      "plan": 1,
+      "spec": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-21T23:28:55Z",
+      "finishedAt": "2026-12-21T23:30:13Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "spec",
+      "round": 2,
+      "startedAt": "2026-12-22T10:24:21Z",
+      "finishedAt": "2026-12-22T10:24:49Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-22T10:24:49Z",
+      "finishedAt": "2026-12-22T10:36:27Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-22T10:36:43Z",
+      "finishedAt": "2026-12-22T10:42:45Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-22T10:42:45Z",
+      "finishedAt": "2026-12-22T10:53:42Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-22T10:53:42Z",
+      "finishedAt": "2026-12-22T11:00:05Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 4,
+      "startedAt": "2026-12-22T11:00:05Z",
+      "finishedAt": "2026-12-22T11:30:46Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 5,
+      "startedAt": "2026-12-22T12:44:55Z",
+      "finishedAt": "2026-12-22T13:00:59Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-22T13:00:59Z",
+      "finishedAt": "2026-12-22T13:07:23Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 1,
+      "startedAt": "2026-12-22T13:07:23Z",
+      "finishedAt": "2026-12-22T13:22:39Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 2,
+      "startedAt": "2026-12-22T13:22:39Z",
+      "finishedAt": "2026-12-22T13:31:30Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "d7727e4294a6030d8db0931d07f186af14f29513",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.9.0"
+}
