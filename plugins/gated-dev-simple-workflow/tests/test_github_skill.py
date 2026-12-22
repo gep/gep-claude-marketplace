@@ -75,7 +75,7 @@ def test_kickoff_uses_the_tracker_reference():
     kickoff = _section(_text(), "3. Kickoff")
     assert "**Tracker intake** (the tracker reference §3)" in kickoff
     assert "stops kickoff with the tracker's error" in kickoff
-    assert "`site` (Jira) or `repo` (GitHub)" in _step(kickoff, 6)
+    assert "`site` (Jira) or `host` and `repo` (GitHub)" in _step(kickoff, 6)
     assert "**Tracker `started`** (assign, to In Progress, comment)" in kickoff
     assert "To Do" not in _text()
 
