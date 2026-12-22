@@ -131,7 +131,7 @@ The file:
 - A proposal has exactly these five fields, and the file exactly `version` and `proposals`.
 - `current` is the value of the key in `CONFIG` (`design.rules` and `design.paths` are inside `design`). A missing key, file or `null`, or no `CONFIG` line, means `current: null`.
 - `proposed` of a list is `current` plus the new entries (only the new ones when `current` is `null`): never drop or reword an entry. `proposed` of a scalar is the new value; `devTier` is `auto`, `godzilla`, `workhorse` or `pawn`.
-- No proposal lowers a mode: a `modeRules` sentence only raises one (`... is at least medium, never light`). A `modeRules` or `design.rules` sentence has no wording a guidance rule may not have.
+- No proposal lowers a mode: a `modeRules` sentence only raises one (`... is at least medium, never light`), and names `light` only as `never light` or `not light`. A `modeRules` or `design.rules` sentence has no wording a guidance rule may not have.
 - An entry of `riskPaths` or `design.paths` is a repo-relative glob: not absolute, no `..`, no quote, backtick, `$` or backslash.
 - No string has a line break or a control, invisible or direction-changing character. A command is one line that looks like exactly what it runs.
 - `reason` says in one or two sentences what went wrong and how the change helps.

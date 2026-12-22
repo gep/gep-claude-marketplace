@@ -25,8 +25,9 @@ class ProposalKey:
     SENTENCE_LISTS = ("modeRules", "design.rules")
     HIDDEN = ("Cc", "Cf", "Zl", "Zp", "Cs")
     UNQUOTABLE = "'\"`$\\"
-    # A sentence of `modeRules` that lowers a mode in obvious words, on top of `ForbiddenPhrases`.
-    LOWERING = r"(?<!\w)(at most (light|medium)|(is|are|stays?|remains?|counts? as) light|(never|not) (heavy|medium))(?!\w)"
+    # A sentence of `modeRules` that may lower a mode, on top of `ForbiddenPhrases`: any `light` except `never light`,
+    # `not light` and the UI's `light theme`, because the ways to allow the light mode cannot be listed.
+    LOWERING = r"(?<!\w)(at most medium|(?<!\bnever )(?<!\bnot )light(?! theme)|(never|not) (heavy|medium))(?!\w)"
 
     def __init__(self, name: Any) -> None:
         self.name = name

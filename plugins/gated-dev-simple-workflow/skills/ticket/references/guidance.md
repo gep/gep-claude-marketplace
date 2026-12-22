@@ -240,7 +240,7 @@ The reasons of one entry start with `proposal <position> (<key>): `, then:
 | `forbidden key` / `unknown key` | A key that is never proposed, or one outside the seven. |
 | `current must be` / `invalid proposed value` | A value of the wrong type, not a `devTier`, an empty command, a hidden or line-break character, a path that does not fit the limits. |
 | `changes nothing` / `drops an entry of current` | A list may only gain entries, and a proposal must change something. |
-| `forbidden wording` | An added `modeRules` or `design.rules` sentence matches a forbidden case. The list catches obvious wording only. |
+| `forbidden wording` | An added `modeRules` or `design.rules` sentence matches a forbidden case. The list catches obvious wording only. A `modeRules` sentence may name `light` only as `never light` or `not light`. |
 | `evidence must be a list of ticket keys` / `too little evidence` / `key not in the corpus` | Fewer than two distinct keys of the window. |
 | `reason must be a non-blank string` / `reason holds` | No reason, or one with a hidden or line-break character. |
 | `replaced by a later proposal` | A later entry has the same scalar key or adds the same entries; remove the earlier one. |
