@@ -90,3 +90,28 @@ The ticket asks for a version bump. None was made: the spec puts it out of scope
 ## Guidance applied
 
 None
+
+## Review fixes round 1
+
+### Findings fixed
+
+- Important, `flow_waiter.py:180` (`/ticket-flow` can open a second session right after a resolution): 71c17b7. `lost-watch` is reported only when the watch heartbeat and the last change of `state.json` are both older than `lostWatchMinutes`. New test with an old heartbeat, a fresh `state.json` and `current: null`. The existing lost-watch fixtures got an old `state.json`, as the finding says; their assertions are unchanged. `references/flow.md`, `references/config.md` and the plugin README describe the rule.
+
+The minor findings are left as they are.
+
+### Verification
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 4043 passed, 1 skipped, 64 deselected
+- `uv run ruff check .`: passed
+- `jq . .claude-plugin/marketplace.json`: passed
+- `claude plugin validate .`: passed
+- `git diff origin/main...HEAD -- .claude-plugin/marketplace.json plugins/gated-dev-simple-workflow/.claude-plugin/plugin.json`: no changed `version` line
+
+### Deviations from the plan
+
+- The fix changes step 3's rule for `lost-watch`, as the review asked. A side effect: a heartbeat that cannot be read no longer hides a lost watch; the age of `state.json` decides.
+- `merged-orphan` is unchanged, as the plan says: it still looks at the heartbeat only.
+
+## Guidance applied
+
+None
