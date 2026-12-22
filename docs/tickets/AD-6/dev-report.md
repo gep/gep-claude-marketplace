@@ -53,3 +53,35 @@ Choices within the steps:
 ## Guidance applied
 
 None
+
+## Task T3
+
+Steps:
+
+- Step 5, move the history out of the README, with a link check: `9101f3b`
+
+Checks:
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow release`: 3026 passed.
+- `uv run ruff check .` and `claude plugin validate .`: passed.
+- The plan's history diff, against the merge base `424742d` (see below): only the changed link lines.
+- `README.md` of the plugin: 1902 lines before, 1077 after this step.
+
+Deviations from the plan: None.
+
+Choices within the step:
+
+- The plan's history diff names `origin/main`, which has moved since the branch was made. It was run against the merge base.
+- `docs/history.md` ends with a blank line, so that the diff stays clean and step 7 can append its section.
+- In `test_run_record_skill.py` the two checks of the whole README text (`scripts/run_record.py`, `no absolute path`) stay on the README; the heading and `RunRecord` are read from the history.
+- `test_the_readme_no_longer_says_the_maintenance_sessions_have_no_logic` scans both files.
+- Test functions that now read only the history are named after it, not after the README.
+
+For the merge with the base branch (not part of this task):
+
+- `origin/main` added "Cold-start bootstrap (December 2026)" to the README history and `bootstrap/` to a fence sentence in an older entry. Both belong in `docs/history.md`, the new entry at its end.
+- Its `test_ticket_init_docs.py` reads that entry from the README and has to read `HISTORY`.
+
+## Guidance applied
+
+None
