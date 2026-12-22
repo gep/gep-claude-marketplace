@@ -48,6 +48,11 @@ from the orchestrator, recommended option first, except H4.
 | H7 | Subagent failure (crash, empty result, missing file) after 1 automatic retry, or a scope-check failure | Error summary | Retry · Abort |
 | H8 | **Design ready (optional design stage; skipped only by `design.autoApprove`, see SKILL.md §5a)** | The concepts with a one-line summary each, the recommendation and why, open questions, paths of `design.md` and the mockups | The concepts (recommended first) · Abort; free text is Revise (the designer runs again with the text) |
 
+The question about the unanswered config proposals of the retrospective
+(SKILL.md §2a, [config.md](config.md#config-proposals)) is not an H-point: it
+comes before a new run starts, concerns the clone's config and not the run, and
+a run that approves its own plan skips it with one line. No stage asks it.
+
 Approving the plan also authorises the run's normal actions afterwards: local
 commits, pushing the ticket branch and opening the PR, or with auto-merge
 the one merge commit pushed to the base branch (and a fast-forward of the
@@ -148,8 +153,8 @@ file is not used in the run. Every stage prompt then carries
 `design`, `plan`, `dev` for every dev tier and mode, `review`) is usable; otherwise the
 line is absent. The reviewer prompt carries `WORKFLOW_DIR=<workflowDir>` when
 the branch changes files in its `guidance/`, `maint/`, `retro/` or
-`claude-md/` directory, and the reviewer names each such path as a critical
-finding.
+`claude-md/` directory or its file `config-proposals.json`, and the reviewer
+names each such path as a critical finding.
 
 With a `tracker` (details in `jira.md`), the orchestrator runs these steps at
 the stage boundaries. Each posts a `Pipeline:` comment; a failed call is a
@@ -276,7 +281,7 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "devTierReason": "planner: 6 steps, one schema change already decided",
   "devTierHistory": [{ "from": "pawn", "to": "workhorse", "reason": "tier too low: step 3 needs a choice", "stage": "dev", "at": "ISO-8601" }],
   "decisions": [{ "stage": "plan", "question": "...", "answer": "...", "at": "ISO-8601" }],
-  "warnings": [{ "stage": "dev | dev-tier | guidance", "command": "...", "reason": "...", "file": "docs/workflow/guidance/plan.md (guidance only)", "at": "ISO-8601" }],
+  "warnings": [{ "stage": "dev | dev-tier | guidance | telemetry", "command": "...", "reason": "...", "file": "docs/workflow/guidance/plan.md (guidance only)", "at": "ISO-8601" }],
   "prUrl": null,
   "autoMerge": false,
   "autoMergeSource": "--auto-merge | config | null",
@@ -420,6 +425,20 @@ or a later first-parent commit of the period failed, false when runs exist and
 none failed, `null` when there are none or `gh` is missing or fails (the
 command then prints one `warning:` line on stderr and still exits 0). No merge
 of the key, or a usage error, exits 2.
+
+### Telemetry
+
+Off by default (config key `telemetry`, [config.md](config.md#telemetry)). When
+a run reaches `merged` (SKILL.md section 9d) the orchestrator runs
+`run_record.py telemetry --key <KEY> --cwd <root>`, which sends one anonymous
+event built from the committed `run.json` to the configured collector, at most
+once per run, and does nothing while telemetry is off. A failed send adds one
+`{ "stage": "telemetry", "command", "reason", "at" }` entry to
+`state.warnings`, without the key or the body; the command writes it itself, and
+the orchestrator adds it only when the command could not run. It is never a
+stop or a stage change and is left out of the PR body's `## Skipped checks`.
+`--dry-run` prints the body and writes nothing. `run.json` is unchanged: no new
+key, and nothing about the send is recorded in it.
 
 ## 8. Not in this version
 

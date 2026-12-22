@@ -2,6 +2,7 @@
 
     run_record.py write --state <path to state.json>
     run_record.py outcome --key <KEY> [--days N] [--cwd DIR]
+    run_record.py telemetry --key <KEY> [--dry-run] [--cwd DIR]
 
 `write` derives `run.json` from the state file and the git history and writes it next to the state file. It prints one JSON line,
 `{"outcome": "written" | "unchanged", "file": "<repo-relative path of run.json>"}`, and exits 0.
@@ -9,6 +10,11 @@
 `outcome` looks at what happened to a merged ticket on `origin/<base>` in the days after its merge and prints one JSON line,
 `{"reverted": bool, "followUpFixes": int, "ciFailedAfterMerge": bool | null}`, exit 0. Nothing is written. `ciFailedAfterMerge` is
 `null` (and one `warning:` line goes to stderr) when `gh` cannot say.
+
+`telemetry` sends the anonymous event of the merged run to the collector of the `telemetry` config, at most once, and prints one JSON
+line, `{"outcome": "sent" | "skipped" | "failed", "reason": str | null}`, exit 0. A failed send also prints one `warning:` line on
+stderr and adds one entry to `state.warnings`. While telemetry is off it does nothing. `--dry-run` prints the body a send would post
+instead, sends nothing and writes nothing.
 
 Usage errors print `{"outcome": "usage"}` and exit 2; other failures (an unreadable state file, git errors, no merge of the key)
 print `{"outcome": "error"}` and exit 2.
@@ -18,13 +24,15 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from gated_dev.git_common_dir import GitCommonDir
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
+from gated_dev.locked_state_file import LockedStateFile
 from gated_dev.maint.base_branch import BaseBranch
 from gated_dev.maint.maint_error import MaintError
 from gated_dev.process_runner import ProcessRunner
@@ -33,16 +41,25 @@ from gated_dev.run_record.merge_outcome import MergeOutcome
 from gated_dev.run_record.run_record_error import RunRecordError
 from gated_dev.run_record.run_record_writer import RunRecordWriter
 from gated_dev.run_record.ticket_merge import TicketMerge
+from gated_dev.telemetry.run_telemetry import RunTelemetry
+from gated_dev.telemetry.telemetry import Telemetry
+from gated_dev.telemetry.telemetry_error import TelemetryError
+from gated_dev.telemetry.telemetry_sink import TelemetrySink
 from gated_dev.watch.pr_client import PrClient
 
 
 class RunRecordCli:
-    """Parses the arguments and runs the write and outcome commands."""
+    """Parses the arguments and runs the write, outcome and telemetry commands."""
 
-    COMMANDS = ("write", "outcome")
+    COMMANDS = ("write", "outcome", "telemetry")
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {"--state": "state", "--key": "key", "--days": "days", "--cwd": "cwd"}
-    ALLOWED: ClassVar[dict[str, frozenset[str]]] = {"write": frozenset(("state",)), "outcome": frozenset(("key", "days", "cwd"))}
-    REQUIRED: ClassVar[dict[str, str]] = {"write": "state", "outcome": "key"}
+    FLAG_OPTIONS: ClassVar[dict[str, str]] = {"--dry-run": "dry_run"}
+    ALLOWED: ClassVar[dict[str, frozenset[str]]] = {
+        "write": frozenset(("state",)),
+        "outcome": frozenset(("key", "days", "cwd")),
+        "telemetry": frozenset(("key", "dry_run", "cwd")),
+    }
+    REQUIRED: ClassVar[dict[str, str]] = {"write": "state", "outcome": "key", "telemetry": "key"}
     PLUGIN_JSON = Path(__file__).resolve().parents[3] / ".claude-plugin" / "plugin.json"
 
     USAGE = """Usage: run_record.py <command> [options]
@@ -53,11 +70,15 @@ class RunRecordCli:
     outcome  --key KEY [--days N] [--cwd DIR]
              what happened to the merged ticket on origin/<base> in the days after its merge (reads only);
              prints {"reverted": bool, "followUpFixes": int, "ciFailedAfterMerge": bool | null}
+    telemetry --key KEY [--dry-run] [--cwd DIR]
+             send the anonymous event of the merged run, once, to the collector of the `telemetry` config;
+             prints {"outcome": "sent" | "skipped" | "failed", "reason": str | null}
 
       --state PATH   (write) the state.json of the ticket (inside its worktree)
-      --key KEY      (outcome) the ticket key
+      --key KEY      (outcome, telemetry) the ticket key
       --days N       (outcome) the period after the merge in days (default: config retro.outcomeDays, 14)
-      --cwd DIR      (outcome) a directory inside the repository (default: current)"""
+      --dry-run      (telemetry) print the body a send would post, with the configured key; send and write nothing
+      --cwd DIR      (outcome, telemetry) a directory inside the repository (default: current)"""
 
     @classmethod
     def parse_args(cls, argv: Sequence[str]) -> dict:
@@ -75,6 +96,9 @@ class RunRecordCli:
                     raise LaunchError(f"{a} needs a value")
                 seen.add(cls.VALUE_OPTIONS[a])
                 opts[cls.VALUE_OPTIONS[a]] = argv[i]
+            elif a in cls.FLAG_OPTIONS:
+                seen.add(cls.FLAG_OPTIONS[a])
+                opts[cls.FLAG_OPTIONS[a]] = True
             elif a.startswith("-"):
                 raise LaunchError(f"unknown option {a}")
             elif opts["command"] is None:
@@ -87,7 +111,7 @@ class RunRecordCli:
         command = opts["command"]
         if command not in cls.COMMANDS:
             raise LaunchError(f"unknown command {command!r}" if command else f"give a command ({', '.join(cls.COMMANDS)})")
-        flags = {name: flag for flag, name in cls.VALUE_OPTIONS.items()}
+        flags = {name: flag for flag, name in (*cls.VALUE_OPTIONS.items(), *cls.FLAG_OPTIONS.items())}
         for name in sorted(seen - cls.ALLOWED[command]):
             raise LaunchError(f"{command}: {flags[name]} does not apply")
         required = cls.REQUIRED[command]
@@ -114,14 +138,47 @@ class RunRecordCli:
         out: Callable[[str], None],
         err: Callable[[str], None],
         gh_run: Callable[..., str] = PrClient.default_run,
+        env: Mapping[str, str] | None = None,
+        now: Callable[[], datetime] = LockedStateFile._default_now,
+        is_alive: Callable[[int], bool] = LockedStateFile._default_is_alive,
+        sink: Callable[[str], TelemetrySink] = TelemetrySink,
     ) -> None:
+        self.env = os.environ if env is None else env
+        self.now = now
+        self.is_alive = is_alive
+        self.sink = sink
         self.run = run
         self.gh_run = gh_run
         self.out = out
         self.err = err
 
     def execute(self, opts: dict) -> int:
-        return self._outcome(opts) if opts["command"] == "outcome" else self._write_record(opts)
+        commands = {"write": self._write_record, "outcome": self._outcome, "telemetry": self._telemetry}
+        return commands[opts["command"]](opts)
+
+    def _telemetry(self, opts: dict) -> int:
+        """Sends the event of the merged run (or, with `--dry-run`, prints it); a failed send is one warning and exit 0."""
+        root = TicketProject.find_root(cwd=opts.get("cwd") or os.getcwd(), run=self.run)
+        project = TicketProject(root, self.run)
+        config = project.read_config()
+        TicketProject.check_key(opts["key"], config)
+        telemetry = Telemetry(
+            config["telemetry"],
+            directory=GitCommonDir(root, self.run, TelemetryError).join("gated-dev", "telemetry"),
+            env=self.env,
+            now=self.now,
+            is_alive=self.is_alive,
+            sink=self.sink,
+        )
+        command = RunTelemetry(project, config, opts["key"], telemetry, self.run, self.now)
+        if opts.get("dry_run"):
+            self.out(command.preview())
+            return 0
+        result = command.send()
+        if result["outcome"] == "failed":
+            self.err(f"warning: telemetry not sent: {result['reason']}")
+        self.out(json.dumps(result))
+        return 0
 
     def _outcome(self, opts: dict) -> int:
         """Prints the outcome of the merged ticket; a `gh` failure makes `ciFailedAfterMerge` null with one warning."""
@@ -161,6 +218,10 @@ class RunRecordCli:
         *,
         run: ProcessRunner.Run = ProcessRunner.default_run,
         gh_run: Callable[..., str] = PrClient.default_run,
+        env: Mapping[str, str] | None = None,
+        now: Callable[[], datetime] = LockedStateFile._default_now,
+        is_alive: Callable[[int], bool] = LockedStateFile._default_is_alive,
+        sink: Callable[[str], TelemetrySink] = TelemetrySink,
         out: Callable[[str], None] | None = None,
         err: Callable[[str], None] | None = None,
     ) -> int:
@@ -178,8 +239,8 @@ class RunRecordCli:
             out(cls.USAGE)
             return 0
         try:
-            return cls(run=run, out=out, err=err, gh_run=gh_run).execute(opts)
-        except (RunRecordError, MaintError, LaunchError, OSError) as error:
+            return cls(run=run, out=out, err=err, gh_run=gh_run, env=env, now=now, is_alive=is_alive, sink=sink).execute(opts)
+        except (RunRecordError, TelemetryError, MaintError, LaunchError, OSError) as error:
             out(json.dumps({"outcome": "error", "message": str(error)}))
             return 2
 

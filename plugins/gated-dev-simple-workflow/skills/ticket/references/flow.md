@@ -4,7 +4,7 @@ Used by `/ticket-flow` (`skills/ticket-flow/SKILL.md`). Without a `tracker` (the
 
 ## Pick
 
-Jira flow. Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `scripts/flow.py`.
+Jira flow. Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `scripts/flow.py`. In both flows the driver asks about the unanswered config proposals ([config.md](config.md#config-proposals)) at its start, before the first pick.
 
 1. **Query.** Run `flow.jql` (default `parent = {parent} ORDER BY Rank ASC`) with `{parent}` replaced, all pages. The order is the base priority.
 2. **Hard filter.** Drop a ticket, and record the reason, when:

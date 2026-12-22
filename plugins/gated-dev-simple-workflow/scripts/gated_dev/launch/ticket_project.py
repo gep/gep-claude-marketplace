@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.design_config import DesignConfig
 from gated_dev.launch.launch_naming import LaunchNaming
+from gated_dev.launch.telemetry_config import TelemetryConfig
 from gated_dev.launch_error import LaunchError
 from gated_dev.maint.maint_kinds import MaintKinds
 from gated_dev.maint.maint_settings import MaintSettings
@@ -27,7 +28,7 @@ class TicketProject:
         (
             "ticketsDir", "workflowDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
             "orchestratorRules", "tracker", "flow", "autoApprovePlan", "autoMerge", "autoResolveConflicts", "mode", "modes",
-            "modeRules", "design", "devTier", "remoteControl", "retro", "claudeMd",
+            "modeRules", "design", "devTier", "remoteControl", "retro", "claudeMd", "telemetry",
         )
     )
     # Keys of earlier versions: accepted in an old config and ignored (destructive-guard 3.0 has no dry run).
@@ -105,6 +106,11 @@ class TicketProject:
         return current, None
 
     CONFIG_EXCLUDE = "/.claude/gated-dev-simple-workflow/"
+    # Printed once, when the `telemetry` key is new in a config.
+    TELEMETRY_NOTICE = (
+        "telemetry is off: anonymous numbers about finished runs can be sent to a collector you configure "
+        '(config key "telemetry"; see "Telemetry" in the plugin README)'
+    )
     CONFIG_TEMPLATE = Path(__file__).resolve().parents[3] / "templates" / "config.json"
 
     def ensure_config(self) -> str | None:
@@ -114,6 +120,7 @@ class TicketProject:
         `CONFIG_EXCLUDE` goes into the repository's `info/exclude` (shared by all worktrees, never committed).
         An existing (or moved) file gets the keys it lacks, such as an option added by a plugin update, with their defaults.
         When `.gep-sw-venv` exists, `ProjectPython.EXCLUDE` goes into `info/exclude` too (bootstrap.sh does it as well; this covers a folder made by hand).
+        When the `telemetry` key is new, the notice has one more line, `TELEMETRY_NOTICE`.
         """
         if (Path(self.root) / ProjectPython.FOLDER).exists():
             self._exclude(ProjectPython.EXCLUDE)
@@ -129,7 +136,7 @@ class TicketProject:
             added = self._add_missing_keys(current)
             return f"{moved}\n{added}" if added else moved
         current.write_text(TicketProject.CONFIG_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
-        return f"created {current} from the template (git-ignored, every key at its default)"
+        return f"created {current} from the template (git-ignored, every key at its default)\n{TicketProject.TELEMETRY_NOTICE}"
 
     def _add_missing_keys(self, file: Path) -> str | None:
         """Adds the keys of `CONFIG_TEMPLATE` that `file` lacks; an invalid file is left alone (`read_config` reports it)."""
@@ -141,12 +148,17 @@ class TicketProject:
         fill = ConfigFill(json.loads(file.read_text(encoding="utf-8")), template)
         if not fill.added:
             return None
-        target = file.resolve()
+        self.write_config(fill.config)
+        notice = f"added missing keys with their defaults to {file}: {', '.join(fill.added)}"
+        return f"{notice}\n{TicketProject.TELEMETRY_NOTICE}" if "telemetry" in fill.added else notice
+
+    def write_config(self, raw: Mapping[str, Any]) -> None:
+        """Makes `raw` the content of the config file at `CONFIG_PATH`, whose directory exists (`ensure_config`)."""
+        target = (Path(self.root) / TicketProject.CONFIG_PATH).resolve()
         # Replaced in one step: other sessions may be reading the file.
         temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-        temporary.write_text(fill.text(), encoding="utf-8")
+        temporary.write_text(ConfigFill(raw, {}).text(), encoding="utf-8")
         temporary.replace(target)
-        return f"added missing keys with their defaults to {file}: {', '.join(fill.added)}"
 
     def _exclude(self, line: str) -> None:
         """Appends `line` to the repository's `info/exclude` unless it is there.
@@ -221,6 +233,7 @@ class TicketProject:
         if dev_tier not in TicketProject.DEV_TIERS:
             raise LaunchError(f"{file}: devTier must be one of {', '.join(sorted(TicketProject.DEV_TIERS))}")
         design = DesignConfig(raw.get("design"), file).checked()
+        telemetry = TelemetryConfig(raw.get("telemetry"), file).checked()
         models = TicketProject._read_models(raw.get("models"), file)
         maintenance = MaintSettings(file).read(raw)
         return {
@@ -242,6 +255,7 @@ class TicketProject:
             "devTier": dev_tier,
             "design": design,
             "models": models,
+            "telemetry": telemetry,
         }
 
     @staticmethod

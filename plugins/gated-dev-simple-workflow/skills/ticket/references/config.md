@@ -23,8 +23,8 @@ inside `models`, `modes` and `design` too (the `design` sub-keys are added like 
 never changed, and an invalid file is left as it is. The file is rewritten
 with two-space indentation when keys are added. Sub-keys of `tracker` and
 `flow` are not added: both are off or unset by default. Unlike those, the
-sub-keys of `retro` and `claudeMd` are added with their defaults (a section set
-to `null` stays `null` and reads as the defaults). `launch.py
+sub-keys of `retro`, `claudeMd` and `telemetry` are added with their defaults
+(a section set to `null` stays `null` and reads as the defaults). `launch.py
 --ensure-config` does only this step.
 
 Old location: `.claude/gated-dev.json` was committed and read per checkout.
@@ -58,6 +58,7 @@ one is reported as ignored.
   "design": { "when": "auto", "paths": ["apps/web/**"], "mockups": true },
   "retro": { "enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14 },
   "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
+  "telemetry": { "enabled": false, "endpoint": null, "key": null },
   "tracker": {
     "type": "jira",
     "site": "acme.example.net",
@@ -69,7 +70,7 @@ one is reported as ignored.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `ticketsDir` | `docs/tickets` | Repo-relative directory of the ticket directories. A ticket's files live in `<ticketsDir>/<KEY>/`. |
-| `workflowDir` | `docs/workflow` | Repo-relative, committed directory of the project's workflow files; the stage agents' project guidance lives in `<workflowDir>/guidance/<role>.md` (see [guidance.md](guidance.md)). The maintenance sessions write `maint/`, `retro/` and `claude-md/` there. Stage agents never change these three or `guidance/`; any other file there, such as a report a ticket asks for, is an ordinary path. A config error when it is absolute or escapes the repo, lies inside `.claude/gated-dev-simple-workflow/` (git-ignored), or is equal to `ticketsDir`, inside it or contains it (the two directories must not contain each other, so a ticket directory never lies under `workflowDir`). A trailing `/` is dropped. |
+| `workflowDir` | `docs/workflow` | Repo-relative, committed directory of the project's workflow files; the stage agents' project guidance lives in `<workflowDir>/guidance/<role>.md` (see [guidance.md](guidance.md)). The maintenance sessions write `maint/`, `retro/`, `claude-md/` and `config-proposals.json` there. Stage agents never change these or `guidance/`; any other file there, such as a report a ticket asks for, is an ordinary path. A config error when it is absolute or escapes the repo, lies inside `.claude/gated-dev-simple-workflow/` (git-ignored), or is equal to `ticketsDir`, inside it or contains it (the two directories must not contain each other, so a ticket directory never lies under `workflowDir`). A trailing `/` is dropped. |
 | `keyPattern` | `^[A-Za-z][A-Za-z0-9._-]*$`; with a `tracker`, `^[A-Z][A-Z0-9]*-\d+$` | Regex a ticket key must match. Keys never contain `/` or `..`. |
 | `baseBranch` | remote default branch, else `main` | Branch new ticket branches start from and PRs target (or auto-merge merges into). A ticket's front matter `base:` overrides it. |
 | `setupCommand` | none | Run once in a new worktree (for example a dependency install). Failure: H6. |
@@ -91,6 +92,7 @@ one is reported as ignored.
 | `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent; see [Flow](#flow). |
 | `retro` | `{"enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
 | `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
+| `telemetry` | `{"enabled": false, "endpoint": null, "key": null}` | Anonymous numbers about finished runs and maintenance sessions, sent to a collector you configure; off by default. See [Telemetry](#telemetry). |
 
 ## Tracker: Jira
 
@@ -260,6 +262,134 @@ A section that is not an object, an unknown sub-key, a wrong type or a value
 out of range (`every`, `everyDays` or `outcomeDays` that is not a positive integer: `0`, `-1`,
 `1.5`, `"7"` or a boolean) stops the run with a message that names the key. A section set to `null` means the defaults; a partial section is merged
 over them.
+
+## Telemetry
+
+Off by default. `run_record.py telemetry` (a merged run) and `maint.py
+telemetry` (a closing maintenance session) send one anonymous event each, and
+only when `enabled` is `true` and `endpoint` is set.
+
+```json
+"telemetry": { "enabled": false, "endpoint": null, "key": null }
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | `true` turns sending on. A boolean. |
+| `endpoint` | `null` | The collector's URL, used as written. It must be `https`; anything else gets no connection and one warning per event. A string or `null`; with `null` or `""` nothing is sent. |
+| `key` | `null` | Sent as `api_key` in the body, for a collector that wants one. A string or `null`. The file is local and git-ignored. |
+
+A section that is not an object, an unknown sub-key or a wrong type stops the
+run with a message that names the key and never quotes its value. A section set
+to `null` means the defaults; a partial section is merged over them. The first
+run that adds `telemetry` to a config prints one line about the option. The
+fields of the events, what is never sent and the dry run: the "Telemetry"
+section of the plugin [README](../../../README.md#telemetry).
+
+## Config proposals
+
+The config is local to each clone, so the [retrospective](maintenance.md#retrospective-session)
+never changes it. What it would change goes into the committed file
+`<workflowDir>/config-proposals.json`, delivered with the retrospective (merge
+commit or PR), and each clone accepts or declines every proposal. Nothing is
+written to the config without that answer.
+
+```json
+{
+  "version": 1,
+  "proposals": [
+    {
+      "key": "riskPaths",
+      "current": ["infra/**"],
+      "proposed": ["infra/**", "src/billing/**"],
+      "evidence": ["PROJ-1", "PROJ-2"],
+      "reason": "Reviews found critical issues in src/billing in both tickets."
+    }
+  ]
+}
+```
+
+A proposal has exactly these fields. `current` is the value the retrospective
+saw in its own clone (`null`: not set), so a local value of a proposed key
+reaches the repository. `proposed` is the new value; for a list it is `current`
+plus the new entries. `evidence` names at least two distinct tickets of the
+retrospective's window. `reason` says what went wrong and how the change helps.
+
+Seven keys may be proposed:
+
+| Keys | Accepting a proposal |
+| --- | --- |
+| `modeRules`, `riskPaths`, `design.rules`, `design.paths` | Adds the entries the proposal adds and your list does not have. Lists only grow: nothing is removed or reworded. An unset key starts from its default, so `riskPaths` keeps the default globs. |
+| `devTier`, `setupCommand`, `formatCommand` | Replaces the value. |
+
+`setupCommand` and `formatCommand` are shell commands that the pipeline runs.
+They are shown in full, so read them before you accept.
+
+Never proposed: `models`, `mode`, `modes` and `tracker` (with every key under
+them), `autoMerge`, `autoApprovePlan`, `design.autoApprove`,
+`autoResolveConflicts`, `retro.autoApply` and every other key. A proposal never
+lowers a mode. A string has no line break and no control, invisible or
+direction-changing character; an entry of `riskPaths` or `design.paths` is a
+relative path without `..`, quote, backtick, `$` or backslash. The file came
+through the repository, so every entry is checked again when it is read for
+applying: an invalid one is never offered or written, and one
+`ignored config proposals:` line on stderr names it.
+
+### Answering
+
+`/ticket` (a new run, before the mode is decided) and `/ticket-flow` (a real
+start, before the first pick) ask one multi-select question when proposals are
+unanswered: selected means accepted, unselected means declined, and a dismissed
+question records nothing. A run that approves its own plan (`--auto-approve` or
+`autoApprovePlan: true`) asks nothing and prints one line with the number of
+pending proposals. The same answers can be given by hand:
+
+```bash
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals [--dry-run] [--accept ID]... [--decline ID]... [--cwd DIR]
+```
+
+It reads the file from `origin/<base>` as last fetched (`baseBranch`, else the
+remote default branch, else `main`), never from the working tree, and does not
+fetch. So a clone that never ran the retrospective sees the proposals after a
+`git fetch`. It prints `unanswered config proposals: <n>` and one block per
+proposal: its id, the key, your local value, the proposed value (for a list also
+`adds:`, the entries that accepting writes here), the evidence and the reason.
+A proposal is unanswered when it is valid, no later one in the file replaces
+it, this clone has not answered it and your config does not already hold the
+change.
+
+| Call | Does |
+| --- | --- |
+| `--dry-run` | Lists only; writes nothing. Takes no `--accept` or `--decline`. |
+| `--accept ID`, `--decline ID` (repeatable) | Answers without a question. An id that is not pending changes nothing, gets one line on stderr and makes the exit code 1; the other ids are carried out. |
+| neither, on a terminal | Asks about each proposal: `y` accept, `n` decline, anything else leaves it open. Ctrl-C drops the answers of that run. |
+| neither, without a terminal | Lists, prints `nothing changed: no answer given` when something is pending, and writes nothing. |
+
+Exit 0; 1 for an error or an id that is not pending; 2 for a usage error. It
+takes no ticket key and no other launcher option. Accepting also completes the
+config with missing keys, as every run does; an invalid config is left alone.
+
+The answers are kept in
+`$(git rev-parse --git-common-dir)/gated-dev/proposals/answers.json` (lock
+`answers.lock`), never committed and shared by every worktree of the clone:
+
+```json
+{
+  "version": 1,
+  "answers": [
+    { "id": "3fa9c1d2b4e5", "key": "setupCommand", "change": "npm ci", "answer": "accepted", "at": "2026-11-22T09:00:00Z" }
+  ]
+}
+```
+
+`answer` is `"accepted"` or `"declined"`. The id covers the key and the exact
+change (for a list, the added entries): the same change is not asked again, and
+a changed proposal is a new question. A file that cannot be read stops the
+command and is never replaced.
+
+To undo an accepted proposal, edit the local config (for a list, remove the
+entry); the answer stays recorded, so it is not offered again. To be asked about
+a proposal again, delete its entry from the answers file.
 
 ## The ticket file
 

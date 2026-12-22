@@ -217,7 +217,7 @@ def test_dry_run_writes_and_delivers_nothing():
     for word in ("record", "finish", 'maint.py" pr', "launch.py", "commit", "push", "fetch"):
         assert word not in spans, word
     assert "DRY_RUN=1" in dry
-    assert "diff -ru" in dry
+    assert "diff -ruN D/base/<workflowDir> D/proposed/<workflowDir>`" in dry
 
 
 def test_the_agent_gets_only_lines_of_its_contract():
@@ -226,7 +226,7 @@ def test_the_agent_gets_only_lines_of_its_contract():
     block = re.search(r"```\n(WORKTREE=.*?)```", _section("6. Agent and check"), re.DOTALL).group(1)
     passed = {re.match(r"([A-Z_]+)[=:]", line).group(1) for line in block.splitlines() if re.match(r"[A-Z_]+[=:]", line)}
     assert passed <= names
-    assert {"WORKTREE", "RETRO", "CORPUS", "GUIDANCE_DIR", "REPORT"} <= passed
+    assert {"WORKTREE", "RETRO", "CORPUS", "GUIDANCE_DIR", "REPORT", "PROPOSALS", "CONFIG"} <= passed
     assert "gated-dev-simple-workflow:ticket-retrospective" in _text()
 
 
@@ -265,7 +265,77 @@ def test_cleanup_never_forces():
     assert "never `--force`" in close
 
 
+def test_telemetry_is_step_two_of_the_close_and_stands_before_the_removal():
+    close = _section("9. Close")
+    assert close.index("notify.py") < close.index("2. **Telemetry.**") < close.index("3. Remove the worktree, as the very last action")
+    spans = [argv for match in SPAN.finditer(close) if match.group(1) == "maint" for argv in [shlex.split(PLACEHOLDER.sub("x", match.group(2)))]]
+    closes = sorted((argv[argv.index("--outcome") + 1], argv[argv.index("--delivery") + 1] if "--delivery" in argv else "") for argv in spans)
+    assert [argv[0] for argv in spans] == ["telemetry"] * 3
+    assert closes == [("delivered", "merge"), ("delivered", "pr"), ("no-change", "")]
+    assert close.count("--corpus <corpus> --base-commit <BASE_COMMIT> --cwd <wt>") == 3
+    for needle in (
+        "does nothing while telemetry is off",
+        "once per close",
+        "never in a dry run or with `--status`",
+        "a non-zero exit",
+        "`Requires Python 3.14+`",
+        "a denied call",
+        "one printed warning",
+        "never a retry, a stop or a question",
+        "never changes the outcome",
+    ):
+        assert needle in close, needle
+
+
+def test_an_abort_sends_the_failed_event_after_finish():
+    abort = _section("10. Abort")
+    finish = abort.index('maint.py" finish --kind retro --outcome failed --cwd <wt>')
+    send = abort.index('maint.py" telemetry --kind retro --outcome failed --corpus <corpus> --base-commit <BASE_COMMIT> --cwd <wt>')
+    assert finish < send
+    assert "section 9 step 2" in abort
+
+
+@pytest.mark.parametrize("heading", ["2. Status", "4. Dry run"])
+def test_the_read_only_sections_send_no_telemetry(heading):
+    assert "telemetry" not in _section(heading)
+
+
 def test_names_no_tracker_or_mcp_tool():
     text = _text()
     assert "mcp__" not in text
     assert not re.search(r"jira", text, re.IGNORECASE)
+
+
+PROPOSALS_PATH = "<workflowDir>/config-proposals.json"
+
+
+def test_the_prompt_passes_the_proposals_file_and_the_main_checkout_config():
+    block = _section("6. Agent and check")
+    assert f"\nPROPOSALS=<wt>/{PROPOSALS_PATH}\n" in block
+    assert "\nCONFIG=<root>/.claude/gated-dev-simple-workflow/config.json\n" in block
+
+
+def test_the_check_covers_the_proposals_and_report_only_leaves_them_out():
+    check = _section("6. Agent and check")
+    line = next(line for line in check.splitlines() if line.startswith("The check:"))
+    assert "`config-proposals.json`" in line
+    failed = next(line for line in check.splitlines() if "Exit 1 the second time" in line)
+    assert "**Deliver the report only** · **Abort**" in failed
+    assert "section 7 without the guidance files and without the proposals file" in failed
+
+
+def test_the_proposals_file_is_committed_when_it_changed():
+    record = _section("7. Record and commit")
+    paths = next(line for line in record.splitlines() if line.startswith("2. "))
+    assert f"git -C <wt> status --porcelain -- {PROPOSALS_PATH}" in paths
+    assert "never after **Deliver the report only**" in paths
+    assert "Guidance changes and config proposals not delivered: guidance.py check --retro failed twice." in record
+
+
+def test_the_dry_run_shows_the_proposed_change():
+    dry = _section("4. Dry run")
+    assert f"PROPOSALS=D/proposed/{PROPOSALS_PATH}" in dry
+
+
+def test_the_pr_body_has_the_config_proposals():
+    assert "`## Config proposals`" in _section("8b. PR")

@@ -51,5 +51,6 @@
   "tracker": null,
   "flow": null,
   "retro": { "enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14 },
-  "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null }
+  "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
+  "telemetry": { "enabled": false, "endpoint": null, "key": null }
 }

@@ -10,6 +10,8 @@ from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gated_dev.guidance.guidance_rule import GuidanceRule
 from gated_dev.launch_error import LaunchError
 from gated_dev.process_runner import ProcessRunner
+from gated_dev.proposals.proposals_check import ProposalsCheck
+from gated_dev.proposals.proposals_file import ProposalsFile
 
 
 class RetroCheck:
@@ -17,9 +19,10 @@ class RetroCheck:
 
     The working tree counts as it is: committed, uncommitted and untracked (not ignored) files. A base branch that moved
     after the worktree was created does not show its own commits as changes. Allowed are the five guidance role files
-    (any change), the report of this run and `<workflow_dir>/maint/log.json` (added or modified); the report must exist.
-    `(manual)` rules keep their id and text (they may move); each new or changed rule carries the origin
-    `(retro-<n>: KEY, KEY)` of this run with at least two distinct keys of the corpus, and no forbidden phrase.
+    (any change), the report of this run, `<workflow_dir>/maint/log.json` and `<workflow_dir>/config-proposals.json`
+    (added or modified); the report must exist. `(manual)` rules keep their id and text (they may move); each new or
+    changed rule carries the origin `(retro-<n>: KEY, KEY)` of this run with at least two distinct keys of the corpus,
+    and no forbidden phrase. A changed proposals file is judged by `ProposalsCheck`.
 
     Git is read through `run` only (`rev-parse`, `merge-base`, `diff`, `ls-files`, `show`).
     """
@@ -46,8 +49,13 @@ class RetroCheck:
         """The repo-relative guidance directory."""
         return f"{self.workflow_dir}/{GuidanceRoles.DIRECTORY}"
 
+    @property
+    def proposals(self) -> str:
+        """The repo-relative proposals file."""
+        return f"{self.workflow_dir}/{ProposalsFile.NAME}"
+
     def problems(self) -> list[GuidanceProblem]:
-        """Paths outside the allowed set first, then a missing report, then the rule problems of each role file."""
+        """Paths outside the allowed set first, then a missing report, the rule problems of each role file and the proposals."""
         base = self._merge_base()
         changes = self._changes(base)
         found = [problem for path, status in changes.items() if (problem := self._path_problem(path, status))]
@@ -57,6 +65,9 @@ class RetroCheck:
             path = f"{self.guidance}/{role}.md"
             if path in changes:
                 found.extend(self._rule_problems(role, path, base))
+        # A deleted file is already reported as a path problem.
+        if changes.get(self.proposals, "D") != "D":
+            found.extend(self._proposal_problems(base))
         return found
 
     def _merge_base(self) -> str:
@@ -85,7 +96,7 @@ class RetroCheck:
     def _path_problem(self, path: str, status: str) -> GuidanceProblem | None:
         if path in {f"{self.guidance}/{role}.md" for role in GuidanceRoles.ROLES}:
             return None
-        if path in (self.report, f"{self.workflow_dir}/{self.LOG}"):
+        if path in (self.report, f"{self.workflow_dir}/{self.LOG}", self.proposals):
             if status != "D":
                 return None
             return GuidanceProblem(path, f"changed outside the allowed paths: {path} (deleted)")
@@ -108,6 +119,13 @@ class RetroCheck:
             if before is None or before.normalised != rule.normalised:
                 found.extend(GuidanceProblem(path, reason, rule.line) for reason in self._new_rule_reasons(rule))
         return found
+
+    def _proposal_problems(self, base: str) -> list[GuidanceProblem]:
+        try:
+            old = self._old_text(base, self.proposals)
+        except UnicodeDecodeError:
+            old = None
+        return ProposalsCheck(self.proposals, old, self._new_text(self.proposals), self.corpus_keys).problems()
 
     def _new_rule_reasons(self, rule: GuidanceRule) -> list[str]:
         """Why a new or changed rule may not be written by this run."""
