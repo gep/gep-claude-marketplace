@@ -78,6 +78,20 @@ Choices where the plan leaves it open:
 - `CLAUDE.md` has a bullet of its own for the config proposals, next to the retrospective bullet, which now names the proposals file as a path the check allows.
 - The README also names the question under "Usage" and the proposals in the agents table.
 
+## Task T5
+
+Merge of the moved base branch and the fence gap.
+
+- Step 9 (merge `origin/main`): 4b7d5ee. Conflicts in `plugin.json` and `.claude-plugin/marketplace.json` only, resolved with the version of `origin/main` and the description of this branch. Check: `git diff --check` reports nothing; no added or removed `"version"` line against `origin/main`; `claude plugin validate .` passed. The files git merged on its own fit together, apart from the fence wording that step 10 changes.
+- Step 10 (the proposals file behind the review fence): b94396d. Check: `-k "fence or proposals or skill or docs"`, 568 passed; `uv run ruff check .` clean.
+
+Choices where the plan leaves it open:
+
+- The passages call the fenced items "paths", since one of them is a file.
+- The fence test takes the file name from `ProposalsFile.NAME` and each case can add files to its base branch.
+
+The check of step 9 is worded as `grep '"version"'` printing nothing. It prints two unchanged context lines, so only added and removed lines were counted.
+
 ## Steps done
 
 | Step | Commit |
@@ -90,26 +104,23 @@ Choices where the plan leaves it open:
 | 6. The question in `/ticket` and `/ticket-flow` | cd2b468 |
 | 7. References | 2cc0e84 |
 | 8. README, CLAUDE.md and descriptions | dfe8df9, dc55b21 |
+| 9. Merge the moved base branch | 4b7d5ee |
+| 10. Put the proposals file behind the review fence | b94396d |
 
 ## Verification
 
-Run at dc55b21.
+Run at b94396d, on the merged branch.
 
-- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3185 passed, 1 skipped, 64 deselected.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3227 passed, 1 skipped, 64 deselected.
 - `uv run ruff check .`: all checks passed.
 - `claude plugin validate .`: passed.
 - `jq . .claude-plugin/marketplace.json`: exit 0.
 
-The first full run, at dfe8df9, failed one test, `test_documented_invocations_run`: it runs every `launch.py` line of the README with `--dry-run`, and the `--accept <id>` example cannot run like that. dc55b21 moves the answer options from the code block into prose (fix attempt 1 of 2). No test was changed for it.
+No fix attempt was needed. Earlier, after T4, the first full run at dfe8df9 failed one test, `test_documented_invocations_run`: it runs every `launch.py` line of the README with `--dry-run`, and the `--accept <id>` example cannot run like that. dc55b21 moved the answer options from the code block into prose. No test was changed for it.
 
 ## Deviations from the plan
 
-None in behaviour. The check of step 8 compared the version lines with the merge base instead of `origin/main`, which has moved past the branch point and carries newer versions.
-
-## Open points for the review
-
-- **The reviewer fence after the merge with `origin/main`.** A change that landed there meanwhile (GH-73) narrowed the fence of `/ticket` section 8 from the whole `<workflowDir>` to `guidance/`, `maint/`, `retro/` and `claude-md/`. `<workflowDir>/config-proposals.json` is in none of them, so after the merge a ticket branch that changes it would be reviewed like any other file and not named as a critical finding. Entries are still checked again and need the developer's answer. Adding the file to the fence is not in this plan and was not done.
-- **Merge conflicts.** A trial merge with `origin/main` conflicts only in `plugin.json` and `.claude-plugin/marketplace.json`, where the version line of `main` sits next to the description changed here: keep the version of `main` and the description of this branch. The verification ran on this branch, not on the merged result.
+None in behaviour. The check of step 8 compared the version lines with the merge base, because `origin/main` had moved past the branch point; step 9 has since merged it. The check of step 9 is noted under Task T5.
 
 ## Guidance applied
 
