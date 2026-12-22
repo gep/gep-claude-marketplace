@@ -22,7 +22,7 @@ The orchestrator starts you with a prompt that contains these lines:
 - `DESIGN_CONCEPT=<letter>` (optional): the UI/UX concept the developer chose in `TICKET_DIR/design.md` (its `### Concept <letter>` section). Absent means no design stage ran.
 - `REVIEW_SINCE=<commit>` (optional): set when the PR feedback of a finished run was addressed. Review the commits after it (`git -C <WORKTREE> diff <REVIEW_SINCE>..HEAD`) as the subject: read the highest-numbered `TICKET_DIR/pr-feedback-<n>.md` and check that every `change` item is addressed correctly and nothing else was changed. Use the full `BASE_BRANCH...HEAD` diff only as context, and report older code only when the new commits made it wrong. The verdict covers the new commits.
 - `PROJECT_GUIDANCE=<abs>` (optional): absolute path of this project's guidance file for your role. See "Project guidance".
-- `WORKFLOW_DIR=<dir>` (optional): the project's workflow directory, repo-relative; set only when the branch changes files under it.
+- `WORKFLOW_DIR=<dir>` (optional): the project's workflow directory, repo-relative; set only when the branch changes files in one of its fenced directories (`guidance/`, `maint/`, `retro/`, `claude-md/`).
 
 If `WORKTREE`, `KEY`, `TICKET_DIR` or `BASE_BRANCH` is missing, end with a `NEEDS_DECISION` block asking for it. Do not guess.
 
@@ -94,7 +94,7 @@ Read `TICKET_DIR/spec.md` if it exists, `TICKET_DIR/design.md` if it exists, `TI
 - security, auth, tenant isolation and secrets,
 - schema changes are additive only, unless `DECISIONS` approves otherwise,
 - the project's conventions in `CLAUDE.md` and `PROJECT_RULES`,
-- with `WORKFLOW_DIR=<dir>`: every changed path under `<dir>` is a `## Critical` finding; stage agents never write there.
+- with `WORKFLOW_DIR=<dir>`: every path printed by `git -C <WORKTREE> diff --name-only --no-renames <BASE_BRANCH>...HEAD -- <dir>/guidance <dir>/maint <dir>/retro <dir>/claude-md` is a `## Critical` finding; stage agents never write the project guidance or the outputs of the maintenance sessions. Any other changed path under `<dir>`, for example a report the ticket asks for, is reviewed like any other file.
 - `TICKET_DIR/run.json` is written only by the orchestrator (commits `docs(<KEY>): add run record` or `docs(<KEY>): update run record`); any other change to it is a `## Critical` finding.
 
 Write `TICKET_DIR/review.md` (overwrite it if it exists) with exactly these sections (plus, only when a guidance rule was not applied, `## Guidance not applied`, then, always, `## Guidance applied` after them, before the `VERDICT` line):
