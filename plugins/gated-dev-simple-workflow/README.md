@@ -674,16 +674,6 @@ ticket applied in two consecutive windows becomes a removal candidate) and what
 happened to each ticket in the `retro.outcomeDays` days (default 14) after the
 merge (`run_record.py outcome`).
 
-The report's `Scaffolding` part names the stages, tiers and modes that changed
-nothing lately, each with a suggestion; nothing is switched off.
-`maint.py audit [--window N]` prints the numbers behind it from the run records
-on the base branch, and writes nothing. What its columns and results mean:
-[The audit](skills/ticket/references/maintenance.md#the-audit).
-
-```bash
-bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py audit    # --window N: runs per step (default 10)
-```
-
 `/ticket` and `/ticket-flow` start it when it is due, without a stop: a failure
 is one warning line. What it may change: the report, the maintenance log, the
 files in `<workflowDir>/guidance/` and `<workflowDir>/config-proposals.json`.
@@ -727,6 +717,16 @@ Without a terminal, answer with `--accept <id>` and `--decline <id>` (both
 repeatable) on the same command; the ids are in the list. The file format, the
 answers and how to undo an accepted proposal:
 [config.md](skills/ticket/references/config.md#config-proposals).
+
+The report's `Scaffolding` part names the stages, tiers and modes that changed
+nothing lately, each with a suggestion; nothing is switched off.
+`maint.py audit [--window N]` prints the numbers behind it from the run records
+on the base branch, and writes nothing. What its columns and results mean:
+[The audit](skills/ticket/references/maintenance.md#the-audit).
+
+```bash
+bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py audit    # --window N: runs per step (default 10)
+```
 
 ### CLAUDE.md review
 
