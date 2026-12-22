@@ -196,6 +196,8 @@ so every worktree sees the same picture.
 /ticket PROJ-1 --auto-merge          # no PR: merge into the base branch after review (see below)
 ```
 
+Before a new run starts you are asked about unanswered
+[config proposals](#retrospective) of the retrospective, if there are any.
 The run stops for you only at fixed points: blocking spec questions, the
 **design choice** (only when a design runs), **plan approval** (unless auto-approved), important decisions an agent escalates,
 verification failures, review-loop limits and agent failures. After the plan
@@ -521,6 +523,10 @@ The maintenance sessions use `retro` (`{"enabled": true, "every": 10, "autoApply
 both models); see [Maintenance sessions](#maintenance-sessions). An existing
 config gets these keys, sub-keys included, with their defaults.
 
+The [retrospective](#retrospective) may propose changes to seven of these keys.
+Nothing changes in your file until you accept a proposal, when `/ticket` or
+`/ticket-flow` asks or with `launch.py --apply-proposals`.
+
 Regex backslashes are doubled in JSON (`\\d`, not `\d`). Every key, its
 default and the ticket file format: `skills/ticket/references/config.md`.
 
@@ -588,8 +594,9 @@ and named under `## Guidance not applied`; every stage file also ends with
 `None`), which the run record collects. Stage agents never write guidance:
 in a read-only stage any changed path under `workflowDir` fails the scope
 check; in the branch, a changed path in its `guidance/`, `maint/`, `retro/` or
-`claude-md/` directory is a critical review finding; any other file there, such
-as a report the ticket asks for, is reviewed normally. Only the
+`claude-md/` directory, or a change to its `config-proposals.json`, is a
+critical review finding; any other file there, such as a report the ticket asks
+for, is reviewed normally. Only the
 [retrospective](#retrospective) writes guidance, in its own session. Format,
 limits and the orchestrator side:
 [`skills/ticket/references/guidance.md`](skills/ticket/references/guidance.md).
@@ -661,6 +668,7 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --all                   
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --auto-approve PROJ-1     # /ticket PROJ-1 --auto-approve
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --auto-merge PROJ-1       # /ticket PROJ-1 --auto-merge
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --ensure-config           # only create or complete the config
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals         # answer the config proposals
 ```
 
 | Case | Where the session starts |
@@ -680,6 +688,9 @@ resumes included ([Plan auto-approval](#plan-auto-approval)); `--auto-merge`
 likewise passes `--auto-merge` ([Auto-merge](#auto-merge-no-pr)). `--resume`
 only resumes: a key without a run is refused instead of starting a new run
 (`/ticket-flow` relaunches this way). Outside Orca and iTerm2 only `--dry-run` works.
+That is about opening sessions: `--apply-proposals` opens none, works on any
+host and takes only `--dry-run`, `--accept ID`, `--decline ID` and `--cwd`
+(see [Retrospective](#retrospective)).
 
 ### Maintenance sessions
 
@@ -727,7 +738,7 @@ adjusts the [project guidance](#project-guidance) of the stage agents.
 ```text
 /ticket-retro               # due check, then a session in its own worktree
 /ticket-retro --force       # run it although it is not due (also with retro.enabled: false)
-/ticket-retro --dry-run     # show the report and the proposed guidance change; change nothing
+/ticket-retro --dry-run     # show the report, the proposed guidance change and proposals; change nothing
 /ticket-retro --status      # last run, running launch, open PR, due or not
 ```
 
@@ -753,7 +764,8 @@ and records no launch. When nobody can answer a question of the retrospective (a
 CI job, a scheduled task), it takes the Abort option. The scheduling section of
 `skills/ticket/references/maintenance.md` has a tested GitHub Actions example
 that runs both maintenance kinds headless. What it may
-change: the report, the maintenance log and the files in `<workflowDir>/guidance/`.
+change: the report, the maintenance log, the files in `<workflowDir>/guidance/`
+and `<workflowDir>/config-proposals.json`.
 A rule it adds or changes names its origin `(retro-<n>: KEY, KEY)` with at
 least two tickets of the window; `(manual)` rules are never edited (changes to
 them are proposals in the report); rules never skip a check, answer a stop
@@ -772,6 +784,32 @@ change with `git revert -m 1 <merge commit>`, or `git revert <commit>` for a
 PR merged as one commit; the next retrospective sees the revert in its
 window. Details: `skills/ticket/references/maintenance.md`
 (Retrospective session) and `skills/ticket/references/guidance.md`.
+
+It can also propose changes to seven settings that guidance cannot hold: the
+lists `modeRules`, `riskPaths`, `design.rules` and `design.paths`, which only
+grow, and `devTier`, `setupCommand` and `formatCommand`. A proposal needs two
+tickets of the window. It stands in the report under `## Config proposals` and
+in the committed `<workflowDir>/config-proposals.json`, which
+`guidance.py check --retro` checks before delivery. Models, modes, auto-approval,
+auto-merge and every other key are never proposed.
+
+The config is local, so each clone answers for itself and nothing is applied
+without that answer. Once the clone has fetched the base branch, `/ticket` (a
+new run) and `/ticket-flow` (its start) ask one multi-select question: the
+proposals you select are written to your config, the others are declined, and
+neither is asked again. `setupCommand` and `formatCommand` are shell commands
+that the pipeline runs; they are shown in full. A run that approves its own plan
+(`--auto-approve`) asks nothing and prints one line. By hand:
+
+```bash
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals --dry-run        # list the unanswered ones
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals                  # on a terminal: accept, decline or later, one by one
+```
+
+Without a terminal, answer with `--accept <id>` and `--decline <id>` (both
+repeatable) on the same command; the ids are in the list. The file format, the limits on a value, the answers file and how to undo an
+accepted proposal are in `skills/ticket/references/config.md` (Config
+proposals).
 
 ### CLAUDE.md review
 
@@ -848,7 +886,7 @@ hook stays silent. Its message for a session without Python names
 | `gated-dev-simple-workflow:ticket-dev-workhorse` | 3. implement / fix, the normal case | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-dev-pawn` | 3. implement / fix, mechanical steps only | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-reviewer` | 4. review | `review.md` |
-| `gated-dev-simple-workflow:ticket-retrospective` | retrospective (`/ticket-retro` only, not a ticket stage) | `<workflowDir>/retro/retro-<n>.md` and guidance files |
+| `gated-dev-simple-workflow:ticket-retrospective` | retrospective (`/ticket-retro` only, not a ticket stage) | `<workflowDir>/retro/retro-<n>.md`, guidance files and config proposals |
 | `gated-dev-simple-workflow:claude-md-steward` | CLAUDE.md review (not a ticket stage) | report + CLAUDE.md edits |
 
 The three dev agents share one contract and differ in model, effort and
@@ -1351,9 +1389,10 @@ forking the plugin. Decisions:
 - **Stage agents never write there.** The scope check fails on a change under
   `workflowDir`. The reviewer cannot read the local config, so the orchestrator
   passes `WORKFLOW_DIR=` to it, only when the branch changes `guidance/`,
-  `maint/`, `retro/` or `claude-md/`, and the reviewer names each such path as a
-  critical finding. At first the fence was the whole directory, so a report a
-  ticket had to write there could pass only through an H5 accept.
+  `maint/`, `retro/`, `claude-md/` or `config-proposals.json`, and the reviewer
+  names each such path as a critical finding. At first the fence was the whole
+  directory, so a report a ticket had to write there could pass only through an
+  H5 accept.
 - **Nothing writes guidance automatically yet.** The rule ids and the origin
   `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
   every rule is written by hand.
@@ -1650,6 +1689,33 @@ only options used to be an environment variable or a system install. Decisions:
   session while it runs, and a question nobody can answer ends as Abort. The
   CLAUDE.md triggers stay a `skipped` line on a plain host; only the explicit
   `/claude-md-review --force` runs headless.
+
+### Config proposals (December 2026)
+
+Only guidance prose adapted to what the tickets showed. The settings that decide
+cost and safety (mode rules, risk paths, the dev tier, the setup and format
+commands) stayed as first written, and guidance may not change them. Decisions:
+
+- **Seven keys and no others.** `modeRules`, `riskPaths`, `design.rules`,
+  `design.paths`, `devTier`, `setupCommand` and `formatCommand`. Models, stops,
+  delivery and the tracker stay the developer's own.
+- **Lists only grow.** A proposal can add a risk path or a rule, never remove
+  one or lower a mode. A list proposal is identified by the entries it adds, and
+  only those are written, so accepting it never copies another clone's own
+  entries.
+- **A committed file, answers per clone.** The config is local and git-ignored,
+  so proposals travel through the repository. Each answer is kept in the git
+  common dir, shared by the worktrees of one clone, and covers the exact change
+  that was shown.
+- **Read from `origin/<base>`.** Never from the working tree, so an unmerged
+  branch cannot put its own proposal in front of you, and a clone sees the
+  proposals from any checkout once it has fetched.
+- **The committed file is not trusted.** The retrospective may be delivered
+  without review, so every entry is checked again when it is applied, commands
+  are shown in full, and there is no write without an answer. `--auto-approve`
+  does not answer the question.
+- **Behind the review fence.** Only a retrospective writes the file, so a ticket
+  branch that changes it is a critical review finding, as for guidance.
 
 ## Requirements
 

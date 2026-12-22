@@ -4,11 +4,14 @@
     launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] --all
     launch.py --ensure-config [--dry-run] [--cwd DIR]
     launch.py --maint KIND [--dry-run] [--[no-]remote-control] [--cwd DIR]
+    launch.py --apply-proposals [--dry-run] [--accept ID]... [--decline ID]... [--cwd DIR]
 
 `--ensure-config` prints `python:` lines: the interpreter in use and, for a broken `.gep-sw-venv`, how to fix it.
+`--apply-proposals` lists the config proposals of the retrospective without an answer; only an answer changes the config.
 """
 
 import os
+import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
@@ -24,6 +27,8 @@ from gated_dev.maint.maint_kinds import MaintKinds
 from gated_dev.maint.maint_launcher import MaintLauncher
 from gated_dev.process_runner import ProcessRunner
 from gated_dev.project_python import ProjectPython
+from gated_dev.proposals.config_proposal import ConfigProposal
+from gated_dev.proposals.proposals_command import ProposalsCommand
 from gated_dev.watch.pr_client import PrClient
 
 
@@ -37,6 +42,7 @@ class LaunchCli:
     USAGE = """Usage: launch.py [--dry-run] [--[no-]remote-control] [--mode MODE] [--auto-approve] [--auto-merge] [--resume] (KEY... | --all)
            launch.py --ensure-config [--dry-run] [--cwd DIR]
            launch.py --maint KIND [--dry-run] [--[no-]remote-control] [--cwd DIR]
+           launch.py --apply-proposals [--dry-run] [--accept ID]... [--decline ID]... [--cwd DIR]
 
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
@@ -64,6 +70,13 @@ class LaunchCli:
                         kind's command on models.retro or models.claudeMd; refused while a session
                         of KIND is running or its PR is open. Takes only --dry-run,
                         --[no-]remote-control and --cwd
+      --apply-proposals open nothing: list the config proposals of the retrospective (from
+                        origin/<base> as last fetched) that this clone has not answered, and
+                        ask about each on a terminal: y writes it to the local config, n
+                        declines it, anything else leaves it open. Without a terminal and
+                        without --accept or --decline it only lists, as with --dry-run
+      --accept ID       with --apply-proposals: accept this proposal (repeat for more), no question
+      --decline ID      with --apply-proposals: decline this proposal (repeat for more), no question
       --cwd DIR         a directory inside the repository (default: current)"""
 
     @staticmethod
@@ -109,20 +122,38 @@ class LaunchCli:
                 except MaintError as error:
                     raise LaunchError(f"--maint: {error}") from None
                 opts["maint"] = argv[i]
+            elif a == "--apply-proposals":
+                opts["applyProposals"] = True
+            elif a in ("--accept", "--decline"):
+                i += 1
+                if i >= len(argv) or not re.fullmatch(rf"[0-9a-f]{{{ConfigProposal.ID_LENGTH}}}", argv[i]):
+                    raise LaunchError(f"{a} needs a proposal id ({ConfigProposal.ID_LENGTH} lowercase hex characters)")
+                opts.setdefault(a.removeprefix("--"), []).append(argv[i])
             elif a.startswith("-"):
                 raise LaunchError(f"unknown option {a}")
             else:
                 opts["keys"].append(a)
             i += 1
-        # "maint" is in the options only when --maint is given.
+        # "maint", "applyProposals", "accept" and "decline" are in the options only when they are given.
+        answers = [*opts.get("accept", ()), *opts.get("decline", ())]
         if opts.get("maint") is not None and not opts["help"]:
-            if opts["keys"] or opts["all"] or opts["mode"] or opts["resumeOnly"] or opts["autoApprove"] or opts["autoMerge"] or opts["ensureConfig"]:
-                raise LaunchError("--maint takes only --dry-run, --[no-]remote-control and --cwd (no ticket keys, --all, --mode, --resume, --auto-approve, --auto-merge or --ensure-config)")
+            if opts["keys"] or opts["all"] or opts["mode"] or opts["resumeOnly"] or opts["autoApprove"] or opts["autoMerge"] or opts["ensureConfig"] or opts.get("applyProposals") or answers:
+                raise LaunchError("--maint takes only --dry-run, --[no-]remote-control and --cwd (no ticket keys, --all, --mode, --resume, --auto-approve, --auto-merge, --ensure-config, --apply-proposals, --accept or --decline)")
             return opts
         if opts["ensureConfig"] and not opts["help"]:
             if [a for a in argv if a not in ("--ensure-config", "--dry-run", "-n", "--cwd", opts["cwd"])]:
                 raise LaunchError("--ensure-config takes only --cwd and --dry-run")
             return opts
+        if opts.get("applyProposals") and not opts["help"]:
+            if opts["keys"] or opts["all"] or opts["mode"] or opts["resumeOnly"] or opts["autoApprove"] or opts["autoMerge"] or opts["remoteControl"] is not None:
+                raise LaunchError("--apply-proposals takes only --dry-run, --accept, --decline and --cwd")
+            if answers and opts["dryRun"]:
+                raise LaunchError("--dry-run changes nothing: give it without --accept and --decline")
+            if both := set(opts.get("accept", ())) & set(opts.get("decline", ())):
+                raise LaunchError(f"accepted and declined: {', '.join(sorted(both))}")
+            return opts
+        if answers and not opts["help"]:
+            raise LaunchError("--accept and --decline need --apply-proposals")
         if not opts["help"] and opts["all"] == bool(opts["keys"]):
             raise LaunchError("give ticket keys or --all (not both)")
         if opts["resumeOnly"] and (opts["all"] or opts["mode"]):
@@ -198,6 +229,11 @@ class LaunchCli:
         return write
 
 
+    @staticmethod
+    def _is_terminal(stream: Any) -> bool:
+        return stream is not None and stream.isatty()
+
+
     @classmethod
     def main(
         cls,
@@ -210,8 +246,12 @@ class LaunchCli:
         gh_run: Callable[..., str] = PrClient.default_run,
         now: Callable[[], datetime] = LockedStateFile._default_now,
         is_alive: Callable[[int], bool] = LockedStateFile._default_is_alive,
+        ask: Callable[[str], str] | None = None,
     ) -> int:
-        """Runs the CLI; returns the exit code. `gh_run`, `now` and `is_alive` serve `--maint` only."""
+        """Runs the CLI; returns the exit code. `gh_run` serves `--maint` only, `now` and `is_alive` also `--apply-proposals`.
+
+        `ask` puts a question of `--apply-proposals` to the developer; by default `input` on a terminal, else nobody is asked.
+        """
         argv = sys.argv[1:] if argv is None else argv
         env = os.environ if env is None else env
         out = out or LaunchCli._write(sys.stdout)
@@ -227,7 +267,8 @@ class LaunchCli:
         try:
             root = TicketProject.find_root(cwd=opts["cwd"] or os.getcwd(), run=run)
             project = TicketProject(root, run)
-            notice = None if opts["dryRun"] else project.ensure_config()
+            # --apply-proposals writes nothing before there is an answer, the config file included.
+            notice = None if opts["dryRun"] or opts.get("applyProposals") else project.ensure_config()
             config = project.read_config()
         except (LaunchError, OSError) as error:
             err(str(error))
@@ -239,6 +280,15 @@ class LaunchCli:
             for line in ProjectPython(root, executable=sys.executable, version=tuple(sys.version_info[:3]), env=env, run=run).lines():
                 out(line)
             return 0
+        if opts.get("applyProposals"):
+            if ask is None and LaunchCli._is_terminal(sys.stdin) and LaunchCli._is_terminal(sys.stdout):
+                ask = input
+            command = ProposalsCommand(project, config, run=run, out=out, err=err, now=now, is_alive=is_alive)
+            try:
+                return command.execute(dry_run=opts["dryRun"], accept=opts.get("accept", ()), decline=opts.get("decline", ()), ask=ask)
+            except (LaunchError, MaintError, OSError) as error:
+                err(" ".join(str(error).splitlines()))
+                return 1
         remote_control = config["remoteControl"] if opts["remoteControl"] is None else opts["remoteControl"]
         if opts.get("maint"):
             launcher = MaintLauncher(root=root, config=config, env=env, run=run, gh_run=gh_run, now=now, is_alive=is_alive, log=err)
