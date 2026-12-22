@@ -51,3 +51,30 @@ Verification, run on the tree committed as `899b3cd`:
 ## Guidance applied
 
 None
+
+## Review fixes round 2
+
+- Critical, `skills/ticket/references/guidance.md:127` (the block fails at the
+  `init` line because `CLAUDE_PLUGIN_ROOT` is not set in the developer's
+  shell): `03c2d53`. The line uses `<plugin>` like the README, in quotes so that a
+  path with spaces works, and the text above the block says what to put for
+  `<base>`, `<plugin>` and `<workflowDir>`.
+  `tests/test_guidance_init_docs.py` now runs the whole block to
+  `gh pr create` without `CLAUDE_PLUGIN_ROOT` and with `gh` stubbed, in a
+  checkout where `init` already ran and which has other uncommitted changes.
+  The test failed with exit 127 before the fix. The test for an existing branch
+  no longer sets the variable either.
+
+This was the minor finding left alone in round 1. The two minor findings of
+round 2 were left alone; the new test code uses a helper class
+(`DeveloperShell`).
+
+Verification, run on the tree committed as `03c2d53`:
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: passed (4096 passed, 1 skipped, 64 deselected)
+- `uv run ruff check .`: passed
+- `claude plugin validate .`: passed
+
+## Guidance applied
+
+None
