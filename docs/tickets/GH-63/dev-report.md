@@ -137,3 +137,12 @@ For the delivery: `origin/main` moved after the branch point. A dry-run merge (`
 ## Guidance applied
 
 None
+
+## Merge of origin/main
+
+Written by the orchestrator: the merge agent committed `11587ed` and was lost with a session restart before it could report. The merge brings in PRs #78, #82, #83, #84 and #86.
+
+- Conflicts were resolved in 8 files, keeping both sides; the commit message of `11587ed` says how, per path. Two semantic fixes came on top: `skills/ticket/references/flow.md` (the config proposals question is asked in every flow) and `tests/test_ticket_init_docs.py` (`GH` is a neutral key prefix). `git diff origin/main` shows no version change.
+- Plugin suite on `11587ed`: exit 0 (the agent's run). Its full-suite run was killed by the restart.
+- `uv run ruff check .`, `jq` and `claude plugin validate .` on `11587ed`: passed.
+- Full suite: started again by the orchestrator; the result is not known at the time of writing. The pipeline runs the whole verification again before the PR and lists the results there.
