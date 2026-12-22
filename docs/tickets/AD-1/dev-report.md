@@ -143,3 +143,52 @@ Deviations from the plan:
 ## Guidance applied
 
 None
+
+## Steps done
+
+- Step 1 (`retro.firstAfter`): 3d94366
+- Step 2 (maintenance kind `bootstrap`): fb5553a
+- Step 3 (the `bootstrap` origin): 132d8d7
+- Step 4 (`WorktreeDiff`): 7370841
+- Step 5 (`guidance.py check --bootstrap`): b688eba
+- Step 6 (`maint.py merged-prs`): 2ff35d4
+- Step 7 (`maint.py config-proposal`): 2c4ab3d
+- Step 8 (agent `ticket-bootstrap`): f5b1749
+- Step 9 (skill `/ticket-init`): c16ded0
+- Step 10 (the trigger line): 6aea240
+- Step 11 (the retrospective and bootstrap rules): 371c7f2
+- Step 12 (references): 9799c4e
+- Step 13 (README, CLAUDE.md, descriptions): 15ee486
+
+## Verification
+
+Run on the tree of 15ee486.
+
+- `uv sync`: ok.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 2326 passed.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3172 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed (also for the plugin directory, with its existing warning that the plugin has no icon).
+- `jq . .claude-plugin/marketplace.json`: ok.
+- `git diff origin/main...HEAD` of the catalog and `plugin.json`: no `version` line changed.
+- Read-only smoke test: `launch.py --maint bootstrap --dry-run` planned `maint/bootstrap-<date>` with `"/ticket-init"` and model `opus`; `maint.py due --kind bootstrap` gave `due: true`, `guidanceDir: true`; `maint.py merged-prs` gave `available: true` with 30 pull requests; `maint.py config-proposal` listed the five keys with their current values.
+- A first run of both test commands had one failure, in the new `test_ticket_init_docs.py` itself (it looked for a shorter spelling of a command than `CLAUDE.md` uses); the needle was corrected and both commands run again.
+
+Not run: a live `/ticket-init` or `/ticket-init --dry-run` (criteria 8, 9 and 12 end to end), as the plan says.
+
+## Deviations from the plan
+
+The deviations of tasks T1 to T5 are listed in their sections above. Task T6:
+
+- The step 12 commit holds `test_ticket_init_docs.py` without the cases for step 13, which the step 13 commit adds, so each commit passes its own tests.
+- `references/guidance.md` said the retrospective check allows "four guidance files"; it now says five, which is what the code does.
+- The README also names `/ticket-init` in the headless sentence, the first-use Python sentence and the sentence on who writes guidance.
+
+Notes for the review:
+
+- The docstring of `BootstrapCheck` and the usage text of `guidance.py` still say four guidance role files (noted in T4); scripts are outside this task.
+- The dry run of `/ticket-retro` still uses `diff -ru`, which names a new role file without showing its text (noted in T4).
+
+## Guidance applied
+
+None
