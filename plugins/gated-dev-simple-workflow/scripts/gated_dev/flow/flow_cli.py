@@ -7,6 +7,9 @@
     flow.py retry  --parent P KEY
     flow.py wait   --parent P [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
 
+P names the set: a Jira parent; with a GitHub tracker GH-<n> (the sub-issues of an issue), milestone:<title> or
+label:<name>; without a tracker the `parent:` of the ticket files, or `all`.
+
 Every command prints JSON lines on stdout (progress and diagnostics go to stderr). `wait` prints one
 line with an `outcome` (slot-free, lost-watch, merged-orphan, stale: exit 0; error: exit 1);
 usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}`
@@ -24,10 +27,14 @@ from gated_dev.flow.file_candidates import FileCandidates
 from gated_dev.flow.flow_observer import FlowObserver
 from gated_dev.flow.flow_state import FlowState
 from gated_dev.flow.flow_waiter import FlowWaiter
+from gated_dev.flow.github_candidates import GithubCandidates
+from gated_dev.flow.github_flow_set import GithubFlowSet
+from gated_dev.flow.github_issues import GithubIssues
 from gated_dev.flow_error import FlowError
 from gated_dev.launch.ticket_launcher import TicketLauncher
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
+from gated_dev.origin_repo import OriginRepo
 from gated_dev.process_runner import ProcessRunner
 from gated_dev.watch.pr_client import PrClient
 
@@ -64,16 +71,19 @@ class FlowCli:
     USAGE = """Usage: flow.py <command> --parent PARENT [options]
 
     status  [--max N] [--candidate KEY]...   observe the launched runs, save, print the flow
-    candidates                               without a tracker: the flow's ticket files in pick order, each ready or why not
+    candidates                               the flow's ticket files (without a tracker) or GitHub issues in pick order,
+                                             each ready or why not
     launch  KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode heavy|medium|light]
                   [--[no-]remote-control] [--dry-run]
-                                             open the session of KEY (with that pipeline mode) and record it as launched
+                                             open the session of KEY (with that pipeline mode) and record it as launched;
+                                             a GitHub issue only when its author is an owner, member or collaborator
     skip    KEY [--reason TEXT]              never pick KEY
     retry   KEY                              forget a skipped or aborted KEY
     wait    [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
                                              poll until slot-free, lost-watch, merged-orphan, stale or error
 
-      --parent PARENT   the Jira parent of the flow; without a tracker the `parent:` of the ticket files,
+      --parent PARENT   the Jira parent of the flow; with a GitHub tracker GH-<n> (the sub-issues of an issue),
+                        milestone:<title> or label:<name>; without a tracker the `parent:` of the ticket files,
                         or `all` for every ticket of ticketsDir
       --max N           runs holding a slot at once (1-10); stored in the flow state
       --cwd DIR         a directory inside the repository (default: current)"""
@@ -190,8 +200,11 @@ class FlowCli:
         flow = config.get("flow") or {}
         return flow.get("remoteControl", config.get("remoteControl", True))
 
-    def _open_session(self, *, root: str, key: str, config: Mapping, parent: str, summary: str, mode: str | None = None, remote_control: bool, dry_run: bool) -> dict:
-        """The launcher call: the summary names the ticket's worktree, the parent resolves `baseFromParent`."""
+    def _open_session(self, *, root: str, key: str, config: Mapping, parent: str | None, summary: str, mode: str | None = None, remote_control: bool, dry_run: bool) -> dict:
+        """The launcher call: the summary names the ticket's worktree, the parent resolves `baseFromParent`.
+
+        `parent` is None for a flow without a parent issue: the launcher leaves a configured `baseFromParent` to the session.
+        """
         return TicketLauncher.launch_ticket(
             root=root,
             key=key,
@@ -206,6 +219,22 @@ class FlowCli:
             log=self.err,
         )
 
+    def _github_set(self, parent: str, config: Mapping) -> GithubFlowSet | None:
+        """The set `parent` names with a GitHub tracker, else None; a ticket key in `parent` is checked against `keyPattern`."""
+        tracker = config["tracker"]
+        if tracker and tracker["type"] == "github":
+            flow_set = GithubFlowSet(parent)
+            if flow_set.kind == "parent":
+                TicketProject.check_key(parent, config)
+            return flow_set
+        if tracker or parent != FileCandidates.ALL:
+            TicketProject.check_key(parent, config)
+        return None
+
+    def _github(self, project: TicketProject) -> GithubCandidates:
+        root = str(project.root)
+        return GithubCandidates(project, GithubIssues(OriginRepo(root, self.run).slug(), run=self.gh_run, cwd=root))
+
     def execute(self, opts: Mapping) -> int:
         command = opts["command"]
         cwd = opts.get("cwd") or os.getcwd()
@@ -216,12 +245,12 @@ class FlowCli:
         for line in (notice, project.config_notice):
             if line:
                 self.err(line)
-        if not (opts["parent"] == FileCandidates.ALL and not config["tracker"]):
-            TicketProject.check_key(opts["parent"], config)
+        flow_set = self._github_set(opts["parent"], config)
         settings = self._settings(config, opts)
         state = FlowState(
             directory=FlowState.flow_dir(root=root, run=self.run),
-            parent=opts["parent"],
+            parent=flow_set.name if flow_set else opts["parent"],
+            file_stem=flow_set.file_stem if flow_set else None,
             now=self.now,
             is_alive=self.is_alive,
             max_runs=int(settings["max"]),
@@ -231,12 +260,17 @@ class FlowCli:
             return self._wait(state, observer, config, settings, opts)
         for key in opts["keys"]:
             TicketProject.check_key(key, config)
+            if flow_set and not GithubFlowSet.ISSUE_KEY.fullmatch(key):
+                raise FlowError(f"{key} does not name a GitHub issue; use GH-<n>")
         if command == "status":
             return self._status(state, observer, config, opts)
         if command == "candidates":
-            return self._candidates(state, project, observer, config)
+            return self._github_candidates(state, project, flow_set, config) if flow_set else self._candidates(state, project, observer, config)
         if command == "launch":
-            return self._launch(state, project, config, opts, root)
+            if flow_set:
+                self._github(project).check_author(int(opts["keys"][0].removeprefix("GH-")))
+            parent = state.parent if flow_set is None or flow_set.kind == "parent" else None
+            return self._launch(state, project, config, opts, root, parent)
         return self._change(state, command, opts)
 
     def _wait(self, state: FlowState, observer: FlowObserver, config: Mapping, settings: Mapping, opts: Mapping) -> int:
@@ -296,7 +330,7 @@ class FlowCli:
     def _candidates(self, state: FlowState, project: TicketProject, observer: FlowObserver, config: Mapping) -> int:
         """File-based flow only: reads the ticket files and the flow state, writes nothing."""
         if config["tracker"]:
-            raise FlowError("candidates lists ticket files; with a tracker the driver runs flow.jql instead")
+            raise FlowError("candidates lists ticket files or GitHub issues; with a jira tracker the driver runs flow.jql instead")
         state.load()
         tickets = FileCandidates(project, auto_merged=observer.auto_merged).list(parent=state.parent, config=config, state=state)
         self._emit(
@@ -310,7 +344,25 @@ class FlowCli:
         )
         return 0
 
-    def _launch(self, state: FlowState, project: TicketProject, config: Mapping, opts: Mapping, root: str) -> int:
+    def _github_candidates(self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet, config: Mapping) -> int:
+        """Reads the issues of the set and the flow state, writes nothing."""
+        state.load()
+        github = self._github(project)
+        source = github.issues.source(flow_set)
+        tickets = github.list(flow_set=flow_set, config=config, state=state)
+        self._emit(
+            {
+                "command": "candidates",
+                "parent": state.parent,
+                "repo": github.issues.repo,
+                "source": source,
+                "tickets": tickets,
+                "ready": [t["key"] for t in tickets if t["ready"]],
+            }
+        )
+        return 0
+
+    def _launch(self, state: FlowState, project: TicketProject, config: Mapping, opts: Mapping, root: str, parent: str | None) -> int:
         key = opts["keys"][0]
         summary, reason, mode = opts.get("summary", ""), opts.get("reason", ""), opts.get("mode")
 
@@ -321,7 +373,7 @@ class FlowCli:
                 raise FlowError(f"{key} is already in the flow of {state.parent} ({state.tickets[key]['status']}); --retry only frees skipped or aborted tickets")
             if project.find_run(key=key, config=config) is not None:
                 raise FlowError(f"{key} already has a run; open it with /ticket {key} --resume")
-            return self._open_session(root=root, key=key, config=config, parent=state.parent, summary=summary, mode=mode, remote_control=self._remote_control(opts, config), dry_run=opts["dryRun"])
+            return self._open_session(root=root, key=key, config=config, parent=parent, summary=summary, mode=mode, remote_control=self._remote_control(opts, config), dry_run=opts["dryRun"])
 
         if opts["dryRun"]:
             state.load()  # reads only: a dry run takes no lock and writes nothing

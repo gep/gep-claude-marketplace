@@ -72,7 +72,8 @@ class GithubFlowRepo:
         if cmd == "git":
             return self.git(cmd, args).stdout
         self.gh_calls.append(list(args))
-        assert args[0] == "api", args
+        # The flow only reads: `gh api` sends a GET unless it gets a method, a field or an input.
+        assert args[0] == "api" and args[2:] in ([], ["--paginate"]), args
         answer = self.endpoints.get(args[1])
         if answer is None:
             raise RuntimeError(f"gh {' '.join(args)} failed: gh: Not Found (HTTP 404)")

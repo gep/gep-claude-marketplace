@@ -1,4 +1,4 @@
-"""Flow state of one Jira parent: a JSON file in the git common dir, with a lock."""
+"""State of one flow (a Jira parent, a set of GitHub issues or of ticket files): a JSON file in the git common dir, with a lock."""
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager

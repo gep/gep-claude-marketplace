@@ -4,21 +4,13 @@ import pytest
 
 from gated_dev.flow.github_flow_set import GithubFlowSet
 from gated_dev.flow_error import FlowError
+from gated_dev.launch.ticket_launcher import TicketLauncher
 from gd_testkit.github_flow_repo import GithubFlowRepo
 
 
 @pytest.fixture
 def repo(tmp_path):
     return GithubFlowRepo(tmp_path)
-
-
-@pytest.fixture(autouse=True)
-def only_reads(repo):
-    """Every `gh` call of every test is a GET: the endpoint and `--paginate`, nothing else."""
-    yield
-    for args in repo.gh_calls:
-        assert args[0] == "api"
-        assert args[2:] in ([], ["--paginate"])
 
 
 def keys(tickets):
@@ -253,3 +245,129 @@ def test_blockers_are_asked_only_when_everything_else_passed(repo):
 def test_blockers_are_asked_without_a_summary(repo):
     repo.blockers(2, repo.issue(3))
     assert reason_of(repo, repo.issue(2, issue_dependencies_summary=None)) == "blocked by GH-3 (Todo)"
+
+
+# --- flow.py ------------------------------------------------------------------
+
+
+@pytest.fixture
+def launches(monkeypatch):
+    """The calls of the launcher, which opens nothing."""
+    calls: list[dict] = []
+
+    def launch(**options):
+        calls.append(options)
+        return {"key": options["key"], "mode": "main-checkout", "cwd": "/x", "title": "t", "launched": not options["dry_run"], "worktree": None}
+
+    monkeypatch.setattr(TicketLauncher, "launch_ticket", staticmethod(launch))
+    return calls
+
+
+def flow_files(repo):
+    directory = repo.tmp / ".git" / "gated-dev" / "flow"
+    return sorted(p.name for p in directory.iterdir()) if directory.exists() else []
+
+
+def test_candidates_of_a_parent(repo):
+    repo.parent(1, [repo.issue(3), repo.issue(2, association="NONE", author="eve")])
+    code, result = repo.cli("candidates", "--parent", "GH-1")
+    assert code == 0
+    assert {k: v for k, v in result.items() if k != "tickets"} == {
+        "command": "candidates",
+        "parent": "GH-1",
+        "repo": "acme/web",
+        "source": {"kind": "parent", "name": "The epic", "url": "https://github.com/acme/web/issues/1"},
+        "ready": ["GH-3"],
+    }
+    assert keys(result["tickets"]) == ["GH-3", "GH-2"]
+    assert flow_files(repo) == []
+
+
+def test_candidates_of_a_milestone_and_a_label(repo):
+    repo.milestone(4, "V2", [repo.issue(3)])
+    code, result = repo.cli("candidates", "--parent", "milestone:v2")
+    assert (code, result["parent"], result["ready"]) == (0, "milestone:v2", ["GH-3"])
+    assert result["source"] == {"kind": "milestone", "name": "V2", "url": "https://github.com/acme/web/milestone/4"}
+    repo.label("Good first issue", [repo.issue(5)])
+    code, result = repo.cli("candidates", "--parent", "label:GOOD first issue")
+    assert (code, result["parent"], result["ready"]) == (0, "label:good first issue", ["GH-5"])
+    assert result["source"] == {"kind": "label", "name": "Good first issue", "url": None}
+
+
+def test_the_commands_of_a_label_flow_share_one_state_file(repo, launches):
+    repo.label("Good first issue", [repo.issue(5), repo.issue(6)])
+    repo.add("issues/5", repo.issue(5))
+    code, result = repo.cli("launch", "--parent", "label:Good first issue", "GH-5", "--summary", "s")
+    assert (code, result["parent"], result["launched"]) == (0, "label:good first issue", True)
+    assert repo.cli("skip", "--parent", "label:good FIRST issue", "GH-6", "--reason", "later")[0] == 0
+    code, result = repo.cli("status", "--parent", "label:good first issue")
+    assert (code, result["new"]) == (0, False)
+    assert {k: t["status"] for k, t in result["tickets"].items()} == {"GH-5": "launched", "GH-6": "skipped"}
+    assert [t["reason"] for t in repo.cli("candidates", "--parent", "label:good first issue")[1]["tickets"]] == ["in the flow (launched)", "in the flow (skipped)"]
+    assert repo.cli("retry", "--parent", "label:good first issue", "GH-6")[0] == 0
+    assert flow_files(repo) == [f"{GithubFlowSet('label:good first issue').file_stem}.json"]
+
+
+@pytest.mark.parametrize(("parent", "passed"), [("GH-1", "GH-1"), ("label:bug", None), ("milestone:v2", None)])
+def test_only_a_parent_issue_can_give_the_base(repo, launches, parent, passed):
+    repo.add("issues/5", repo.issue(5))
+    assert repo.cli("launch", "--parent", parent, "GH-5")[0] == 0
+    assert only(launches)["parent"] == passed
+
+
+@pytest.mark.parametrize("dry_run", [[], ["--dry-run"]])
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"association": "CONTRIBUTOR", "author": "eve"}, "GH-5 is not launched: opened by eve (CONTRIBUTOR), who is not an owner, member or collaborator"),
+        ({"association": None}, "no association"),
+        ({"pull_request": {"url": "x"}}, "GH-5 is a pull request"),
+        ({"repo": "acme/moved"}, "GH-5 is in another repository"),
+    ],
+)
+def test_launch_refuses_what_the_flow_must_not_pick(repo, launches, dry_run, fields, message):
+    repo.add("issues/5", repo.issue(5, **fields))
+    code, result = repo.cli("launch", "--parent", "label:bug", "GH-5", *dry_run)
+    assert (code, result["outcome"]) == (1, "error")
+    assert message in result["message"]
+    assert launches == []
+    assert flow_files(repo) == []
+
+
+def test_auto_approval_does_not_open_the_flow_to_untrusted_authors(tmp_path, launches):
+    repo = GithubFlowRepo(tmp_path / "x", autoApprovePlan=True)
+    repo.add("issues/5", repo.issue(5, association="NONE"))
+    assert repo.cli("launch", "--parent", "GH-1", "GH-5")[0] == 1
+    assert launches == []
+
+
+def test_launch_does_not_open_an_issue_it_cannot_read(repo, launches):
+    code, result = repo.cli("launch", "--parent", "GH-1", "GH-5")
+    assert (code, result["outcome"]) == (1, "error")
+    assert "HTTP 404" in result["message"]
+    assert launches == []
+
+
+@pytest.mark.parametrize("command", ["candidates", "status"])
+def test_a_parent_that_names_no_set_is_refused(repo, command):
+    code, result = repo.cli(command, "--parent", "all")
+    assert (code, result["outcome"]) == (1, "error")
+    for form in ("GH-<n>", "milestone:<title>", "label:<name>"):
+        assert form in result["message"]
+
+
+def test_a_key_that_is_not_the_canonical_one_is_refused(tmp_path, launches):
+    repo = GithubFlowRepo(tmp_path / "x", keyPattern="^[A-Z]+-\\d+$")
+    for key in ("GH-05", "PROJ-5"):
+        for command in ("launch", "skip"):
+            code, result = repo.cli(command, "--parent", "label:bug", key)
+            assert code == 1
+            assert "GH-<n>" in result["message"]
+    assert launches == []
+    assert flow_files(repo) == []
+
+
+def test_a_gh_failure_is_an_error_outcome(repo):
+    code, result = repo.cli("candidates", "--parent", "GH-1")
+    assert (code, result["outcome"]) == (1, "error")
+    assert "HTTP 404" in result["message"]
