@@ -20,6 +20,24 @@
         "AD-3"
       ],
       "report": "docs/workflow/retro/retro-1.md"
+    },
+    {
+      "n": 2,
+      "at": "2026-12-22T14:27:45Z",
+      "baseCommit": "782ad8da8583276655ff0fe0ea2c73463c4a5cc5",
+      "tickets": [
+        "GH-65",
+        "AD-2",
+        "AD-1",
+        "GH-71",
+        "GH-70",
+        "GH-73",
+        "AD-4",
+        "AD-5",
+        "GH-66",
+        "GH-72"
+      ],
+      "report": "docs/workflow/retro/retro-2.md"
     }
   ]
 }
