@@ -19,3 +19,8 @@
 
 - Question: PR #78 conflicts with main again (#79 to #81) in marketplace.json, plugin.json and agents/ticket-reviewer.md: merge main again?
 - Answer: Merge main again: keep main's versions and reviewer bullets, add this branch's descriptions and CLAUDE.md bullet; the same for further conflicts of this kind on this PR without asking
+
+## 2026-12-22T12:53:46Z (addressing_review)
+
+- Question: Where should the 200-line rule and check live, now that the dev agents and section 8a of /ticket should not carry them?
+- Answer: Retrospective agent only: remove everything except the line in ticket-retrospective.md; nothing then enforces the limit
