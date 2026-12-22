@@ -1,5 +1,6 @@
 """The documentation of `/ticket-init`, of `retro.firstAfter` and the release metadata of the plugin."""
 
+import json
 import re
 
 import pytest
@@ -173,6 +174,61 @@ def test_the_start_of_a_flow_and_of_a_run_name_the_trigger_line(text):
     flat = _flat(text)
     assert LINE in flat
     assert "never a stop" in flat[flat.index(LINE) - 400 : flat.index(LINE) + 400]
+
+
+def test_the_readme_documents_the_bootstrap():
+    assert "| `/ticket-init` skill, `ticket-bootstrap` agent |" in README
+    row = _row(README, "| `gated-dev-simple-workflow:ticket-bootstrap` |")
+    assert "`/ticket-init`" in row
+    section = _flat(_section(README, "### Bootstrap (`/ticket-init`)"))
+    for needle in (
+        "/ticket-init --dry-run",
+        "/ticket-init --force",
+        "<workflowDir>/guidance/",
+        "<workflowDir>/bootstrap/report.md",
+        "one PR",
+        "never merges",
+        "multi-select",
+        "`bootstrap.prs`",
+        *(f"`{key}`" for key in ConfigProposal.KEYS),
+        LINE,
+    ):
+        assert needle in section, needle
+
+
+def test_the_readme_config_and_maintenance_paragraphs_cover_three_kinds():
+    config = _flat(_section(README, "## Configuration"))
+    for needle in ('`{"prs": 30}`', "`models.bootstrap`", '"firstAfter": 3'):
+        assert needle in config, needle
+    sessions = _flat(_section(README, "### Maintenance sessions"))
+    assert "Three kinds of session" in sessions
+    assert "Two kinds of session" not in README
+    assert "`/ticket-init`" in sessions
+    assert "`retro.firstAfter`" in _flat(_section(README, "### Retrospective"))
+
+
+def test_the_readme_history_entry_names_a_month_and_the_decisions():
+    history = _flat(_section(README, "### Cold-start bootstrap (December 2026)"))
+    for needle in ("`retro.firstAfter`", "PR", "`(bootstrap: ", "committed"):
+        assert needle in history, needle
+
+
+def test_claude_md_and_the_root_readme_name_the_bootstrap():
+    for needle in ("`/ticket-init`", "`ticket-bootstrap`", "`guidance.py check --bootstrap`", "`retro.firstAfter`", "`bootstrap`"):
+        assert needle in CLAUDE_MD, needle
+    bullets = [line for line in _section(ROOT_README, "### Gated Dev Workflow: from ticket to pull request").splitlines() if line.startswith("- ")]
+    assert any("`/ticket-init`" in line for line in bullets)
+
+
+def test_plugin_json_and_catalog_name_the_bootstrap_and_agree():
+    plugin = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    catalog = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    entry = next(p for p in catalog["plugins"] if p["name"] == plugin["name"])
+    assert entry["description"] == plugin["description"]
+    assert entry["version"] == plugin["version"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", plugin["version"])
+    assert "/ticket-init" in plugin["description"]
+    assert "retro.firstAfter" in plugin["description"]
 
 
 def test_the_new_text_uses_neutral_keys():
