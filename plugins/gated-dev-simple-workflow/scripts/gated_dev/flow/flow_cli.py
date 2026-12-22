@@ -5,6 +5,7 @@
     flow.py launch --parent P KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode MODE] [--[no-]remote-control] [--dry-run]
     flow.py skip   --parent P KEY [--reason TEXT]
     flow.py retry  --parent P KEY
+    flow.py pass   --parent P KEY... [--reason TEXT]
     flow.py wait   --parent P [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
 
 P names the set: a Jira parent; with a GitHub tracker GH-<n> (the sub-issues of an issue), milestone:<title> or
@@ -43,7 +44,7 @@ from gated_dev.watch.pr_client import PrClient
 class FlowCli:
     """Parses the arguments and runs one flow command."""
 
-    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "wait")
+    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "pass", "wait")
     DEFAULTS: ClassVar[dict[str, float]] = {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10}
     """Used when the config file has no `flow` section (or no such key)."""
     LIMITS: ClassVar[dict[str, tuple[float, float]]] = {"max": (1, 10), "pollSeconds": (15, 3600)}
@@ -65,6 +66,7 @@ class FlowCli:
         "launch": frozenset(("parent", "max", "summary", "reason", "mode", "remoteControl", "dryRun", "cwd")),
         "skip": frozenset(("parent", "reason", "cwd")),
         "retry": frozenset(("parent", "cwd")),
+        "pass": frozenset(("parent", "reason", "cwd")),
         "wait": frozenset(("parent", "max", "pollSeconds", "staleHours", "lostWatchMinutes", "cwd")),
     }
     EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "error": 1}
@@ -79,7 +81,9 @@ class FlowCli:
                                              open the session of KEY (with that pipeline mode) and record it as launched;
                                              a GitHub issue only when its author is an owner, member or collaborator
     skip    KEY [--reason TEXT]              never pick KEY
-    retry   KEY                              forget a skipped or aborted KEY
+    retry   KEY                              forget a skipped, aborted or passed-over KEY
+    pass    KEY... [--reason TEXT]           record ready KEYs as passed over: they wake no wait, the next pick
+                                             still considers them
     wait    [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
                                              poll until slot-free, lost-watch, merged-orphan, stale or error
 
@@ -134,7 +138,9 @@ class FlowCli:
         wants_key = command in ("launch", "skip", "retry")
         if wants_key and len(opts["keys"]) != 1:
             raise LaunchError(f"{command} needs exactly one ticket key")
-        if not wants_key and opts["keys"]:
+        if command == "pass" and not opts["keys"]:
+            raise LaunchError("pass needs at least one ticket key")
+        if not wants_key and command != "pass" and opts["keys"]:
             raise LaunchError(f"{command} takes no ticket key")
         if "mode" in opts and opts["mode"] not in TicketProject.MODE_NAMES:
             raise LaunchError(f"mode must be one of {', '.join(TicketProject.MODE_NAMES)}, got {opts['mode']!r}")
@@ -273,6 +279,8 @@ class FlowCli:
                 self._github(project).check_author(int(opts["keys"][0].removeprefix("GH-")))
             parent = state.parent if flow_set is None or flow_set.kind == "parent" else None
             return self._launch(state, project, config, opts, root, parent)
+        if command == "pass":
+            return self._pass(state, opts)
         return self._change(state, command, opts)
 
     def _wait(self, state: FlowState, observer: FlowObserver, config: Mapping, settings: Mapping, opts: Mapping) -> int:
@@ -322,6 +330,7 @@ class FlowCli:
                 "slotsUsed": report["slotsUsed"],
                 "freeSlots": report["freeSlots"],
                 "tickets": tickets,
+                "seen": state.seen,
                 "foreign": report["foreign"],
                 "lastPick": state.picks[-1] if state.picks else None,
                 "errors": report["errors"],
@@ -406,9 +415,22 @@ class FlowCli:
             else:
                 changed = state.retry(key)
                 if not changed:
-                    raise FlowError(f"{key} is not skipped or aborted in the flow of {state.parent}")
+                    raise FlowError(f"{key} is not skipped, aborted or passed over in the flow of {state.parent}")
             state.save()
         self._emit({"command": command, "parent": state.parent, "key": key, "ok": changed})
+        return 0
+
+    def _pass(self, state: FlowState, opts: Mapping) -> int:
+        """Records the keys as passed over; a key that is in the flow refuses the whole call."""
+        keys = opts["keys"]
+        with state.transaction():
+            for key in keys:
+                if key in state.tickets:
+                    raise FlowError(f"{key} is already in the flow of {state.parent} ({state.tickets[key]['status']})")
+            for key in keys:
+                state.mark_seen(key, by="passed", reason=opts.get("reason", ""))
+            state.save()
+        self._emit({"command": "pass", "parent": state.parent, "keys": keys, "ok": True})
         return 0
 
     @classmethod

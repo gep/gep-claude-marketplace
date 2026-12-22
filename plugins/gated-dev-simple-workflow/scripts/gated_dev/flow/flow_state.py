@@ -21,6 +21,10 @@ class FlowState:
 
     `tickets` maps a key to `{status, summary, reason, launchedAt, worktree, mode (heavy, medium, light or None), stage, prUrl, relaunches,
     staleWarnedAt}` (skipped tickets: `{status, reason, at}`); `picks` keeps the last MAX_PICKS decisions.
+
+    `seen` maps a key to `{at, by ("reported" or "passed"), reason}`: ready tickets that were already reported or passed over, so they
+    do not wake the flow again; the pick does not read it. `idle_reported` (`idleReported`) is False while a change to "nothing
+    running or in review" may still have to be reported.
     """
 
     VERSION = 1
@@ -56,6 +60,8 @@ class FlowState:
         self.updated_at = self.started_at
         self.tickets: dict[str, dict] = {}
         self.picks: list[dict] = []
+        self.seen: dict[str, dict] = {}
+        self.idle_reported = True
         self._file = LockedStateFile(
             self.path,
             lock_path=self.lock_path,
@@ -89,11 +95,20 @@ class FlowState:
         for key, ticket in tickets.items():
             if not isinstance(ticket, dict) or ticket.get("status") not in self.STATUSES:
                 raise FlowError(f"{self.path}: ticket {key} has no valid status")
+        seen = raw.get("seen", {})
+        if not isinstance(seen, dict) or not all(isinstance(entry, dict) for entry in seen.values()):
+            raise FlowError(f"{self.path} has an invalid seen")
+        # a file of an earlier version: a running ticket means idleness is still to be reported
+        idle_reported = raw.get("idleReported", all(ticket["status"] != "launched" for ticket in tickets.values()))
+        if not isinstance(idle_reported, bool):
+            raise FlowError(f"{self.path} has an invalid idleReported")
         self.started_at = raw.get("startedAt") or self.started_at
         self.updated_at = raw.get("updatedAt") or self.updated_at
         self.max = raw.get("max", 1)
         self.tickets = tickets
         self.picks = picks[-self.MAX_PICKS :]
+        self.seen = seen
+        self.idle_reported = idle_reported
         return True
 
     def to_dict(self) -> dict:
@@ -104,6 +119,8 @@ class FlowState:
             "updatedAt": self.updated_at,
             "max": self.max,
             "tickets": self.tickets,
+            "seen": self.seen,
+            "idleReported": self.idle_reported,
             "picks": self.picks[-self.MAX_PICKS :],
         }
 
@@ -154,15 +171,26 @@ class FlowState:
             "staleWarnedAt": None,
         }
         self.tickets[key] = ticket
+        self.idle_reported = False
         return ticket
 
     def skip(self, key: str, reason: str = "") -> None:
         """Marks a ticket skipped; a running one is only marked, its session is not touched."""
         self.tickets[key] = {**self.tickets.get(key, {}), "status": "skipped", "reason": reason, "at": self.iso(self.now())}
 
+    def mark_seen(self, key: str, *, by: str, reason: str = "") -> None:
+        """Records that `key` was reported or passed over; a report never replaces a pass."""
+        if by == "reported" and self.seen.get(key, {}).get("by") == "passed":
+            return
+        self.seen[key] = {"at": self.iso(self.now()), "by": by, "reason": reason}
+
     def retry(self, key: str) -> bool:
-        """Forgets a skipped or aborted ticket so it can be picked again. False for any other state."""
-        if self.tickets.get(key, {}).get("status") not in ("skipped", "aborted"):
+        """Forgets a skipped or aborted ticket, and that the key was seen, so it can be picked and reported again.
+
+        False for a launched or merged ticket (nothing changes) and for a key the flow does not know.
+        """
+        if self.tickets.get(key, {}).get("status") in ("launched", "merged"):
             return False
-        del self.tickets[key]
-        return True
+        ticket = self.tickets.pop(key, None)
+        seen = self.seen.pop(key, None)
+        return ticket is not None or seen is not None

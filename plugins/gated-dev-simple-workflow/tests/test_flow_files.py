@@ -99,6 +99,13 @@ def test_a_blocker_merged_in_this_flow_is_done(repo):
     assert summary(result) == [("A", "in the flow (merged)"), ("B", None)]
 
 
+def test_a_passed_key_is_still_ready_for_the_pick(repo):
+    repo.ticket("A")
+    assert repo.cli("pass", "--parent", "all", "A", "--reason", "launch failed: no tab")[0] == 0
+    _, result = repo.cli("candidates", "--parent", "all")
+    assert result["ready"] == ["A"]
+
+
 def test_candidates_writes_no_state(repo):
     repo.ticket("A")
     repo.cli("candidates", "--parent", "all")

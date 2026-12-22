@@ -31,7 +31,7 @@ def test_the_docs_name_flow_commands():
 def test_command_and_flags_are_accepted(doc, command, flags):
     assert command in FlowCli.COMMANDS
     argv = [command, "--parent", "PROJ-100"]
-    if command in ("launch", "skip", "retry"):
+    if command in ("launch", "skip", "retry", "pass"):
         argv.append("PROJ-1")
     for flag in dict.fromkeys(flags):
         assert flag in FlowCli.VALUE_OPTIONS or flag in BOOLEAN, f"{doc.name}: {flag} is not a flow.py option"

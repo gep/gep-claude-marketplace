@@ -478,7 +478,45 @@ def test_skip_and_retry(repo, cli):
     assert "PROJ-4" not in repo.saved().tickets
     code, lines = cli.run("retry", "--parent", "PROJ-100", "PROJ-4")
     assert code == 1
-    assert "not skipped or aborted" in lines[-1]["message"]
+    assert "PROJ-4 is not skipped, aborted or passed over in the flow of PROJ-100" in lines[-1]["message"]
+
+
+def test_pass_records_the_keys_and_creates_the_flow(repo, cli):
+    code, lines = cli.run("pass", "--parent", "PROJ-100", "PROJ-4", "PROJ-5", "--reason", "needs a decision")
+    assert (code, lines) == (0, [{"command": "pass", "parent": "PROJ-100", "keys": ["PROJ-4", "PROJ-5"], "ok": True}])
+    saved = repo.saved()
+    assert {k: (v["by"], v["reason"]) for k, v in saved.seen.items()} == {"PROJ-4": ("passed", "needs a decision"), "PROJ-5": ("passed", "needs a decision")}
+    assert (saved.tickets, saved.idle_reported) == ({}, True)
+    assert not saved.lock_path.exists()
+    cli.out.clear()
+    code, lines = cli.run("status", "--parent", "PROJ-100")
+    assert (code, lines[0]["new"], lines[0]["seen"]) == (0, False, saved.seen)
+
+
+def test_pass_then_retry_makes_the_key_reportable_again(repo, cli):
+    assert cli.run("pass", "--parent", "PROJ-100", "PROJ-4")[0] == 0
+    assert cli.run("retry", "--parent", "PROJ-100", "PROJ-4")[0] == 0
+    assert repo.saved().seen == {}
+
+
+def test_pass_refuses_a_key_of_the_flow_and_saves_nothing(repo, cli):
+    assert cli.run("skip", "--parent", "PROJ-100", "PROJ-4")[0] == 0
+    before = flow_file(repo).read_text()
+    cli.out.clear()
+    code, lines = cli.run("pass", "--parent", "PROJ-100", "PROJ-5", "PROJ-4")
+    assert (code, lines[0]["outcome"]) == (1, "error")
+    assert "PROJ-4 is already in the flow of PROJ-100 (skipped)" in lines[0]["message"]
+    assert flow_file(repo).read_text() == before
+
+
+def test_pass_in_a_github_flow_takes_issue_keys_only(repo, cli):
+    config = repo.tmp / ".claude" / "gated-dev-simple-workflow"
+    config.mkdir(parents=True)
+    (config / "config.json").write_text(json.dumps({"tracker": {"type": "github"}}))
+    code, lines = cli.run("pass", "--parent", "milestone:v1", "GH-4", "PROJ-4")
+    assert code == 1
+    assert '"PROJ-4" is not a valid ticket key' in lines[0]["message"]
+    assert not (repo.tmp / ".git" / "gated-dev").exists()
 
 
 def test_wait_through_the_cli_exits_by_outcome(repo, cli):
@@ -532,6 +570,10 @@ def test_flow_settings_come_from_the_config_and_flags_win(repo, cli):
         (["launch", "--parent", "PROJ-100", "A-1", "B-2"], "exactly one ticket key"),
         (["status", "--parent", "PROJ-100", "PROJ-1"], "takes no ticket key"),
         (["wait", "--parent", "PROJ-100", "--summary", "x"], "does not apply"),
+        (["pass", "--parent", "PROJ-100"], "pass needs at least one ticket key"),
+        (["pass", "PROJ-1"], "--parent is required"),
+        (["pass", "--parent", "PROJ-100", "PROJ-1", "--dry-run"], "does not apply"),
+        (["pass", "--parent", "PROJ-100", "PROJ-1", "--max", "2"], "does not apply"),
         (["skip", "--parent", "PROJ-100", "PROJ-1", "--dry-run"], "does not apply"),
         (["launch", "--parent", "PROJ-100", "PROJ-1", "--max", "0"], "max must be"),
         (["launch", "--parent", "PROJ-100", "PROJ-1", "--max", "1.5"], "max must be"),
