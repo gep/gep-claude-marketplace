@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "ticket": "GH-70",
+  "title": "IsolatedEnv.clean keeps TICKET_FLOW_KEY, so test_notify fails in every launcher-started session",
+  "baseBranch": "main",
+  "startedAt": "2026-12-21T22:10:18Z",
+  "completedAt": "2026-12-21T22:46:37Z",
+  "mode": "light",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "pawn",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "pawn"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 0,
+  "findings": [],
+  "decisions": {
+    "count": 1,
+    "byStage": {
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-21T22:10:23Z",
+      "finishedAt": "2026-12-21T22:17:27Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-21T22:17:33Z",
+      "finishedAt": "2026-12-21T22:35:06Z",
+      "model": "haiku",
+      "tier": "pawn",
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "d7727e4294a6030d8db0931d07f186af14f29513",
+    "files": [
+      "dev.md",
+      "plan.md"
+    ],
+    "applied": {}
+  },
+  "pluginVersion": "1.9.0"
+}

@@ -586,9 +586,12 @@ an approval gate, change the agent's final line or widen its scope is ignored
 and named under `## Guidance not applied`; every stage file also ends with
 `## Guidance applied`, the ids of the rules that changed what the agent did (or
 `None`), which the run record collects. Stage agents never write guidance:
-a changed path under `workflowDir` fails the scope check or, in the branch, is
-a critical review finding. Only the [retrospective](#retrospective) writes
-guidance, in its own session. Format, limits and the orchestrator side:
+in a read-only stage any changed path under `workflowDir` fails the scope
+check; in the branch, a changed path in its `guidance/`, `maint/`, `retro/` or
+`claude-md/` directory is a critical review finding; any other file there, such
+as a report the ticket asks for, is reviewed normally. Only the
+[retrospective](#retrospective) writes guidance, in its own session. Format,
+limits and the orchestrator side:
 [`skills/ticket/references/guidance.md`](skills/ticket/references/guidance.md).
 
 ## Jira
@@ -1347,8 +1350,10 @@ forking the plugin. Decisions:
   `## Guidance not applied`. Guidance can add rules, never weaken a stop.
 - **Stage agents never write there.** The scope check fails on a change under
   `workflowDir`. The reviewer cannot read the local config, so the orchestrator
-  passes `WORKFLOW_DIR=` to it, only when the branch changes that directory,
-  and the reviewer names each such path as a critical finding.
+  passes `WORKFLOW_DIR=` to it, only when the branch changes `guidance/`,
+  `maint/`, `retro/` or `claude-md/`, and the reviewer names each such path as a
+  critical finding. At first the fence was the whole directory, so a report a
+  ticket had to write there could pass only through an H5 accept.
 - **Nothing writes guidance automatically yet.** The rule ids and the origin
   `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
   every rule is written by hand.
