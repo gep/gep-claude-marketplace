@@ -153,8 +153,8 @@ file is not used in the run. Every stage prompt then carries
 `design`, `plan`, `dev` for every dev tier and mode, `review`) is usable; otherwise the
 line is absent. The reviewer prompt carries `WORKFLOW_DIR=<workflowDir>` when
 the branch changes files in its `guidance/`, `maint/`, `retro/` or
-`claude-md/` directory, and the reviewer names each such path as a critical
-finding.
+`claude-md/` directory or its file `config-proposals.json`, and the reviewer
+names each such path as a critical finding.
 
 With a `tracker` (details in `jira.md`), the orchestrator runs these steps at
 the stage boundaries. Each posts a `Pipeline:` comment; a failed call is a

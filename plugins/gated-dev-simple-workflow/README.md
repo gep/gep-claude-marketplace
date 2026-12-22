@@ -594,8 +594,9 @@ and named under `## Guidance not applied`; every stage file also ends with
 `None`), which the run record collects. Stage agents never write guidance:
 in a read-only stage any changed path under `workflowDir` fails the scope
 check; in the branch, a changed path in its `guidance/`, `maint/`, `retro/` or
-`claude-md/` directory is a critical review finding; any other file there, such
-as a report the ticket asks for, is reviewed normally. Only the
+`claude-md/` directory, or a change to its `config-proposals.json`, is a
+critical review finding; any other file there, such as a report the ticket asks
+for, is reviewed normally. Only the
 [retrospective](#retrospective) writes guidance, in its own session. Format,
 limits and the orchestrator side:
 [`skills/ticket/references/guidance.md`](skills/ticket/references/guidance.md).
@@ -1388,9 +1389,10 @@ forking the plugin. Decisions:
 - **Stage agents never write there.** The scope check fails on a change under
   `workflowDir`. The reviewer cannot read the local config, so the orchestrator
   passes `WORKFLOW_DIR=` to it, only when the branch changes `guidance/`,
-  `maint/`, `retro/` or `claude-md/`, and the reviewer names each such path as a
-  critical finding. At first the fence was the whole directory, so a report a
-  ticket had to write there could pass only through an H5 accept.
+  `maint/`, `retro/`, `claude-md/` or `config-proposals.json`, and the reviewer
+  names each such path as a critical finding. At first the fence was the whole
+  directory, so a report a ticket had to write there could pass only through an
+  H5 accept.
 - **Nothing writes guidance automatically yet.** The rule ids and the origin
   `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
   every rule is written by hand.
@@ -1712,6 +1714,8 @@ commands) stayed as first written, and guidance may not change them. Decisions:
   without review, so every entry is checked again when it is applied, commands
   are shown in full, and there is no write without an answer. `--auto-approve`
   does not answer the question.
+- **Behind the review fence.** Only a retrospective writes the file, so a ticket
+  branch that changes it is a critical review finding, as for guidance.
 
 ## Requirements
 
