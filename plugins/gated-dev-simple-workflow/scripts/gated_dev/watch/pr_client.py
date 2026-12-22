@@ -6,6 +6,7 @@ import re
 import subprocess
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
+from urllib.parse import quote
 
 
 class PrClient:
@@ -42,7 +43,7 @@ class PrClient:
 
     @classmethod
     def normalize_pr(cls, view: Mapping, inline: Iterable[Mapping] = ()) -> dict:
-        """Merges `gh pr view` JSON and inline comments into `{state, mergedAt, createdAt, feedback}`."""
+        """Merges `gh pr view` JSON and inline comments into `{state, mergedAt, createdAt, mergeable, baseRefName, feedback}`."""
         feedback = [
             {
                 "login": cls._author(r),
@@ -72,6 +73,8 @@ class PrClient:
             "state": view.get("state"),
             "mergedAt": view.get("mergedAt"),
             "createdAt": view.get("createdAt"),
+            "mergeable": view.get("mergeable"),
+            "baseRefName": view.get("baseRefName"),
             "feedback": feedback,
         }
 
@@ -81,7 +84,7 @@ class PrClient:
             raise ValueError(f"cannot parse PR url {url}")
         cwd = cwd if cwd is not None else os.getcwd()
         view = json.loads(
-            self.run("gh", ["pr", "view", url, "--json", "state,mergedAt,createdAt,reviews,comments"], cwd=cwd)
+            self.run("gh", ["pr", "view", url, "--json", "state,mergedAt,createdAt,reviews,comments,mergeable,baseRefName"], cwd=cwd)
         )
         out = self.run(
             "gh",
@@ -96,3 +99,16 @@ class PrClient:
         )
         inline = [json.loads(line) for line in out.split("\n") if line.strip()]
         return self.normalize_pr(view, inline)
+
+    def base_head(self, url: str, branch: str | None, cwd: str | None = None) -> str:
+        """The commit at the tip of `branch` in the repository of the PR at `url`."""
+        ref = self.parse_pr_url(url)
+        if ref is None:
+            raise ValueError(f"cannot parse PR url {url}")
+        if not branch:
+            raise RuntimeError(f"no base branch for {url}")
+        path = f"repos/{ref['owner']}/{ref['repo']}/git/ref/heads/{quote(branch, safe='/')}"
+        sha = self.run("gh", ["api", path, "--jq", ".object.sha"], cwd=cwd if cwd is not None else os.getcwd()).strip()
+        if not sha:
+            raise RuntimeError(f"no base head for {branch}")
+        return sha

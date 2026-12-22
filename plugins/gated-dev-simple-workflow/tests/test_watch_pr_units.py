@@ -3,6 +3,9 @@
 import json
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
+from gated_dev.watch.conflict_detector import ConflictDetector
 from gated_dev.watch.feedback_detector import FeedbackDetector
 from gated_dev.watch.pr_client import PrClient
 from gated_dev.watch.pr_watcher import PrWatcher
@@ -19,7 +22,7 @@ def test_constants():
     assert PrWatcher.POLL_MS == 60000
     assert PrWatcher.MAX_GH_FAILURES == 5
     assert PrWatcher.MARKER == "<!-- gated-dev -->"
-    assert WatchPrCli.EXIT == {"feedback": 0, "merged": 0, "closed": 0, "error": 1, "usage": 2}
+    assert WatchPrCli.EXIT == {"conflict": 0, "feedback": 0, "merged": 0, "closed": 0, "error": 1, "usage": 2}
 
 
 def test_parse_pr_url_and_normalize_pr():
@@ -49,6 +52,43 @@ def test_newest_feedback_compares_instants_and_unparsable_cutoff_counts_everythi
     assert FeedbackDetector.newest_feedback_at(items[:1], "garbage") == "2026-10-22T10:00:00+02:00"
     assert FeedbackDetector.new_feedback_at({"createdAt": T1, "feedback": items}, None) == T2
     assert FeedbackDetector.new_feedback_at({"createdAt": T2, "feedback": items}, None) is None
+
+
+def test_normalize_pr_keeps_mergeability_and_the_base_branch():
+    pr = PrClient.normalize_pr({"state": "OPEN", "mergeable": "CONFLICTING", "baseRefName": "main"})
+    assert (pr["mergeable"], pr["baseRefName"]) == ("CONFLICTING", "main")
+    bare = PrClient.normalize_pr({"state": "OPEN"})
+    assert (bare["mergeable"], bare["baseRefName"]) == (None, None)
+
+
+def test_base_head_asks_for_the_ref_with_the_branch_url_quoted():
+    calls: list = []
+
+    def run(cmd, args, *, cwd=None):
+        calls.append((cmd, args, cwd))
+        return "abc123\n"
+
+    assert PrClient(run).base_head(PR_URL, "release/1.0#x y", "/tmp/x") == "abc123"
+    assert calls == [("gh", ["api", "repos/o/r/git/ref/heads/release/1.0%23x%20y", "--jq", ".object.sha"], "/tmp/x")]
+
+
+def test_base_head_without_a_sha_a_branch_or_a_pr_url_fails():
+    with pytest.raises(RuntimeError, match="no base head"):
+        PrClient(lambda cmd, args, cwd=None: "\n").base_head(PR_URL, "main", "/tmp")
+    with pytest.raises(RuntimeError, match="no base branch"):
+        PrClient(lambda cmd, args, cwd=None: "abc").base_head(PR_URL, None, "/tmp")
+    with pytest.raises(ValueError, match="cannot parse"):
+        PrClient(lambda cmd, args, cwd=None: "abc").base_head("nope", "main", "/tmp")
+
+
+def test_conflict_detector_reports_only_conflicting_and_an_unhandled_base_head():
+    for value, expected in (("CONFLICTING", True), ("MERGEABLE", False), ("UNKNOWN", False), (None, False)):
+        assert ConflictDetector({"mergeable": value}, {}).conflicting() is expected
+    assert ConflictDetector({}, {}).conflicting() is False
+    handled = ConflictDetector({}, {"prConflicts": {"handledBaseHead": "a"}})
+    assert (handled.is_new("a"), handled.is_new("b")) == (False, True)
+    for state in ({}, {"prConflicts": None}, {"prConflicts": "a"}, {"prConflicts": ["a"]}, {"prConflicts": {}}, {"prConflicts": {"handledBaseHead": None}}):
+        assert ConflictDetector({}, state).is_new("a") is True
 
 
 def _state(tmp_path):
