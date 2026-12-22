@@ -375,14 +375,18 @@ class TicketProject:
         file = Path(self.root) / config["ticketsDir"] / key / "ticket.md"
         if not file.exists():
             raise LaunchError(f"{key}: no ticket file at {os.path.relpath(file, self.root)}")
-        ticket = TicketFile(file.read_text(encoding="utf-8"))
+        return {"file": str(file), **self.parse_ticket(key=key, text=file.read_text(encoding="utf-8"))}
+
+    def parse_ticket(self, *, key: str, text: str) -> dict:
+        """`{title, base}` of the text of a `ticket.md`. Raises when it has no title or an invalid `base:`."""
+        ticket = TicketFile(text)
         base = ticket.meta.get("base")
         if base is not None and not (isinstance(base, str) and LaunchNaming._SAFE_REF.fullmatch(base)):
             raise LaunchError(f'{key}: invalid base "{base}"')
         title = ticket.title
         if not title:
             raise LaunchError(f'{key}: ticket.md has no "# " title')
-        return {"file": str(file), "title": title, "base": base}
+        return {"title": title, "base": base}
 
 
     def list_ticket_keys(self, *, config: Mapping) -> list[str]:
