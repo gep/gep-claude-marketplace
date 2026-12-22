@@ -1,5 +1,6 @@
-"""The GitHub tracker in the reference docs (`config.md`, `pipeline-spec.md`, `modes.md`)."""
+"""The GitHub tracker in the reference docs (`config.md`, `pipeline-spec.md`, `modes.md`), the README and the manifests."""
 
+import json
 import re
 from pathlib import Path
 
@@ -33,6 +34,9 @@ class MarkdownDoc:
 CONFIG = MarkdownDoc(REFERENCES / "config.md")
 PIPELINE = MarkdownDoc(REFERENCES / "pipeline-spec.md")
 MODES = MarkdownDoc(REFERENCES / "modes.md")
+README = MarkdownDoc(GD / "README.md")
+PLUGIN = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+CATALOG = json.loads((GD.parents[1] / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
 
 
 def test_config_has_a_github_section_after_the_jira_one():
@@ -122,3 +126,51 @@ def test_pipeline_spec_not_in_this_version():
 def test_modes_links_both_tracker_references():
     line = next(part for part in MODES.text.split("\n- ") if part.startswith("Stage agents stay file-based"))
     assert "[jira.md](jira.md)" in line and "[github.md](github.md)" in line
+
+
+def test_readme_has_a_github_section_after_the_jira_one():
+    headings = re.findall(r"^## (.+)$", README.text, re.MULTILINE)
+    assert headings.index("GitHub issues") == headings.index("Jira") + 1
+    section = README.flat(README.section("GitHub issues"))
+    for needle in ('{ "tracker": { "type": "github" } }', "`gh`", "`GH-<n>`", "`Closes #<n>`", "`Pipeline:`",
+                   "`statuses`", "`startFrom`", "`assign`", "`comments`", "`baseFromParent`"):  # fmt: skip
+        assert needle in section, needle
+
+
+def test_readme_github_section_states_the_limits_of_native_statuses():
+    section = README.flat(README.section("GitHub issues"))
+    for needle in ("public preview", "silently ignores", "where statuses are unavailable", "read back", "a warning"):
+        assert needle in section, needle
+
+
+def test_readme_github_section_says_whose_text_reaches_the_agents():
+    section = README.flat(README.section("GitHub issues"))
+    assert "Only comments of repository owners, members and collaborators are copied" in section
+    assert "runs an issue by any author" in section
+
+
+def test_readme_documents_the_github_flow_and_its_author_rule():
+    section = README.section("Running a whole parent")
+    part = section.split("**GitHub flow.**", 1)[1]
+    for needle in ("/ticket-flow GH-12", "/ticket-flow milestone:", "/ticket-flow label:"):
+        assert needle in part, needle
+    text = README.flat(part)
+    assert "only issues opened by a repository owner, member or collaborator" in text
+    assert "`autoApprovePlan`" in text and "`/ticket GH-<n>`" in text
+
+
+def test_readme_design_history_records_the_github_tracker_without_a_version():
+    found = re.search(r"^### GitHub tracker \(December 2026\)\n(.*?)(?=^### |^## |\Z)", README.text, re.DOTALL | re.MULTILINE)
+    assert found
+    notes = README.flat(found.group(1))
+    for needle in ("Native status only", "Native relations only", "Three flow sets", "Trusted comments", "Trusted authors",
+                   "are code", "manual acceptance"):  # fmt: skip
+        assert needle in notes, needle
+
+
+def test_manifests_name_github_issues_and_the_flow_sets():
+    entry = next(p for p in CATALOG["plugins"] if p["name"] == PLUGIN["name"])
+    assert entry["description"] == PLUGIN["description"]
+    for needle in ("GitHub issues", "parent issue, a milestone or a label"):
+        assert needle in PLUGIN["description"], needle
+    assert "github" in PLUGIN["keywords"]
