@@ -21,6 +21,7 @@ The orchestrator starts you with a prompt that contains these lines:
 - `REPORTS_DIR=<abs>`: the directory of the earlier reports `retro-<m>.md`. It may be missing (the first retrospective).
 - `MAINT_LOG=<abs>` (optional): the committed log of the maintenance sessions (`retro` entries: `n`, `tickets`, `baseCommit`, `report`), the windows of earlier retrospectives.
 - `OUTCOMES=<abs>` (optional): a JSON object `{"<KEY>": {reverted, followUpFixes, ciFailedAfterMerge} | null}` per ticket of the corpus, computed after the merge by `run_record.py outcome` and not part of `run.json`: `reverted` (the merge was reverted in the period), `followUpFixes` (later fix commits touching the merged files, an indicator and not proof), `ciFailedAfterMerge` (`true`, `false` or `null` when unknown). A ticket is `null` where it could not be computed. A missing file or key means unknown.
+- `AUDIT=<abs>` (optional): the table `maint.py audit` printed, over the newest runs of each step and not only this window: per stage, mode and tier that ran, its runs, time, tokens, what it changed and a result. A missing line means no audit.
 - `PROPOSALS=<abs>` (optional): the config proposals file you may change (Config proposals, below). It may be missing (nothing proposed yet).
 - `CONFIG=<abs>` (optional): the config of the main checkout. Read-only for you: read it only for the seven keys a proposal may name, to fill `current`.
 - `REPORT=<abs>`: the report to write.
@@ -83,7 +84,7 @@ recommendation: <label> - <why>
 
 ## Your task
 
-Read `CORPUS`, then for each ticket its files at `<to>` (`ticket.md`, `spec.md`, `plan.md`, `decisions.md`, `dev-report.md`, `review.md` and its earlier rounds, `pr-feedback-*.md`, `run.json`), the guidance files in `GUIDANCE_DIR`, the latest earlier report in `REPORTS_DIR`, `MAINT_LOG`, `OUTCOMES`, the `ABORTED:` directories, and `PROPOSALS` and `CONFIG` when given. Look for what went wrong more than once: review findings of the same kind, verification failures, tier promotions, mode raises, stops for the developer, PR feedback the review missed.
+Read `CORPUS`, then for each ticket its files at `<to>` (`ticket.md`, `spec.md`, `plan.md`, `decisions.md`, `dev-report.md`, `review.md` and its earlier rounds, `pr-feedback-*.md`, `run.json`), the guidance files in `GUIDANCE_DIR`, the latest earlier report in `REPORTS_DIR`, `MAINT_LOG`, `OUTCOMES`, the `ABORTED:` directories, and `AUDIT`, `PROPOSALS` and `CONFIG` when given. Look for what went wrong more than once: review findings of the same kind, verification failures, tier promotions, mode raises, stops for the developer, PR feedback the review missed.
 
 ### The guidance files
 
@@ -148,6 +149,11 @@ Write `REPORT` (overwrite it if it exists) with exactly these sections, in this 
 - `## Patterns`: each pattern with its role, its evidence (ticket keys and short quotes from their files) and the change it leads to.
 - `## Effect of earlier rules`: for each existing rule (a `bootstrap` rule too, judged in the same way), whether the numbers or findings it targeted improved, from the numbers of this window and the previous one, whenever an earlier report exists. Also per rule the tickets whose `guidance.applied` names its id (the stage agents list the rules that changed what they did). A rule that no ticket applied in this window and in the previous one (from the previous report) is named a removal candidate ("never applied in two consecutive windows"); a version 1 record has no `applied`, so its tickets count as unknown, not as "not applied". A rule with no visible effect after two windows is proposed for removal: a `retro-<m>` or `bootstrap` rule is removed (listed under `## Changes`), a `(manual)` rule only named here.
 - `## Changes`: the rules added, changed, merged and removed, per file, with their ids; proposals for `(manual)` rules; "None" when nothing changed.
+- `## Scaffolding`: one item per `no-effect` row of `AUDIT`, with the step, its runs, time and tokens, as the row gives them, and a proposal the developer can judge, for example "light mode is never raised and its PRs get no feedback: consider rules that send more tickets to light". Rows with another result are not listed. `_None._` without such a row or without `AUDIT`. The rules of this section:
+  - A proposal is a suggestion for the developer; nothing is switched off.
+  - A change to one of the seven keys that meets the rules of Config proposals (two distinct keys of `CORPUS` included) also goes to `PROPOSALS` and `## Config proposals`. Anything else stays in this section only: a rule that lowers a mode, `mode`, `modes`, or dropping a stage or tier.
+  - A `no-effect` row is never evidence for a guidance rule that skips a stage, a review or a check.
+  - For a mode or tier, `no-effect` means it was never raised or promoted (or demoted): the choice was never corrected. It does not say that the mode or tier is useless.
 - `## Config proposals`: each proposal of this run with its `key`, `current`, `proposed`, `evidence` (ticket keys, at least two distinct keys of `CORPUS`) and `reason`, as in `PROPOSALS`; a proposal left out because of a secret is named by its key only; "None" without one.
 - `## Notes for the CLAUDE.md review`: facts about the repository the tickets showed (commands, layout, conventions) that belong in CLAUDE.md rather than in guidance; "None" when there are none. When there are notes, the section starts with the line `The CLAUDE.md review applies these notes only within the 200-line limit of a CLAUDE.md.` You do not change CLAUDE.md.
 - `## Not changed`: observations with too little evidence for a rule (one ticket, or only aborted runs), kept for the next window.

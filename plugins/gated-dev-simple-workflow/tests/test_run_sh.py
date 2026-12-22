@@ -64,7 +64,7 @@ def test_old_python_is_one_line_exit_3(tmp_path, old_python):
 
 def test_shipped_docs_start_python_only_through_run_sh():
     bare = re.compile(r"python3(\.\d+)?\s+-I\b|GATE_INFRA_PYTHON\"?\s+-I\b")
-    for path in [*GD.glob("skills/**/*.md"), *GD.glob("agents/*.md"), GD / "README.md"]:
+    for path in [*GD.glob("skills/**/*.md"), *GD.glob("agents/*.md"), GD / "README.md", *GD.glob("docs/**/*.md")]:
         for n, line in enumerate(path.read_text().splitlines(), 1):
             assert not bare.search(line), f"{path.relative_to(GD)}:{n} starts Python directly; use scripts/run.sh"
 

@@ -30,7 +30,7 @@ def test_readme_has_the_releases_section():
 
 
 def test_plugin_docs_do_not_tell_to_bump_versions():
-    files = [*REPO.glob("plugins/*/README.md"), *REPO.glob("plugins/*/skills/**/*.md"), *REPO.glob("plugins/*/agents/*.md")]
+    files = [*REPO.glob("plugins/*/README.md"), *REPO.glob("plugins/*/skills/**/*.md"), *REPO.glob("plugins/*/agents/*.md"), *REPO.glob("plugins/*/docs/**/*.md")]
     assert files
     offenders = [f"{f.relative_to(REPO)}:{n}" for f in files for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1) if BUMPS_A_VERSION.search(line)]
     assert offenders == []

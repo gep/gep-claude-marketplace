@@ -5,7 +5,7 @@ import json
 from gated_dev.proposals.proposal_answers import ProposalAnswers
 from gated_dev.proposals.proposal_key import ProposalKey
 from gated_dev.proposals.proposals_file import ProposalsFile
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 
 REFERENCES = GD / "skills" / "ticket" / "references"
 CONFIG = (REFERENCES / "config.md").read_text(encoding="utf-8")
@@ -119,8 +119,8 @@ def test_the_readme_names_the_command_where_the_launcher_and_the_config_are_desc
         assert "--apply-proposals" in section(README, heading), heading
 
 
-def test_the_readme_records_the_decisions_under_a_month():
-    text = section(README, "### Config proposals (December 2026)")
+def test_the_history_records_the_decisions_under_a_month():
+    text = section(HISTORY.read_text(encoding="utf-8"), "### Config proposals (December 2026)")
     for needle in ("Seven keys", "only grow", "per clone", "origin/<base>", "checked again", "--auto-approve"):
         assert needle in text, needle
 

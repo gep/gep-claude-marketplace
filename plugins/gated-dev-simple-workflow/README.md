@@ -12,13 +12,13 @@ What ships:
 | --- | --- |
 | `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A further agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
-| `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claude-md-review). |
+| `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claudemd-review). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
 | `/ticket-init` skill, `ticket-bootstrap` agent | The cold-start bootstrap, once per project: seeds the stage-agent guidance and proposes config values from what the repository already holds, delivered as a PR. See [Bootstrap](#bootstrap-ticket-init). |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
 | `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets (the first time after `retro.firstAfter`) it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
-| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review, bootstrap): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review, the merged PRs and config proposal of a bootstrap; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
+| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review, bootstrap): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review, the merged PRs and config proposal of a bootstrap, and `audit`, what each stage, mode and tier changed lately; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -330,51 +330,18 @@ epic, or a story with subtasks) and the flow takes its subtasks:
 /ticket-flow PROJ-100 --retry PROJ-104      # make a skipped or aborted ticket pickable again
 ```
 
-- **Pick (Jira).** Candidates come from `flow.jql` (default
-  `parent = {parent} ORDER BY Rank ASC`, the base priority). A ticket is
-  dropped when it is not in a To Do status, is already in the flow state, has
-  a run you started by hand (listed, never picked) or has an `is blocked by`
-  link to an issue that is not Done. A ticket whose PR the flow saw merged
-  counts as Done. Then `flow.pickRules` and the description decide: a ticket
-  that needs a person (a meeting, a purchase) or names an unfinished
-  dependency is not picked.
-- **Launch.** Each pick opens its own `/ticket <KEY>` session through the
-  launcher, in the same tabs as [Launching several tickets](#launching-several-tickets).
-  The launched session does its own Jira assignment, transitions and comments.
-  `/ticket-flow` reads Jira and launches; it never writes to an issue.
-- **Slots.** A run holds a slot from its launch until its PR is open or the
-  run ends. A run waiting for plan approval or for the design choice holds a
-  slot too. `flow.max`
-  (default 1) is the number of slots.
-- **Wait.** A background `flow.py wait` wakes the session when a slot frees,
-  a PR watch is lost, or a run has been idle for `flow.staleHours`. You get a
-  notification for a stale run, a failed launch and a ticket left after its
-  relaunch cap.
-- **Keep the session open.** Closing the session stops the wait. Running
-  `/ticket-flow PROJ-100` again continues from the saved state; it does not
-  start over.
-- **One driver per parent.** Run one driver session for each parent.
-- **Settings.** The `flow` key in `.claude/gated-dev-simple-workflow/config.json` (`max`, `jql`,
-  `pickRules`, `pollSeconds`, `staleHours`, `lostWatchMinutes`, `remoteControl`):
-  see `skills/ticket/references/config.md`.
-- **State.** `$(git rev-parse --git-common-dir)/gated-dev/flow/<PARENT>.json`,
-  shared by every worktree and never committed. Each run's own
-  `state.json` stays in its worktree; the flow only reads it.
-
-Known limits:
-
-- The lock is held for each state write, not for a whole driver session, so
-  it does not stop a second driver for the same parent from picking the same
-  ticket.
-- A "nothing ready" pick is reported in chat with its reason, but the flow
-  state does not record it. Only launch reasons are recorded.
-- A lost PR watch (its session was closed while the PR was open) is reopened
-  with `launch.py --resume`, which resumes the run and restarts the watch, and
-  refuses a ticket whose run is gone instead of starting it again. After 3
-  relaunches the ticket is left to you.
-- Not decided yet: whether an open PR should hold a slot (today it frees
-  one), whether the driver moves the parent issue, and the relaunch cap of 3
-  (a constant, not a setting).
+Each pick opens its own `/ticket <KEY>` session through the launcher, in the
+same tabs as [Launching several tickets](#launching-several-tickets);
+`/ticket-flow` reads and launches, and only the launched session writes to an
+issue. A run holds a slot from its launch until its PR is open or the run ends
+(one that waits for plan approval or for the design choice holds it too), and
+`flow.max` (default 1) is the number of slots. Keep the driver session open:
+closing it stops the wait, and running `/ticket-flow PROJ-100` again continues
+from the saved state instead of starting over. Run one driver session for each
+parent. Pick rules, state and
+[known limits](skills/ticket/references/flow.md#known-limits):
+[flow.md](skills/ticket/references/flow.md). The `flow` settings:
+[config.md](skills/ticket/references/config.md#flow).
 
 ## Modes
 
@@ -438,27 +405,17 @@ ticket worktree. Every stage works on files next to it:
 | `run.json` | orchestrator (run record) | in the complete stage and after each PR feedback round |
 | `state.json` | orchestrator | never (ignored through `.git/info/exclude`) |
 
-`run.json` is the small, committed record of a finished run: mode and how it
-changed, dev tiers, review rounds with their finding counts and verdicts,
-decision counts per stage, skipped checks, PR feedback rounds and the guidance
-version. Since 1.8.0 it also holds `stages` (every stage agent run: stage,
-round, start and finish time, model, dev tier, and the input and output token
-counts when the session reported them, else `null`) and `guidance.applied`
-(per role, the rule ids the stage agents named under `## Guidance applied`).
-It holds no absolute path, host or user name and no decision texts.
-The orchestrator writes it with `scripts/run_record.py` before the push; a
-re-run that changes nothing makes no commit. A record written before 1.8.0
-(version 1) still reads, as `stages: []` and `guidance.applied: {}`. What
-happens to the ticket after the merge is never written to it:
-`scripts/run_record.py outcome --key KEY [--days N] [--cwd DIR]` reads it from
-the base branch (see [Retrospective](#retrospective)).
+`run.json` is the small, committed record of a finished run (stage times, tiers,
+review findings and counts), written by `scripts/run_record.py` before the
+push. It holds no absolute path, host or user name and no decision texts. Its
+fields:
+[pipeline-spec.md](skills/ticket/references/pipeline-spec.md#run-record-runjson).
 
 `state.json` records the stage, which `--status` prints and `--resume`
 re-enters from its start: `spec` → `design` → `awaiting_design_choice` → `plan` → `awaiting_plan_approval` → `dev`
 → `review` → `complete` → `done` ⇄ `addressing_review` → `merged` (or
-`aborted`). It also holds the branch, worktree, base, review round,
-decisions, warnings, the PR URL (or, after an auto-merge, `merge`: the merge commit), the time of the last PR feedback handled
-(`lastAddressedCommentAt`) and the watcher's heartbeat (`watch`).
+`aborted`). What else it holds:
+[pipeline-spec.md](skills/ticket/references/pipeline-spec.md#7-state-and-resume).
 
 ## Configuration
 
@@ -496,36 +453,22 @@ merges into the base branch after review instead of opening a PR; see
 [Auto-merge](#auto-merge-no-pr). `autoResolveConflicts` (`false` by default)
 lets that merge resolve conflicts without asking.
 
-The optional design stage has one key, `design`, and a model, `models.design`
-(`opus` by default). `design` is an object with `when` (`auto` by default, or
-`always` or `never`), `paths` (globs; a plan that touches one gets a design
-before it is approved), `rules` (extra plain-language rules for the kickoff
-judgement), `systemDocs` (repo-relative paths of your design docs, which the
-designer reads), `mockups` (`true` by default: one static HTML sketch per
-concept) and `autoApprove` (`false` by default: the recommended concept is
-chosen without asking at H8; it answers no other stop point and is independent
-of `autoApprovePlan`). A front matter line `design: true` or `design: false` in
-`ticket.md` decides for that ticket. Details and the rule order:
-`skills/ticket/references/config.md`.
+The optional design stage has one key, `design` (with `autoApprove` among its
+sub-keys), and a model, `models.design` (`opus` by default):
+[config.md](skills/ticket/references/config.md#design).
 
-Modes (see [Modes](#modes)) use three more keys: `mode` (`auto` by default, or
-a fixed mode), `modes` (`{"light": {"session": "sonnet"}}`, session model per
-mode; `opus`, `sonnet` or a `claude-...` id, never `haiku`) and `modeRules`
-(a list of extra rules for the mode decision).
+Modes (see [Modes](#modes)) use three more keys, `mode`, `modes` and
+`modeRules`: [config.md](skills/ticket/references/config.md#modes).
 
 `workflowDir` (`docs/workflow` by default) is the committed directory that holds
 the [project guidance](#project-guidance) for the stage agents. It must be a
 relative path inside the repo, not inside `.claude/gated-dev-simple-workflow/`,
 and it and `ticketsDir` must not contain each other or be equal.
 
-The maintenance sessions use `retro`
-(`{"enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14}`),
-`claudeMd` (`{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}`),
-`bootstrap` (`{"prs": 30}`, the number of merged pull requests `/ticket-init`
-reads), `models.retro` (`opus`), `models.claudeMd` (`sonnet`) and
-`models.bootstrap` (`opus`; `haiku` is refused for all three); see
-[Maintenance sessions](#maintenance-sessions). An existing config gets these
-keys, sub-keys included, with their defaults.
+The [maintenance sessions](#maintenance-sessions) use `retro` (default
+`{"enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14}`),
+`claudeMd`, `bootstrap` (`{"prs": 30}`), `models.retro`, `models.claudeMd` and `models.bootstrap`:
+[config.md](skills/ticket/references/config.md#maintenance).
 
 `telemetry` (`{"enabled": false, "endpoint": null, "key": null}`) sends
 anonymous numbers about finished runs and maintenance sessions to a collector
@@ -537,7 +480,8 @@ Nothing changes in your file until you accept a proposal, when `/ticket` or
 `/ticket-flow` asks or with `launch.py --apply-proposals`.
 
 Regex backslashes are doubled in JSON (`\\d`, not `\d`). Every key, its
-default and the ticket file format: `skills/ticket/references/config.md`.
+default and the ticket file format:
+[config.md](skills/ticket/references/config.md).
 
 `devTier` picks the developer tier: `auto` (default; the planner advises, the
 orchestrator decides at plan approval) or a fixed `godzilla`, `workhorse` or
@@ -645,25 +589,11 @@ turns that off), and a short `Pipeline:` comment (Done / Next / Blockers) is
 posted at each stage transition, with the PR link when it opens. Set
 `"comments": false` to post none; status changes happen either way.
 
-Customise in the `tracker` object:
-
-- `statuses`: target names, `{"inProgress": "In Progress", "inReview": "In
-  Review", "done": "Done"}` by default. `"inReview": null` skips that step for
-  workflows without In Review.
-- `startFrom`: statuses kickoff may move to In Progress.
-- `site`: needed only when the tools reach several Jira sites.
-- `baseFromParent`: a branch glob such as `feature/{parent}/*`. If the issue
-  has a parent and exactly one matching branch exists on `origin`, it becomes
-  the base; none means the normal base rules; several ask you.
-
-A failed Jira call after kickoff is a warning, not a stop: `/ticket KEY
---status` lists it and the run goes on. Kickoff stops only when the issue
-cannot be read or the session has no Jira tools.
-
 The stage agents never touch Jira and read only `ticket.md`, which is
-generated from the issue and committed with the spec and plan. Every key and
-the file format: `skills/ticket/references/config.md`; behaviour:
-`skills/ticket/references/jira.md`.
+generated from the issue and committed with the spec and plan. Other status
+names, `startFrom`, `site`, `baseFromParent` and every other key:
+[config.md](skills/ticket/references/config.md#tracker-jira); behaviour,
+failures included: [jira.md](skills/ticket/references/jira.md).
 
 ## Launching several tickets
 
@@ -705,14 +635,12 @@ host and takes only `--dry-run`, `--accept ID`, `--decline ID` and `--cwd`
 ### Maintenance sessions
 
 Three kinds of session work on the project as a whole instead of one ticket: a
-retrospective over the finished tickets (`retro`, command `/ticket-retro`,
-see [Retrospective](#retrospective)), a [review of the project's
-CLAUDE.md](#claude-md-review) (`claude-md`, command `/claude-md-review`) and
-the [cold-start bootstrap](#bootstrap-ticket-init) (`bootstrap`, command
-`/ticket-init`).
-All run on `scripts/maint.py` (a deterministic due check, the tickets of a
-window, a committed log and a local state of past runs) and the launcher
-option:
+[retrospective](#retrospective) over the finished tickets (`retro`, command
+`/ticket-retro`), a [review of the project's CLAUDE.md](#claudemd-review)
+(`claude-md`, command `/claude-md-review`) and the
+[cold-start bootstrap](#bootstrap-ticket-init) (`bootstrap`, command
+`/ticket-init`). All run on `scripts/maint.py` and the launcher, which opens
+each session in its own worktree:
 
 ```bash
 bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py due                        # one JSON line per kind
@@ -722,24 +650,14 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint claude-md
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint bootstrap --dry-run
 ```
 
-`--maint KIND` opens a new tab with the kind's command in a new worktree on
-`maint/<kind>-<id>` (the next retro number, or the date) created from
-`origin/<base>`, with `TICKET_FLOW_KEY=maint-<kind>` and the model of
-`models.retro`, `models.claudeMd` or `models.bootstrap`. It is refused while a launch of the kind
-is running or its PR is open, and takes no ticket key, `--all`, `--mode`,
-`--resume`, `--auto-approve` or `--auto-merge`. Nothing runs by itself: the
-due check is called by `/ticket` (after a merge for the retrospective, at
-kickoff for the CLAUDE.md review) and `/ticket-flow` (at start, and for the
-retrospective when a slot frees), or by a cloud schedule or a CI cron job.
-Nothing ever starts a bootstrap: those two only print
-`No project guidance yet: run /ticket-init` for a project without guidance.
-`due --fetch` runs `git fetch origin <base>` first, so a PR merged on the
-remote counts. Outside Orca and iTerm2 there is no tab to open: `/ticket-retro
---force`, `/claude-md-review --force` and `/ticket-init` create the worktree
-themselves under
-`<root>/.claude/worktrees/` and run in the same session (see the CI example in
-the scheduling section of the reference). The log, the state, the due rules, every command and the
-scheduling options are in `skills/ticket/references/maintenance.md`.
+Nothing runs by itself: `/ticket`, `/ticket-flow`, a cloud schedule or a CI
+cron job starts a session. Nothing ever starts a bootstrap: without guidance
+those two only print `No project guidance yet: run /ticket-init`. Outside Orca
+and iTerm2 there is no tab to open, so `/ticket-retro --force`,
+`/claude-md-review --force` and `/ticket-init` create the worktree and run in
+the same session. The due rules, the log, every command and the scheduling
+options:
+[maintenance.md](skills/ticket/references/maintenance.md).
 
 ### Bootstrap (`/ticket-init`)
 
@@ -794,9 +712,8 @@ cost. The first one comes sooner, after `retro.firstAfter` finished tickets
 (default 3), while the maintenance log has no retrospective yet. It looks at
 mode raises, tier promotions, review rounds and findings, verification
 failures, PR feedback rounds, stops for the developer. It writes
-`<workflowDir>/retro/retro-<n>.md` (window, numbers, patterns, the effect of
-earlier rules, changes, notes for a CLAUDE.md review, what it left alone) and
-adjusts the [project guidance](#project-guidance) of the stage agents.
+`<workflowDir>/retro/retro-<n>.md` and adjusts the
+[project guidance](#project-guidance) of the stage agents.
 
 ```text
 /ticket-retro               # due check, then a session in its own worktree
@@ -805,65 +722,46 @@ adjusts the [project guidance](#project-guidance) of the stage agents.
 /ticket-retro --status      # last run, running launch, open PR, due or not
 ```
 
-From version 2 run records it also reads the time of each stage, the tokens
-when the session reported them (never estimated) and the guidance rules each
-stage named under `## Guidance applied` (`guidance.applied`). A rule that no
-ticket applied in two consecutive windows becomes a removal candidate. For each
-ticket of the window the session runs `run_record.py outcome --key KEY`, which
-looks at the base branch for `retro.outcomeDays` days (default 14) after the
-merge: whether the merge was reverted, how many later fix commits touched the
-merged files (an indicator, not proof) and whether CI failed on the merge or a
-later commit (`null` without `gh`, with one warning). The result is passed to
-the agent and not written to `run.json`.
+It also reads the stage times and tokens of the run records, the rules each
+stage named under `## Guidance applied` (`guidance.applied`; a rule that no
+ticket applied in two consecutive windows becomes a removal candidate) and what
+happened to each ticket in the `retro.outcomeDays` days (default 14) after the
+merge (`run_record.py outcome`).
 
-`/ticket` and `/ticket-flow` start it themselves when it is due, without a
-stop and without waiting for it: a failure is one warning line. On a plain host
-(no Orca, no iTerm2) there is no tab, so they run it in their own session as
-`/ticket-retro --force` instead (and print `Retrospective run in this session:
-<branch> (...)`); `/ticket-retro --force` also does this when you start it by
-hand there: it creates a worktree on `maint/retro-<id>` under
-`<root>/.claude/worktrees/` from `origin/<base>`, never switches your checkout
-and records no launch. When nobody can answer a question of the retrospective (a
-CI job, a scheduled task), it takes the Abort option. The scheduling section of
-`skills/ticket/references/maintenance.md` has a tested GitHub Actions example
-that runs both maintenance kinds headless. What it may
-change: the report, the maintenance log, the files in `<workflowDir>/guidance/`
-and `<workflowDir>/config-proposals.json`.
+`/ticket` and `/ticket-flow` start it when it is due, without a stop: a failure
+is one warning line. What it may change: the report, the maintenance log, the
+files in `<workflowDir>/guidance/` and `<workflowDir>/config-proposals.json`.
 It may change or remove the rules a bootstrap seeded, as it does its own.
-A rule it adds or changes names its origin `(retro-<n>: KEY, KEY)` with at
-least two tickets of the window; `(manual)` rules are never edited (changes to
-them are proposals in the report); rules never skip a check, answer a stop
-point, get around the approval gate, change the final line, widen the scope,
-lower a mode, remove a check or name a model. `guidance.py check --retro`
-enforces this before delivery; the forbidden list catches obvious wording
-only, so read the report.
+A rule it adds or changes names at least two tickets of the window, `(manual)`
+rules are never edited, and rules never skip a check, answer a stop point, get
+around the approval gate, change the final line, widen the scope, lower a mode,
+remove a check or name a model. `guidance.py check --retro` enforces this
+before delivery; it catches obvious wording only, so read the report.
 
-With `retro.autoApply: true` (default) the session pushes one `--no-ff` merge
-commit with the trailer `Maint-Merge: retro-<n>` to the base branch, no PR; a
-merge conflict or a push rejected three times falls back to a PR, and any
-other push failure asks. With `retro.autoApply: false` it always opens a PR
-(no watcher: you review and merge it). Turn the retrospective off with
-`retro.enabled: false` (`--force` still runs it by hand). Undo a delivered
-change with `git revert -m 1 <merge commit>`, or `git revert <commit>` for a
-PR merged as one commit; the next retrospective sees the revert in its
-window. Details: `skills/ticket/references/maintenance.md`
-(Retrospective session) and `skills/ticket/references/guidance.md`.
+With `retro.autoApply: true` (default) it pushes one `--no-ff` merge commit
+(`Maint-Merge: retro-<n>`) to the base branch, no PR; with `false` it opens a
+PR that you review and merge. Turn it off with `retro.enabled: false`
+(`--force` still runs it by hand). Undo a delivered change with
+`git revert -m 1 <merge commit>`, or `git revert <commit>` for a PR merged as
+one commit; the next retrospective sees the revert in its window. How the
+session works, delivery fallbacks included:
+[maintenance.md](skills/ticket/references/maintenance.md#retrospective-session);
+the rules it writes:
+[guidance.md](skills/ticket/references/guidance.md#the-retrospective-writes-guidance).
 
 It can also propose changes to seven settings that guidance cannot hold: the
 lists `modeRules`, `riskPaths`, `design.rules` and `design.paths`, which only
-grow, and `devTier`, `setupCommand` and `formatCommand`. A proposal needs two
-tickets of the window. It stands in the report under `## Config proposals` and
-in the committed `<workflowDir>/config-proposals.json`, which
-`guidance.py check --retro` checks before delivery. Models, modes, auto-approval,
-auto-merge and every other key are never proposed.
+grow, and `devTier`, `setupCommand` and `formatCommand`. A proposal stands in
+the report under `## Config proposals` and in the committed
+`<workflowDir>/config-proposals.json`. Models, modes, auto-approval, auto-merge
+and every other key are never proposed.
 
 The config is local, so each clone answers for itself and nothing is applied
-without that answer. Once the clone has fetched the base branch, `/ticket` (a
-new run) and `/ticket-flow` (its start) ask one multi-select question: the
-proposals you select are written to your config, the others are declined, and
-neither is asked again. `setupCommand` and `formatCommand` are shell commands
+without that answer. `/ticket` (a new run) and `/ticket-flow` (its start) ask
+one multi-select question: the proposals you select are written to your config,
+the others are declined. `setupCommand` and `formatCommand` are shell commands
 that the pipeline runs; they are shown in full. A run that approves its own plan
-(`--auto-approve`) asks nothing and prints one line. By hand:
+asks nothing and prints one line. By hand:
 
 ```bash
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals --dry-run        # list the unanswered ones
@@ -871,57 +769,52 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals       
 ```
 
 Without a terminal, answer with `--accept <id>` and `--decline <id>` (both
-repeatable) on the same command; the ids are in the list. The file format, the limits on a value, the answers file and how to undo an
-accepted proposal are in `skills/ticket/references/config.md` (Config
-proposals).
+repeatable) on the same command; the ids are in the list. The file format, the
+answers and how to undo an accepted proposal:
+[config.md](skills/ticket/references/config.md#config-proposals).
+
+The report's `Scaffolding` part names the stages, tiers and modes that changed
+nothing lately, each with a suggestion; nothing is switched off.
+`maint.py audit [--window N]` prints the numbers behind it from the run records
+on the base branch, and writes nothing. What its columns and results mean:
+[The audit](skills/ticket/references/maintenance.md#the-audit).
+
+```bash
+bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py audit    # --window N: runs per step (default 10)
+```
 
 ### CLAUDE.md review
 
 `/claude-md-review [--status] [--force] [--dry-run]` reviews the project's
 CLAUDE.md files once a week, in a maintenance session of its own, and corrects
-them only where the recent tickets and commits give evidence: a stale path or
-command, a missing rule the tickets keep running into (the same reviewer finding
-or the same `decisions.md` answer in at least two tickets), a contradiction.
-Each change names its evidence in a report. Most weeks nothing clears that bar,
-and then nothing is committed, pushed or opened.
+them only where the recent tickets and commits give evidence (a stale path or
+command, a rule the tickets keep running into, a contradiction). Each change
+names its evidence in a report; most weeks there is no change and nothing is
+committed.
 
-- **When.** `/ticket` (at kickoff) and `/ticket-flow` (on a real start) run
-  `maint.py due --kind claude-md` and, when the last review is `everyDays` (7)
-  days old or there was none, open the session with
-  `launch.py --maint claude-md` in a new Orca or iTerm2 tab and its own
-  worktree. They print one line and go on; a failure is only a warning. Turn the
-  check off with `claudeMd.enabled: false`; `/claude-md-review --force` still runs a
-  review by hand.
-- **What may change.** Only the targets: every tracked `CLAUDE.md` by default, or
-  the paths and globs of `claudeMd.files`; never `CLAUDE.local.md`, ticket or
-  workflow files. Text between `<!-- gated-dev: keep -->` and
-  `<!-- gated-dev: end -->`, and any section whose ATX heading contains
-  `(binding)`, is never edited; the agent lists what it would change there as
-  proposed. Each file may grow by at most 40 lines per review, and the agent
-  edits only repository facts (instructions for the stage agents go to the
-  report's notes for the retrospective).
-- **A deterministic check** (`maint.py check-claude-md`) verifies all of this
-  against the commit the review started from and gives the agent one more pass
-  when it fails. After a second failure the edits are reverted and only the
-  report is delivered ("report only").
-- **Delivery.** `claudeMd.delivery: "pr"` (default) commits the changes, the
-  report (`<workflowDir>/claude-md/<date>.md`) and the log entry on
-  `maint/claude-md-<date>`, pushes it and opens a PR whose body is the
-  findings and changes. `"merge"` (opt-in) pushes one `--no-ff` merge commit to
-  the base branch instead and falls back to a PR on a conflict, a rejected push,
-  a protected branch or a gate denial; it never forces anything.
-- **Scheduling.** Besides the local check above, a cloud scheduled task or a CI
-  cron job can run `/claude-md-review --force` weekly (set `claudeMd.enabled:
-  false` so the local check does not also launch it). With no tab to open, the
-  skill creates its own worktree and reviews in that session; the session needs
-  permission to push and open a PR.
-- **Looking first.** `--dry-run` runs the review without launching, creating a
-  worktree or changing a file: it writes the report to the scratchpad and prints
-  the findings. `--status` shows the last run and whether one is due.
+- **When.** `/ticket` and `/ticket-flow` open the session when the last review
+  is `claudeMd.everyDays` (7) days old or there was none. Turn that off with
+  `claudeMd.enabled: false`; `/claude-md-review --force` still runs a review by
+  hand.
+- **What may change.** Only the targets: every tracked `CLAUDE.md` by default,
+  or `claudeMd.files`; never `CLAUDE.local.md`, ticket or workflow files. Text
+  between `<!-- gated-dev: keep -->` and `<!-- gated-dev: end -->`, and any
+  section whose ATX heading contains `(binding)`, is never edited. A
+  deterministic check verifies this; when it fails twice, the edits are
+  reverted and only the report is delivered ("report only").
+- **Delivery.** `claudeMd.delivery: "pr"` (default) opens a PR with the changes
+  and the report (`<workflowDir>/claude-md/<date>.md`); `"merge"` (opt-in)
+  pushes one `--no-ff` merge commit to the base branch instead. Undo a
+  delivered change with `git revert`.
+- **Scheduling.** A cloud scheduled task or a CI
+  cron job can run `/claude-md-review --force` weekly instead (with
+  `claudeMd.enabled: false`).
+- **Looking first.** `--dry-run` writes the report to the scratchpad and
+  changes no file. `--status` shows the last run and whether one is due.
 
-The rules, the check's reasons and the report layout are in
-`skills/ticket/references/maintenance.md`; the keys in
-`skills/ticket/references/config.md`.
+The rules, the check and the report layout:
+[maintenance.md](skills/ticket/references/maintenance.md#the-claudemd-review);
+the keys: [config.md](skills/ticket/references/config.md#maintenance).
 
 ### Notifications
 
@@ -1114,833 +1007,8 @@ findings.
 
 ## Design decisions and history
 
-This section replaces the finished plan files that used to sit in
-`docs/plans/`. Git history keeps the full text.
-
-### Origin and binding decisions
-
-The `/ticket` pipeline (skill, four stage agents, launcher, PR watcher)
-started inside a private project and was generalised into this plugin.
-Decisions made with the user while porting it:
-
-- **Workflow and gates are separate.** The pipeline knows nothing about gate
-  internals. It runs the same with or without `destructive-guard` and treats
-  any gate prompt or denial as a checkpoint (`NEEDS_DECISION`), never as
-  something to work around. It does not call into the other plugin and
-  hard-codes no path into it (the optional gate dry-run was removed in
-  1.1.0).
-- **Files by default, Jira optional.** The ticket is
-  `<ticketsDir>/<KEY>/ticket.md`, and the key is free-form. The first port
-  ruled out any tracker (2026-11-19). That was reversed on 2026-11-21: with
-  `tracker` in `.claude/gated-dev-simple-workflow/config.json`, the orchestrator fetches the issue
-  into `ticket.md` and moves it through its statuses using the session's own
-  Jira tools. The stage agents stay tracker-free either way. Other tracker
-  steps go into `orchestratorRules` (one section per pipeline event).
-- **Orca and iTerm2 are supported**, as well as plain `git worktree`. The
-  skill detects the host and adopts a linked worktree it was opened in. The
-  launcher opens one session per ticket.
-- **Plan approval is always a stop point** (until 0.17, which added opt-in
-  auto-approval, see below). After it, the run commits,
-  pushes, opens a PR with `gh` and watches it. New feedback starts a
-  follow-up round; a merge sends a notification and removes the worktree
-  (the branch is kept).
-- **Public repo hygiene:** no source-project names, ticket keys or branch
-  names, and neutral placeholders (`PROJ-1`, `apps/web`).
-
-### What was checked end to end
-
-The pipeline was run in a private demo repo: by hand, through the launcher
-in Orca and in iTerm2, headless (`claude -p '/gated-dev-simple-workflow:ticket <KEY>'`,
-`--continue` to answer a stop point), `--status`, interrupt plus `--resume`,
-gated rows with real rule IDs, the `unknown` path without the gate, spec
-questions, a denial treated as a checkpoint, and a full PR feedback round
-through to merge and cleanup. Findings worth knowing:
-
-- The plugin cache is a copy. After changing the plugin, run
-  `claude plugin update gated-dev-simple-workflow@gep-claude-marketplace` in
-  the project before the next run.
-- The launcher read `.claude/gated-dev.json` from the main checkout, while
-  a session in a worktree read the base branch's copy, so they could differ.
-  Since 0.16 the config is a local file that everything reads from the main
-  checkout.
-- A `Bash(git push:*)` deny in Claude Code settings doesn't match
-  `git -C <worktree> push`.
-- The watcher exits `0` for feedback, merged or closed, `1` on error and
-  `2` on usage errors. Distinct non-zero codes per outcome made Claude Code
-  report a merge as a failure.
-
-### Python port (0.9, November 2026)
-
-The launcher, the PR watcher and the notification hook were rewritten in
-Python (>= 3.14, standard library only), and the repo contains no
-JavaScript. `hooks/notify.py` starts through `hooks/run-python.sh`, which
-uses the same interpreter lookup as the gate (`GATE_INFRA_PYTHON`, then
-`python3.14`, then `python3`, always with `-I`). Unlike the gate,
-notifications are best-effort: with no suitable Python the hook stays
-silent. `jq` is no longer needed.
-
-### One Python launcher (0.20.1, December 2026)
-
-Skills start every script through `scripts/run.sh` (`GATE_INFRA_PYTHON`,
-else `python3.14`, else `python3`, always `-I`) instead of choosing an
-interpreter themselves; they used to try only `python3` and missed an
-installed `python3.14`. Without Python 3.14+ the script prints one line,
-`Requires Python 3.14+, ... Fix: uv venv ...`, and exits 3. `hooks/run-python.sh` wraps
-`run.sh` silently. A test rejects any other way of starting Python in the
-skills and the README.
-
-### Class refactor (November 2026)
-
-One class per file, with no change in behaviour:
-- `gated_dev/launch/`: naming, terminal commands, ticket project, Orca
-  worktrees, launcher, CLI;
-- `gated_dev/watch/`: PR client, feedback detector, watcher, CLI;
-- `notify.py`, `process.py`, and one file per exception (`launch_error.py`,
-  `flow_error.py`; until 0.20 they shared `errors.py`).
-
-In 1.1.1 every module was renamed after its class (`flow/flow_cli.py`,
-`launch/ticket_launcher.py`, `watch/pr_watcher.py`, `notifier.py`, `process_runner.py`, …), and
-`tests/test_one_class_per_file.py` started enforcing the rule.
-
-### Jira tracker (0.10, November 2026)
-
-Opt-in Jira support, built in three work packages (J1 skill contract, J2
-launcher, J3 docs and release). Binding decisions:
-
-- **Off unless `tracker` is set.** Without it the pipeline behaves as before
-  and makes no Jira call. Every Jira step in the skill is guarded by "when
-  `tracker` is configured", and tests pin both modes.
-- **The session's own Jira tools,** described by capability (read an issue,
-  list and apply transitions, comment, assign, current user). No Python Jira
-  client, no API tokens, and shipped files never name an MCP server or its
-  tools (`tests/test_no_named_mcp.py` guards this).
-- **One reference, `skills/ticket/references/jira.md`,** holds the behaviour;
-  `SKILL.md` calls it at fixed events (`started`, `resumed`, `spec-done`,
-  `plan-approved`, `dev-done`, `review-done`, `pr-body`, `pr-opened`,
-  `pr-feedback-addressed`, `merged`, `aborted`), tracker step first, then the
-  project's rules. With a tracker the rules may not define `intake`.
-- **Stage agents stay tracker-free.** They get one generic rule: never change
-  anything outside the worktree through any tool, because they inherit the
-  session's Jira tools.
-- **Forward-only statuses:** kickoff → In Progress, PR opened or reused → In
-  Review (new; the source never had it), merge → Done. Abort, restarts and PR
-  feedback rounds change nothing. A transition is found by target status
-  name, then by transition name.
-- **Failures are warnings** in `state.warnings` (stage `tracker`) and never
-  stop the run, except an unreadable issue or missing Jira tools at kickoff,
-  which stop before anything is created. Failed comments queue in
-  `state.tracker.pending`. A merged PR removes its worktree even when Jira
-  lags.
-- **Launcher:** `TicketProject.read_config` validates `tracker`, and a Jira
-  key with no `ticket.md` opens in the main checkout titled with the plain
-  key. `--all` never queries Jira.
-- **Not built:** other trackers (`tracker.type` leaves room), and moving the
-  issue back during PR feedback rounds. The parent-based picker came in 0.11
-  (see [Ticket flow](#ticket-flow-011-november-2026)).
-
-Still to do: a manual acceptance run in a demo repo with a sandbox Jira
-project (never a real team project). It covers the kickoff, the move to In
-Review at PR open, a PR feedback round, merge and `--resume` (no second
-merged comment), a missing target status (warning only) and a session
-without Jira tools (kickoff stops). The step-by-step plan, with the full
-acceptance list, is in git history (`docs/plans/jira-tracker/`).
-
-### Ticket flow (0.11, November 2026)
-
-`/ticket-flow <PARENT>` picks the subtasks of one Jira parent and launches
-each as a `/ticket` session. Built in five work packages (F1 flow state, F2
-wait and CLI, F3 launcher summary and config, F4 skill and references, F5 docs
-and release). Binding decisions:
-
-- **D1. A skill with a Python helper.** The skill does the Jira reads and the
-  judgement; `scripts/flow.py` does everything deterministic (state, git,
-  `gh`, launching, waiting) and has tests. Same split as `/ticket` and
-  `watch_pr.py`. The skill uses the session's Jira tools, not a Jira client.
-- **D2. Waiting is a background process that exits on an event.** `flow.py
-  wait` polls and prints one JSON line; the session wakes, acts and waits
-  again. Closing the session stops it; `/ticket-flow` continues from the
-  saved state.
-- **D3. Flow state in the git common dir**
-  (`$(git rev-parse --git-common-dir)/gated-dev/flow/<PARENT>.json`): shared
-  by every worktree, never committed. Runs keep their own `state.json`, which
-  the flow only reads.
-- **D4. Two-step pick.** A hard filter on the Jira data (status, exclusions,
-  `is blocked by` links), then judgement with `flow.pickRules`. Launch
-  reasons are recorded in the state; a "nothing ready" reason is only shown
-  in chat (a known limit).
-- **D5. Merged means Done for the pick,** even when Jira has not caught up.
-- **D6. A slot is a run that needs the pipeline.** `awaiting_plan_approval`
-  and `awaiting_design_choice` hold a slot; `done` (PR open) and the ends (`merged`, `aborted`) free it.
-  `flow.max` defaults to 1.
-- **D7. Jira writes stay in `/ticket`.** `/ticket-flow` reads Jira and
-  launches sessions, nothing else.
-- **D8. Requires `tracker`.** A file-based flow is not part of it.
-  Superseded in 0.20: the file flow is the default (see
-  [File flow](#file-flow-020-december-2026)).
-
-Known limits and open questions are in [Running a whole parent](#running-a-whole-parent).
-The manual acceptance run (a demo repo and a sandbox Jira project, never a
-real team project) is still to do. The plan is in git history
-(`docs/plans/ticket-flow.md`).
-
-### Ticket modes (0.13, November 2026)
-
-`heavy`, `medium` and `light` modes cut the pipeline for tickets that do not
-need all of it (details: [modes.md](skills/ticket/references/modes.md)). Built
-in eight work packages: config keys, launcher (`--model`, `--mode`), flow CLI,
-the `modes.md` and pipeline-spec references, stage agents, the `/ticket`
-orchestrator, `/ticket-flow`, then docs and release. Binding decisions:
-
-- **D1. Decided once, at kickoff, without asking.** Medium and light skip the
-  spec stage, so the decision cannot come later. The developer redirects at
-  plan approval, which stays a stop in every mode.
-- **D2. Rules in a fixed order.** `--mode`, config `mode`, then the ticket
-  against the escalation list, `riskPaths`, open questions and size; the
-  heavier mode when unsure.
-- **D3. Raise only.** The planner, the developer at plan approval and a
-  `riskPaths` hit after dev in light mode can raise; nothing lowers.
-- **D4. The session model follows the mode.** A running session cannot change
-  its model, so the launcher starts it on `modes.<mode>.session`.
-- **D5. The stage set is not configurable.** A configurable list would make
-  the approval points and the state machine depend on the project.
-- **D6. Without a spec, the plan carries the acceptance criteria.** The
-  planner writes `## Acceptance criteria` from `ticket.md`; dev and reviewer
-  read them from `spec.md` when it exists, else from `plan.md`. A missing or
-  unclear criterion is a planner `NEEDS_DECISION`, which takes over the
-  role of the post-spec stop.
-- **Settled while building.** The session-model question comes after kickoff
-  setup, so a restart loses nothing; the restart command starts with
-  `cd '<worktree>'`. A run without a recorded mode counts as heavy. Raising to
-  heavy is only possible before plan approval. A light PR feedback round
-  re-checks `riskPaths` before skipping the reviewer. The launcher refuses
-  `--mode` for a key that already has a run (the recorded mode wins).
-- **Decided 2026-11-22.** A hand-started session on a weaker model than the
-  mode wants asks restart or continue (a weaker mode in a stronger session is
-  never asked). Light mode gets no review just because the plan lists gated
-  operations: only `riskPaths` or an explicit raise add it. `haiku` is
-  forbidden as a session model: the session is the orchestrator, and the
-  config check rejects `haiku` and any `claude-...haiku...` id.
-- **Left for later.** With dev tiers (a separate plan), the mode would bound
-  the tier: heavy at least `workhorse`, light at most `workhorse`.
-
-The manual acceptance run (a private demo repo) is still to do: one ticket
-per mode, a `/ticket-flow` parent with small and large subtasks, a light
-ticket touching `riskPaths`, a planner raise to heavy, a hand-started Sonnet
-session that decides heavy, and `--resume` of a light run. The plan and its
-task files are in git history (`docs/plans/ticket-modes*`).
-
-### Dev tiers (0.14, November 2026)
-
-The single dev agent became three tiers, so cheap work does not run
-on the strongest model and hard work does not run on the weakest. Built in
-six work packages (config, three agents, planner advice, pipeline spec,
-orchestrator, docs and release). Binding decisions:
-
-- **Three agents, one contract.** `ticket-dev-godzilla` (opus, high),
-  `ticket-dev-workhorse` (sonnet, high) and `ticket-dev-pawn` (haiku, medium)
-  share trailers, report and escalation list; only "Your level" differs.
-  The old single agent is gone. `models.dev` is replaced by `models.devGodzilla`,
-  `devWorkhorse` and `devPawn` and is a config error.
-- **Choice.** The planner advises a tier in `plan.md` (`## Dev tier`); the
-  orchestrator decides at H2 by the first rule that applies: config
-  `devTier`, a tier the developer named, `workhorse` instead of `pawn` when
-  gated operations, `riskPaths` files or a marked risk are involved, the
-  planner's tier, `workhorse`. It is stored in `state.devTier`.
-- **Pawn runs on haiku (2026-11-22).** Pawn stops with `tier too low` when a
-  step needs a choice the plan does not make.
-- **Promotion (2026-11-22).** Automatic, all the way up, in every dev mode
-  (`implement`, `fix-review`, `fix-pr`), for `tier too low` and
-  `verification failed`; each tier is left at most once per run. From
-  `godzilla`, `verification failed` is H6 and `tier too low` is H3.
-- **Implementation choices.** A promotion applies to the current dev run only:
-  `devTier` stays as decided at H2, and every promotion is recorded in
-  `devTierHistory` and `warnings`. `--resume` in stage `dev` uses the highest
-  tier already reached. Fix-review round 2 and later run one tier up; a fix-pr
-  round uses `pawn` for purely mechanical feedback.
-- **With modes.** The mode bounds the tier of every dev run: heavy at least
-  `workhorse`, light at most `workhorse` (a light plan that needs `godzilla`
-  raises the mode instead). Promotion is not bounded by the mode.
-- **Left out: O1.** A tier per plan step is an open question and not part of
-  this version.
-
-The manual check (a docs ticket → `pawn`, a normal feature → `workhorse`, a
-decided schema change → `godzilla`, forced promotions, wording-only PR
-feedback → `pawn`, and pawn on haiku keeping the dev contract) is still to
-do in the demo repo. If pawn breaks the contract, the first fix is a tighter
-"Your level" section, not a different model.
-
-### Dev tasks (0.15, November 2026)
-
-One dev agent built the whole plan, and on big tickets its context window
-ran out. The planner now groups the steps into tasks (`## Tasks` in
-`plan.md`: `Steps`, `Read first`, `Provides`, `Tier`), and the `/ticket`
-skill spawns one dev agent per task with `TASK=T<n>`, one after the other in
-the same worktree. Binding decisions:
-
-- **Sequential only.** Tasks run in order, never in parallel: parallel agents
-  in one worktree would see each other's half-done changes and race on git,
-  and separate worktrees per task cost more than they save.
-- **Small contexts.** A task agent reads its own steps, its `Read first`
-  files and the `Provides` contracts of earlier tasks, not the whole plan.
-- **Tier per task.** The H2 tier rules run per task (`state.taskTiers`);
-  `devTier` is the plan's tier, at least the highest task tier, and runs the
-  fix rounds. Promotion is per task (`devTierHistory` entries get `task`).
-  This answers O1 of the dev tiers at task level.
-- **Verification.** Every task runs its steps' checks; only the last task
-  runs the plan's `## Verification` and completes `dev-report.md` (one
-  `## Task T<n>` section per earlier task). Resume continues with the first
-  task that has a step without a `Plan-Step` commit. A plan without
-  `## Tasks` runs one agent as before.
-
-### Local config (0.16, November 2026)
-
-The config was `.claude/gated-dev.json`, committed with the project, and
-each checkout read its own copy: a worktree session saw the base branch's
-version, the launcher the main checkout's. It now lives in
-`.claude/gated-dev-simple-workflow/config.json` of the main checkout and is
-local. Binding decisions:
-
-- **Created on first use, not on install or update.** Claude Code plugins
-  have no install or update hook, and a `SessionStart` hook would add the
-  folder to every repo opened. The first `/ticket` session, launcher or
-  `/ticket-flow` command in a clone creates the file.
-- **Ignored through `.git/info/exclude`.** The same step appends
-  `/.claude/gated-dev-simple-workflow/` next to the existing pipeline
-  entries, so the project's `.gitignore` is never changed.
-- **One copy per clone.** The skill, the launcher and the flow CLI all read
-  the main checkout's file (first entry of `git worktree list`), never a
-  worktree's.
-- **Migration by moving.** When the new file is missing and the old
-  `.claude/gated-dev.json` exists, it is moved (not copied), so the settings
-  carry over and only one file is left; the developer commits the deletion.
-  Without either file, the template `templates/config.json` is copied: every
-  key with its default, `null` where the default is "not set". A test keeps
-  it equal to the defaults in code and in SKILL.md section 8 (`riskPaths`). Dry runs and `--status` move nothing
-  and read the old file.
-
-### Plan auto-approval (0.17, December 2026)
-
-Plan approval was a stop in every run. An opt-in skips it. Binding decisions:
-
-- **Off by default.** Config `autoApprovePlan` (`false`) or the per-run
-  option `--auto-approve`. There is no per-run way to turn it off; a config
-  `false` never turns off a run's recorded `true`. The run records
-  `autoApprovePlan`, `autoApprovePlanSource` and `planAutoApproved` in
-  `state.json`.
-- **Only H2.** Every other stop (H1, H3 to H7) is unchanged; auto-approval
-  answers nothing else.
-- **Falls back to asking** when the plan lists gated operations (those are
-  what the developer is meant to see before dev), when the planner's
-  `## Mode` line is invalid, and after a change request in the same run.
-- **Visible afterwards.** The H2 summary is printed anyway, the approval is a
-  decision in `decisions.md` (committed with the plan), and the PR summary
-  says `Plan: auto-approved`.
-- **Not a mode.** Independent of heavy, medium and light, and of
-  `/ticket-flow`, whose launched sessions read the same config.
-- **Launcher.** `launch.py --auto-approve` adds the option to the `/ticket`
-  prompt of every session it opens, a resume included. `flow.py launch` has
-  no such flag: a flow uses the config key.
-
-### Auto-merge (0.18, December 2026)
-
-A run could only end in a PR. An opt-in merges into the base branch instead.
-Binding decisions:
-
-- **Off by default.** Config `autoMerge` (`false`) or the per-run option
-  `--auto-merge`, recorded as `autoMerge` and `autoMergeSource` in
-  `state.json`; like auto-approval there is no per-run way to turn it off, and
-  it cannot be turned on once a PR exists.
-- **Into the base the worktree came from.** The target is `baseBranch` of the
-  run on `origin` (the same ref the branch was created from), never another
-  branch. One `--no-ff` merge commit, so the base's first-parent history shows
-  one commit per ticket and the trailer `Ticket-Merge: <KEY>` finds it; the
-  merge is made on a detached HEAD so the base is never checked out in the
-  worktree, and the worktree goes back to its branch afterwards.
-- **Never without a review.** A light run is raised to medium (R5,
-  `by: autoMerge`). Open review findings are merged only after Accept as is.
-- **Never forced.** A plain push that only fast-forwards the base; a moved
-  base is merged again (up to three times), and verification re-runs on the
-  merge when the base moved. A conflict asks, with a PR as the fallback,
-  unless `autoResolveConflicts` is on
-  ([0.21](#conflict-resolution-in-auto-merge-021-december-2026)).
-- **Closes like a merged PR.** Section 9d runs with the merge commit instead
-  of the PR; the tracker goes to Done (comment `Pipeline: merged into <base>`).
-  `/ticket-flow` counts a run that is gone after an auto-merge as merged by
-  finding its `Ticket-Merge:` commit on `origin`.
-- **Launcher.** `launch.py --auto-merge` passes the option on; `flow.py
-  launch` has no flag, a flow uses the config key.
-
-### File flow (0.20, December 2026)
-
-`/ticket-flow` without a `tracker` used to stop ("needs a Jira tracker"), so a
-repo with ticket files had no flow. Since 0.20 the file flow is the default
-and Jira is the variant. Decisions:
-
-- **F1. The tickets are the existing ticket files.** No new folder or format:
-  `<ticketsDir>/<KEY>/ticket.md`, as `/ticket` and the launcher already use.
-- **F2. The parent is a name, `all` by default.** `parent:` in the front
-  matter groups tickets; `/ticket-flow` alone runs every ticket. `all` is
-  accepted whatever `keyPattern` says.
-- **F3. Order and dependencies in front matter.** `rank`, `blockedBy`,
-  `status: done`: the Jira flow's Rank, `is blocked by` and To Do filter.
-- **F4. The hard filter is code.** `flow.py candidates` (read-only) applies
-  it, so the driver's judgement step only reads the ready tickets. A leftover
-  `<KEY>/*` branch blocks a ticket, so a ticket done before the flow existed
-  is not run twice.
-- **F5. `flow.jql` needs a tracker.** Setting it in a file flow is a config
-  error; the other `flow` keys apply to both.
-
-### Flow fixes (0.20.2, December 2026)
-
-A file flow with `autoMerge` opened some tickets two or three times. Two
-causes, both in how the flow read an auto-merged run:
-
-- **A merged run counted as an orphan.** The waiter marked any ticket that
-  became merged without a live PR watch as `merged-orphan`, and the driver
-  relaunched it. An auto-merge has no PR and no watch, and its cleanup removes
-  the worktree, so every auto-merged ticket seen merged before its stage
-  turned `merged` was relaunched. The launcher found no run and started the
-  ticket again in a new worktree (`<KEY>/<slug>-2`). Now only a run that still
-  exists, has a merged PR and waits in `done` or `addressing_review` is an
-  orphan, and the driver relaunches with `launch.py --resume`, which refuses
-  a key without a run.
-- **A merging run looked gone.** An auto-merge builds its merge commit on a
-  detached HEAD (section 9e). The run lookup only knew `<KEY>/*` branches, so
-  for those minutes the run was gone: the flow marked it `aborted` and freed
-  its slot, and a later `--retry` would run it again. A detached worktree
-  whose `state.json` names a `<KEY>/*` branch is now the run (in the flow, the
-  launcher and `/ticket`).
-
-### Conflict resolution in auto-merge (0.21, December 2026)
-
-Auto-merge asked on every conflict, even when two tickets had only added a row
-at the same spot of a shared table. `autoResolveConflicts` (`false`) lets the
-orchestrator resolve it in the merge commit. Decisions:
-
-- **Config key only, read at the conflict.** No flag and no copy in
-  `state.json`, so turning it on and resuming is enough.
-- **Both intents or a question.** Never one side wholesale; contradicting
-  sides and escalated decisions still ask.
-- **Always verified, always recorded.** The plan's verification runs on the
-  merge commit before the push; the paths are in the commit message,
-  `merge.conflictsResolved` and the final report.
-
-### New options reach existing configs (1.0, December 2026)
-
-The template was copied once, so an option added by a later version never
-showed up in an existing config file. Decisions:
-
-- **Filled on use.** `ensure_config` adds every template key the file lacks,
-  inside `models` and `modes` too, with its default and prints the names.
-  Adding a key to `templates/config.json` (a test requires it) is all a new
-  option needs.
-- **Never changes a set value.** `null` and lists count as set. An invalid
-  file is not touched; the run reports it as before. Dry runs and `--status`
-  write nothing.
-- **One implementation.** `/ticket` runs `launch.py --ensure-config` instead
-  of creating the file by hand from the skill text.
-- **A written default is a set value.** As with the copied template, a later
-  change of a default in the plugin does not reach a file that has the key.
-
-### Lean gate follow-up
-
-`destructive-guard` 1.0 decides with the Jev classifier only and has no rule
-ids. The `## Gated operations` table therefore had a `Gate` column instead of
-`Rule ID`, filled from `check` only when `dryRunGate` was true.
-
-### Gate dry-run removed (1.1.0, December 2026)
-
-`destructive-guard` 3.0 dropped its `check` skill, so the planner no longer
-dry-runs its calls, and `## Gated operations` keeps only the `Command` and
-`Reason` columns, the planner's own list of calls likely to ask. The
-`dryRunGate` key is gone from the template; since earlier versions wrote it
-into every local config file, an old file that still has it is accepted and
-the key ignored.
-
-### Project guidance layer (1.2.0, December 2026)
-
-Projects needed to tell the stage agents their own conventions without
-forking the plugin. Decisions:
-
-- **Two parts per agent.** The shipped agent file is the fixed part (contract,
-  stop points, scope, final line); the project's file is a second part read on
-  top of it. The same identical "Project guidance" section sits in all six
-  agents, and a test pins it.
-- **No copies in `.claude/agents/`.** A project-level copy of an agent would
-  freeze the fixed part at the version it was copied from and miss every
-  later plugin fix; a guidance file only adds rules.
-- **`workflowDir` is committed.** It defaults to `docs/workflow` and may not
-  lie inside `.claude/gated-dev-simple-workflow/` (local and git-ignored), and
-  it and `ticketsDir` must not contain each other: guidance has to be the same
-  in every clone and on every ticket branch, and the ticket directories belong
-  to the stages, so none of them may lie under `workflowDir`.
-- **The worktree copy.** The orchestrator reads and passes the guidance of the
-  ticket worktree, so a ticket runs with the guidance of the branch it was
-  started from.
-- **Warnings, not stops.** A malformed file is reported as a `guidance`
-  warning at kickoff (and listed under `## Skipped checks`); the agent of that
-  role runs without it. Guidance is optional, so a typo must not block a run.
-- **Precedence.** The fixed part, the ticket, the plan and `DECISIONS` win;
-  rules that would skip a check, answer a stop point, get around a gate,
-  change the final line or widen the scope are ignored and named under
-  `## Guidance not applied`. Guidance can add rules, never weaken a stop.
-- **Stage agents never write there.** The scope check fails on a change under
-  `workflowDir`. The reviewer cannot read the local config, so the orchestrator
-  passes `WORKFLOW_DIR=` to it, only when the branch changes `guidance/`,
-  `maint/`, `retro/`, `claude-md/`, `bootstrap/` or `config-proposals.json`, and
-  the reviewer names each such path as a critical finding. At first the fence was
-  the whole directory, so a report a ticket had to write there could pass only
-  through an H5 accept.
-- **Nothing writes guidance automatically yet.** The rule ids and the origin
-  `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
-  every rule is written by hand.
-
-### Run record (1.3.0, December 2026)
-
-`state.json` is ignored and disappears with the worktree, so nothing was left
-of a finished run for a later retrospective. Decisions:
-
-- **A deterministic writer, not a subagent.** `scripts/run_record.py write`
-  builds `run.json` from `state.json`, the git history and the plugin manifest;
-  the same inputs always give the same file, and only the orchestrator writes
-  it (the scope check and the reviewer treat any other change as a failure).
-- **Counts come from git.** Review rounds are the commits of `review.md` in
-  `<baseRef>..HEAD`; the finding counts and verdict of each round are read from
-  that version of the file, so a later edit does not change them.
-- **No texts, no paths.** Decision questions and answers, the worktree, the
-  host, the watch and the tracker never enter the record, and every string is
-  scrubbed of the worktree path, the home directory and any other absolute
-  path.
-- **`completedAt` stays when nothing else changed.** The writer compares the
-  parsed data and leaves an equal file untouched, so a resume or a formatter
-  makes no empty commit.
-- **One reader.** `RunRecord` validates the version and every key; it is the
-  only way later tools read the file.
-- **A writer failure is a warning.** It is recorded as a `run-record` warning
-  and the run goes on without a record, like a failed guidance check.
-
-### Maintenance base (1.4.0, December 2026)
-
-The retrospective and the CLAUDE.md review run on a schedule that is not a
-ticket run: "every 10 finished tickets" and "once a week". Both need the same
-four things, so this release builds them once. Decisions:
-
-- **A deterministic due check, not a model counting.** `maint.py due` answers
-  from git and two small files, the same way every time, and prints the numbers
-  behind the answer. A kind that is disabled, running or waiting on an open PR
-  is never due.
-- **A committed log plus a local state.** The log (`<workflowDir>/maint/log.json`)
-  is what each delivered run covered and is shared through git; the state (in the
-  git common dir, atomic writes under a pid lock) is what this clone launched,
-  finished and opened, which no other clone should see. The due windows start
-  from whichever is later. The lock and atomic write code of `/ticket-flow` was
-  extracted into `LockedStateFile` and shared instead of copied.
-- **Everything is read from `origin/<base>`.** The corpus and the log are git
-  objects of the base branch, so the answer is the same from any worktree and
-  branch, and it is as new as the last `git fetch`. "Completed ticket" means a
-  `run.json` added there (see the run record above); later edits do not count a
-  ticket twice.
-- **One table of kinds.** `MaintKinds` holds each kind's command, config key,
-  model key, id rule and defaults, so a later kind or command changes one place;
-  tests add a `demo` kind through the constructor, so none is shipped.
-- **Answered decisions.** The retrospective applies its changes itself
-  (`retro.autoApply` is `true` by default; a project can set it to `false`); the
-  CLAUDE.md review delivers a PR (`claudeMd.delivery` is `pr`; `merge` is opt-in);
-  the default scheduling is the local due check when `/ticket` or `/ticket-flow`
-  starts, and a cloud schedule or CI cron job are documented options only.
-- **Interpretations** the base makes (documented in `maintenance.md`):
-  1. `due`, `corpus` and `status` read the log from `origin/<base>`; `record`
-     reads and writes it in the current worktree.
-  2. The state keeps `launch`, `finished` and `covered`; windows start from
-     `covered`, so a `failed` run does not move them.
-  3. The PR URL reaches the state through `maint.py pr`, because the log entry
-     is committed before the PR exists.
-  4. No test kind ships; tests pass a table with one.
-  5. `models.retro` and `models.claudeMd` are session models, so `haiku` is
-     refused like for `modes.*.session`.
-  6. `record` works only on a branch `maint/<kind>-*`.
-  7. `launch.py --maint` refuses while a launch runs or its PR is open, but not
-     when the kind is merely not due: a manual launch stays possible.
-  8. `retro.autoApply` defaults to `true`, as decided, not to the `false` of the
-     first proposal.
-- **A failed `gh` does not block.** A PR whose state cannot be read counts as not
-  open and gives a warning on stderr, so a missing `gh` never keeps a kind
-  blocked.
-
-### CLAUDE.md review (1.5.0, December 2026)
-
-CLAUDE.md is loaded into every session of a project, so a wrong line costs more
-there than anywhere else, and a stale one is rarely noticed. The first of the
-two maintenance sessions that run on the base of 1.4.0 reviews it once a week.
-Decisions:
-
-- **Conservative by construction.** The agent edits only with evidence and
-  reports instead of editing when in doubt; a review that finds nothing leaves no
-  commit, push or PR. Protected text (`<!-- gated-dev: keep -->` blocks and
-  `(binding)` sections) is never touched, and each target may grow by at most 40
-  lines.
-- **The rules are enforced by code, not only asked of the agent.**
-  `ClaudeMdCheck` compares the worktree with the commit the review started from:
-  only targets, the report and the log may change, protected blocks must stay
-  byte-identical, the budget holds, and the report has its five sections. A
-  failed check gives the agent one retry, then the review falls back to
-  report only.
-- **A session of its own, from the same base.** It reuses the due check, corpus,
-  log, state and launcher of 1.4.0; the due check at the start of `/ticket` and
-  `/ticket-flow` is a side task that only ever warns.
-- **Answered decisions.** Delivery is a PR by default and an opt-in merge commit
-  with a PR fallback; the three ways to schedule it are the local check, a cloud
-  scheduled task and a CI cron job.
-- **Interpretations** the review makes (documented in `maintenance.md`):
-  1. Targets are every tracked `CLAUDE.md` by default (`claudeMd.files: null`);
-     a list entry is a path or a `**` glob; `CLAUDE.local.md` and the ticket,
-     workflow and worktree directories are never targets; a listed entry that
-     matches nothing is reported, not an error.
-  2. The check compares with the merge base of `HEAD` and `origin/<base>` (or
-     the launch's base commit), so commits that land on the base during the
-     session are not taken for the agent's edits.
-  3. The report is `<workflowDir>/claude-md/<id>.md` and the log's `report` is
-     that repo-relative path.
-  4. A report-only delivery needs a log entry with `changed: []`, so `record`
-     got one additive flag, `--report-only`.
-  5. The skill trusts the check's `changedTargets`, not the agent's `CHANGED:`
-     line, and prints a warning when they differ.
-  6. A headless run (no Orca or iTerm2) creates its own worktree with
-     `git worktree add` and reviews in the same session; the user's checkout is
-     never switched.
-  7. A dry run runs in the current checkout, writes the report to the
-     scratchpad and runs only read-only commands.
-  8. A review with no change moves its report to the scratchpad and removes the
-     worktree; the local `maint/claude-md-*` branch stays, as in `/ticket`.
-  9. The two triggers are placed without renumbering the steps of `/ticket` and
-     `/ticket-flow` (section 3a, and a closing paragraph of step 5).
-  10. There is no config key for the budget: it is a constant (`--budget N` on
-      the command line of the check).
-- **Known limit.** Setext headings (underlined with `===`) are not recognised as
-  `(binding)` headings; use ATX headings for protected sections.
-
-### Design stage (1.6.0, December 2026)
-
-Tickets that change what a user sees were planned straight from the spec, with
-no step where the developer could look at alternatives. Decisions:
-
-- **A separate, optional stage.** `ticket-designer` runs between spec and
-  plan, writes `design.md` (two or three concepts with their states, text on
-  screen, reused components and accessibility notes, plus a recommendation) and
-  with `design.mockups` one static HTML sketch per concept. The developer picks
-  one at H8; the planner, the dev agents and the reviewer get
-  `DESIGN_CONCEPT=<letter>` and work against that concept (a departure is at
-  least an important review finding).
-- **D1: UI/UX only.** The designer owns what a user sees and does. A concept
-  that needs a data-model, API or architecture change names it under `##
-  Open questions`; that design stays with the planner.
-- **Rule order.** The first rule that applies decides: front matter `design:`,
-  then `design.when` (`always` or `never`), then, with `auto`, the spec's
-  `## Design` section in heavy mode or the kickoff judgement in medium and light
-  mode, and last the post-plan fallback (the planner's `design needed:` line in
-  `## Mode`, or a planned file that matches `design.paths`).
-- **`state.design` is written only when the question is settled.** A yes from
-  any rule writes it, and so does a no from front matter or config (final). A
-  no from the spec or the kickoff judgement writes nothing. So the guard of the
-  fallback is literal: it runs only when `state.design` is absent, it writes
-  `state.design` before the designer runs, and so it fires at most once per
-  run; the second plan's `design needed:` line is ignored.
-- **H8 offers the concepts and Abort; Revise is free text.** `AskUserQuestion`
-  takes at most four options, so a free-text answer is the change request: the
-  designer runs again with it under `FEEDBACK:` and overwrites `design.md`. No
-  round limit. `design.autoApprove` chooses the recommended concept without
-  asking unless a Revise already happened; it is recorded in `decisions.md`,
-  the run record and the PR (`not chosen by a person`).
-- **R6.** A light run that needs a design is raised to medium before the
-  designer runs, so the result is reviewed; it is recorded like every raise
-  (`modeHistory.by` is `design`).
-- **A designer scope check.** The designer may write only `design.md` and
-  `design/`. The ticket directory is untracked before plan approval, so
-  `git status` shows it as one entry; the orchestrator fingerprints the other
-  files of the directory before the designer runs and fails the stage on any
-  change to them or any path outside the directory.
-- **Flow.** `design` and `awaiting_design_choice` hold a flow slot like
-  `awaiting_plan_approval`, and a run waiting for the design choice is never
-  reported stale.
-- **`run.json` keeps version 1 (until 1.8.0, see below).** `design` (`ran`, `concept`, `revisions`,
-  `autoApproved`) is the one optional key: a record written before it existed
-  is still valid and reads as "no design stage"; the writer always writes it.
-
-### Retrospective (1.7.0, December 2026)
-
-The guidance layer had rule ids and an origin `(retro-<n>: KEY, ...)` but
-nobody to write them. The retrospective closes the loop from the run records
-of the maintenance base. Decisions:
-
-- **Auto-apply is the default, the safeguard is deterministic.** The answered
-  decision is that `retro.autoApply` is `true`: one `--no-ff` merge commit
-  (`Maint-Merge: retro-<n>`) on the base branch, no PR; `false` gives a PR.
-  Because nobody reviews the change first, `guidance.py check --retro` is the
-  gate: it fails on any path outside the report, the log and the guidance
-  files, on a touched `(manual)` rule, and on a new rule without this run's
-  origin, two corpus tickets or clean wording. The agent gets one retry with the
-  output; after the second failure the developer chooses between delivering the
-  report only and aborting.
-- **The due check is local.** `/ticket` (after a merge) and `/ticket-flow` (at
-  start, and when a slot frees after a merge) run `maint.py due --kind retro
-  --fetch` and launch on `due`. No cloud schedule ships; both stay documented
-  options.
-- **Compared with the merge base.** The check compares the worktree with
-  `git merge-base HEAD origin/<base>`, not with the tip, so commits that landed
-  on the base after the launch never show up as the retrospective's changes.
-  Rules are compared by id: a `(manual)` rule must keep id and normalised text
-  (moving it to another tier section is fine), a rule is new or changed when its
-  id or its text differs from the merge base.
-- **`due --fetch`.** A PR merged on GitHub does not move the local
-  `origin/<base>`, so the tenth ticket would not count at its own merge
-  cleanup. The flag fetches the base first; a failed fetch is one warning and the
-  local copy is used.
-- **The forbidden list catches obvious wording only.** It is a list of regexes
-  per case (skip a check, answer a stop point, get around the gate, change the
-  final line, widen the scope, lower a mode, remove a check, name a model). A
-  rephrased rule passes it; the precedence rules of the guidance layer still
-  apply when an agent reads such a rule, and the report and the merge commit are
-  there to read and revert.
-- **Dry run writes to the scratchpad.** `--dry-run` copies `<workflowDir>` from
-  the corpus commit into the scratchpad, lets the agent edit that copy and prints
-  the report path and a `diff -ru`. It launches, fetches, records and commits
-  nothing, and the check is not run (there is no worktree change to compare).
-- **A seventh agent, not a mode of the reviewer.** `ticket-retrospective` has
-  its own prompt contract (corpus, guidance directory, report path) and its own
-  final line stage (`retro`); the six stage agents are unchanged and still never
-  write guidance.
-
-### Richer run record (1.8.0, December 2026)
-
-The retrospective could count raises, rounds and findings but not tell whether
-a guidance rule helped, what a stage cost or whether a merged ticket held.
-Decisions:
-
-- **Version 2, and the reader takes both.** `stages` and `guidance.applied` are
-  new required keys of version 2. `RunRecord` reads versions 1 and 2 (version 1
-  reads as `stages: []` and `guidance.applied: {}`), rejects any other version
-  and every unknown key, so a window can mix both and the corpus never parses
-  `run.json`.
-- **The orchestrator records the stage runs, the writer derives the rounds.**
-  Each stage agent spawn is one entry of `state.stageRuns` (stage, `startedAt`,
-  `finishedAt`, model, tier, tokens). The writer drops malformed entries,
-  normalises the times to UTC, sorts by start and counts the round of each
-  stage itself, so a miscount in the state cannot make an invalid record.
-- **Tokens are never estimated.** They are `{input, output}` only when the
-  session reported both counts as separate numbers, else `null`. A total alone
-  is `null`. The retrospective reports the runs without tokens as unknown.
-- **`## Guidance applied`.** Every stage agent ends its stage file with it: the
-  ids of the rules that changed what it did, one `- G-<role>-<n>` per line, or
-  `None`. The writer collects the ids of the files committed at HEAD and of
-  every committed `review.md` round, by role, sorted. A version 1 record has no
-  `applied`, so the retrospective counts it as unknown, not as "not applied".
-- **The outcome stays outside the committed record.** It exists only after the
-  merge, so `run_record.py outcome` computes it from the base branch when the
-  retrospective needs it: the merge (the `Ticket-Merge:` trailer, else the
-  first-parent commit that adds `run.json`), whether it was reverted in the
-  period `retro.outcomeDays`, the follow-up fixes and CI.
-- **Follow-up fixes are an indicator.** A later non-merge commit in the period
-  counts when it touches a file of the merge and either its subject starts with
-  `fix` or its message names the ticket key. Files every ticket touches (a
-  manifest, a catalog) let an unrelated fix count; the number is not proof.
-- **No `gh`, no CI answer.** `ciFailedAfterMerge` is `null` with one warning;
-  runs missing from the first 200 of the branch also give `null`, never a false
-  `false`.
-
-### Project-local Python and headless maintenance (1.9.0, December 2026)
-
-The plugin needs Python 3.14 and many machines have none on the `PATH`. The
-only options used to be an environment variable or a system install. Decisions:
-
-- **`.gep-sw-venv` in the main checkout.** `scripts/bootstrap.sh` creates
-  `<main checkout>/.gep-sw-venv` (the parent of the git common dir), not one
-  folder per worktree, so a worktree created for a ticket finds the interpreter
-  without another download. It is git-ignored through `.git/info/exclude`, like
-  the config, and a repository that is not an ordinary checkout (bare,
-  `--separate-git-dir`, a submodule) skips it: `run.sh` falls back to the
-  `PATH`, `bootstrap.sh` refuses with one line.
-- **Why `--no-bin`.** `uv python install` links `python3.14` into
-  `~/.local/bin` by default. The script passes `--no-bin` and an install dir
-  inside the folder, so it touches nothing outside `.gep-sw-venv` and `uv`'s
-  cache; it never installs `uv`, never runs `--default` and never edits a shell
-  profile. `--no-bin` exists since uv 0.8; an older uv fails with that hint.
-  `--no-config` keeps a project's `uv.toml` or `UV_PYTHON` pin out of it.
-- **`GATE_INFRA_PYTHON` does not fall through.** When it is set and unusable,
-  `run.sh` exits 3 instead of trying the folder: an explicit choice that is
-  wrong is an error, not a hint. The message names the variable, so the skills
-  do not offer to create the folder in that case.
-- **Probes with `-I -B`.** Every candidate is run once with `-I -B -c` to check
-  its version (about 30 ms), so `PYTHONPATH`, a `sitecustomize` or a stray
-  `.pyc` of the project cannot change the answer; an old `python3` is skipped
-  instead of failing later on a syntax error. Every script and the hook start
-  through `run.sh`, so the order is in one place.
-- **Ask on first use, never silently.** The skills ask once before running
-  `bootstrap.sh` (it downloads a Python); `--auto-approve` does not answer that
-  question, and the read-only modes only show the line. `launch.py
-  --ensure-config` prints which Python it found (`python: <exe> (<version>,
-  <source>)`) or why the folder is broken.
-- **A retrospective in the session on a plain host.** The launcher only opens
-  tabs in Orca or iTerm2. `/ticket-retro --force` now creates its worktree
-  itself, as `/claude-md-review --force` does, and the retro triggers of
-  `/ticket` and `/ticket-flow` use it there, so a plain terminal, a cloud task
-  or a CI job gets the retrospective instead of a `skipped` line. It blocks the
-  session while it runs, and a question nobody can answer ends as Abort. The
-  CLAUDE.md triggers stay a `skipped` line on a plain host; only the explicit
-  `/claude-md-review --force` runs headless.
-
-### Config proposals (December 2026)
-
-Only guidance prose adapted to what the tickets showed. The settings that decide
-cost and safety (mode rules, risk paths, the dev tier, the setup and format
-commands) stayed as first written, and guidance may not change them. Decisions:
-
-- **Seven keys and no others.** `modeRules`, `riskPaths`, `design.rules`,
-  `design.paths`, `devTier`, `setupCommand` and `formatCommand`. Models, stops,
-  delivery and the tracker stay the developer's own.
-- **Lists only grow.** A proposal can add a risk path or a rule, never remove
-  one or lower a mode. A list proposal is identified by the entries it adds, and
-  only those are written, so accepting it never copies another clone's own
-  entries.
-- **A committed file, answers per clone.** The config is local and git-ignored,
-  so proposals travel through the repository. Each answer is kept in the git
-  common dir, shared by the worktrees of one clone, and covers the exact change
-  that was shown.
-- **Read from `origin/<base>`.** Never from the working tree, so an unmerged
-  branch cannot put its own proposal in front of you, and a clone sees the
-  proposals from any checkout once it has fetched.
-- **The committed file is not trusted.** The retrospective may be delivered
-  without review, so every entry is checked again when it is applied, commands
-  are shown in full, and there is no write without an answer. `--auto-approve`
-  does not answer the question.
-- **Behind the review fence.** Only a retrospective writes the file, so a ticket
-  branch that changes it is a critical review finding, as for guidance.
-
-### Telemetry (December 2026)
-
-Opt-in anonymous numbers across installs (see [Telemetry](#telemetry)).
-Decisions:
-
-- **Off means off.** With telemetry not enabled the commands stop after reading
-  the config: no marker, no install id, no connection.
-- **Built field by field.** Each event class lists every allowed dotted path
-  (`FIELDS`), restricts every value and refuses anything else. It is never a
-  filtered copy of `run.json`, whose strings hold titles, reasons and names.
-- **At most one attempt.** A locked marker in the git common directory is
-  claimed before anything is built: branch and kickoff time for a run, branch
-  and base commit for a maintenance session. It is not kept in `state.json`,
-  which the orchestrator rewrites.
-- **The install id is sent only as `distinct_id`**, and lives in a state
-  directory, not a config directory, so it does not end up in a dotfiles
-  repository.
-- **The 2 s limit is total.** The request runs in a daemon thread joined for
-  2 s, because the `urllib` timeout bounds one socket operation and does not
-  cover DNS.
-- **Fixed failure categories** (`HTTP 500`, `timed out after 2 s`, `network
-  error (<class>)`, ...) never hold the endpoint, the key or the body.
-- **The run command writes its own warning** into `state.warnings`, so
-  "exactly one" is tested in code; the orchestrator adds one only when the
-  command could not run.
-- **Property names are camelCase**, like `run.json`, which does not change.
+The decisions behind each feature, and what was tried before them, are in
+[docs/history.md](docs/history.md). Read it before you change the plugin.
 
 ### Cold-start bootstrap (December 2026)
 

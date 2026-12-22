@@ -152,7 +152,7 @@ H-answer that changes scope.
 
 Every call other than the kickoff read: on failure append `{stage: "tracker",
 command: "<operation>", reason, at}` to `state.warnings` and continue. Retry
-nothing on the spot.
+nothing on the spot. `/ticket <KEY> --status` lists the warnings.
 
 - A failed comment goes to `state.tracker.pending`.
 - A failed transition is retried once at the next event, then left as a
