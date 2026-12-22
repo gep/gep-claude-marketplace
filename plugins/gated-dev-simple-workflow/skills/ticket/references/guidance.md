@@ -64,7 +64,15 @@ Rules for every dev tier. Text before the first rule is context for the agent.
   with its origin in parentheses, on its last line:
   - `(manual)`: written by a person;
   - `(retro-<n>: KEY, KEY)`: came out of retrospective `<n>` over the named
-    tickets (one or more keys, comma-separated).
+    tickets (one or more keys, comma-separated);
+  - `(bootstrap: <evidence>, <evidence>)`: seeded by `/ticket-init` from the
+    repository as it was. One or more evidence items, comma-separated: a
+    `#<number>` of a pull request, or a repo-relative path without spaces,
+    commas or parentheses that does not start with `#` (a file elsewhere is
+    cited through its nearest parent directory without them). `check` tests only
+    this format, never whether the evidence exists, so a file moved later causes
+    no problem at a ticket kickoff. `(bootstrap)` and `(bootstrap: )` are a rule
+    without origin.
   After the first rule or `## ` heading, every non-empty line is a rule, an
   indented continuation line or an allowed heading; other text is a problem.
 - **Tier sections.** Only `dev.md` may have `## godzilla`, `## workhorse` and
@@ -149,7 +157,8 @@ retrospective uses it to see which rules were applied.
 ## Stage agents never write guidance
 
 The six stage agents never change guidance; people do, on purpose, or the
-retrospective session below. It is not a side effect of a ticket:
+bootstrap and the retrospective sessions below. It is not a side effect of a
+ticket:
 
 - the agents' fixed part says never to change the guidance file or anything
   else in its directory;
@@ -167,9 +176,10 @@ accept it).
 
 ## The retrospective writes guidance
 
-The one automatic writer is the retrospective session (`/ticket-retro`,
-[maintenance.md](maintenance.md#retrospective-session)), never a ticket run
-and never one of the six stage agents above. Its agent
+The first of the two automatic writers is the retrospective session
+(`/ticket-retro`, [maintenance.md](maintenance.md#retrospective-session)); the
+second is the bootstrap [below](#the-bootstrap-writes-guidance). Neither is a
+ticket run or one of the six stage agents above. The retrospective's agent
 (`ticket-retrospective`) may change only the files in `<workflowDir>/guidance/`
 (and write its report `<workflowDir>/retro/retro-<n>.md`):
 
@@ -177,8 +187,10 @@ and never one of the six stage agents above. Its agent
   run's `<n>` and at least two distinct keys of the tickets it read. A pattern
   seen in one ticket stays in the report.
 - It never edits, moves out or removes a `(manual)` rule; a change to one is
-  only a proposal in the report. It may remove or merge `retro-<n>` rules, and
-  does so for a rule that shows no effect after two windows.
+  only a proposal in the report. It may change, merge or remove `retro-<n>`
+  rules and `bootstrap` rules, and removes one that shows no effect after two
+  windows. A changed `bootstrap` rule takes this run's `retro-<n>` origin; the
+  retrospective never writes a `bootstrap` origin.
 - A rule never skips or answers a stop point, gets around the approval gate,
   changes the result protocol or the final line, widens the scope, lowers a
   mode, removes a check or names a model. These stay precedence rules for
@@ -205,12 +217,67 @@ exit codes:
 
 | Reason starts with | Problem |
 | --- | --- |
-| `changed outside the allowed paths` | A path other than the four guidance files, the report and `<workflowDir>/maint/log.json` (an earlier report included). |
+| `changed outside the allowed paths` | A path other than the five guidance role files, the report and `<workflowDir>/maint/log.json` (an earlier report included). |
 | `missing report` | The report does not exist. |
 | `manual rule changed` / `manual rule removed` | A `(manual)` rule of the merge base has another text or origin, or is gone. Moving it to another tier section is allowed. |
-| `rule origin must be` | A new or changed rule without this run's `(retro-<n>: ...)`. |
+| `rule origin must be` | A new or changed rule without this run's `(retro-<n>: ...)`, a `bootstrap` origin included. An unchanged `bootstrap` rule is no problem, and removing one is allowed. |
 | `too little evidence` | Fewer than two distinct ticket keys. |
 | `key not in the corpus` | A key that is not a ticket of the window. |
 | `forbidden rule` | The rule matches a forbidden case (skip, stop-point, gate, final-line, scope, mode, remove-check, model). The list catches obvious wording only; the precedence rules above still apply to everything else. |
 
 Without `--retro`, `check` and `init` behave as described above.
+
+## The bootstrap writes guidance
+
+The second automatic writer is the bootstrap session (`/ticket-init`,
+[maintenance.md](maintenance.md#bootstrap-session)), which runs once when a
+project starts to use the pipeline. Its agent (`ticket-bootstrap`) reads the
+repository and its last merged pull requests and writes the first rules into the
+role files (and its report `<workflowDir>/bootstrap/report.md`):
+
+- A rule it adds or changes has the origin `(bootstrap: <evidence>)` whose paths
+  exist on the base branch and whose pull request numbers were read.
+- It never edits, moves out or removes a `(manual)` or `retro-<n>` rule. It may
+  replace or remove earlier `bootstrap` rules (a `--force` run).
+- The same limits as for the retrospective: a rule never skips or answers a stop
+  point, gets around the approval gate, changes the result protocol or the final
+  line, widens the scope, lowers a mode, removes a check or names a model.
+
+The change always arrives as a pull request, never as a merge: the developer's
+review of it is the approval of the seeded rules. The check reads the rules
+only, so the free text of a file (before the first rule) is checked neither for
+evidence nor for forbidden wording: read it in the PR.
+
+### `guidance.py check --bootstrap`
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --bootstrap --prs FILE --report PATH [--files DIR] [--cwd DIR]
+```
+
+`--prs` is the document `maint.py merged-prs` printed; only `available` and the
+numbers in `prs` are used. `--report` must be
+`<workflowDir>/bootstrap/report.md`. `--bootstrap` and `--retro` exclude each
+other, `--prs` and `--files` belong to `--bootstrap`, and both need `check`.
+After the format check it compares the working tree with
+`git merge-base HEAD origin/<base>`. `--files DIR` is the form of the dry run:
+the proposed `<workflowDir>/...` files are read below `DIR` (the format check
+included), the comparison base is the head of `origin/<base>` and the changed
+paths of the checkout are not looked at. More problems, same JSON lines and exit
+codes:
+
+| Reason starts with | Problem |
+| --- | --- |
+| `changed outside the allowed paths` | A path other than the five guidance role files, the report and `<workflowDir>/maint/log.json` (a deleted report or log counts). |
+| `missing report` | The report does not exist. |
+| `report section missing: ## <name>` | The report lacks `## Sources`, `## Rules seeded`, `## Config proposed` or `## Not enough evidence` (headings inside code fences do not count). |
+| `report does not say that pull requests were not read` | `available` is false and `## Sources` has no line starting `Pull requests: not read`. |
+| `manual rule changed` / `manual rule removed` | A `(manual)` rule of the base has another text or origin, or is gone. Moving it to another tier section is allowed. |
+| `retro rule changed` / `retro rule removed` | The same for a `retro-<n>` rule. |
+| `rule origin must be (bootstrap: <path or #PR>)` | A new or changed rule with another origin. |
+| `evidence not found` | A path of the evidence that does not exist in the base tree. |
+| `pull request not read` | A `#<n>` of the evidence that is not in `prs`. |
+| `forbidden rule` | The rule matches a forbidden case, as in the retrospective check. |
+
+The last four apply to new and changed rules only: unchanged earlier
+`bootstrap` rules are left alone, so a `--force` run does not fail on a pull
+request that is no longer among the last ones.

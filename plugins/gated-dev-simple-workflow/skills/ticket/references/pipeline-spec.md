@@ -150,6 +150,14 @@ line is absent. The reviewer prompt carries `WORKFLOW_DIR=<workflowDir>` when
 the branch changes files there, and the reviewer names each such path as a
 critical finding.
 
+First-use hint: at the start of a new run (not for `--resume`, `--status` or
+`--address-review`), when the worktree has no guidance directory, the
+orchestrator runs `maint.py due --kind bootstrap` and, when there is also no
+`bootstrap` entry in the maintenance log, prints
+`No project guidance yet: run /ticket-init`
+([maintenance.md](maintenance.md#bootstrap-session)). It is never a stop or a
+question, starts nothing, records nothing, and a failing check prints nothing.
+
 With a `tracker` (details in `jira.md`), the orchestrator runs these steps at
 the stage boundaries. Each posts a `Pipeline:` comment; a failed call is a
 warning and never stops the run.

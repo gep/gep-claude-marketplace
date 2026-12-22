@@ -23,9 +23,11 @@ inside `models`, `modes` and `design` too (the `design` sub-keys are added like 
 never changed, and an invalid file is left as it is. The file is rewritten
 with two-space indentation when keys are added. Sub-keys of `tracker` and
 `flow` are not added: both are off or unset by default. Unlike those, the
-sub-keys of `retro` and `claudeMd` are added with their defaults (a section set
-to `null` stays `null` and reads as the defaults). `launch.py
---ensure-config` does only this step.
+sub-keys of `retro`, `claudeMd` and `bootstrap` are added with their defaults (a
+section set to `null` stays `null` and reads as the defaults). `launch.py
+--ensure-config` does only this step. The one other writer of the file is
+`maint.py config-proposal --apply` ([maintenance.md](maintenance.md#maintpy)),
+which `/ticket-init` runs for the keys you select.
 
 Old location: `.claude/gated-dev.json` was committed and read per checkout.
 After the move, commit its deletion. Dry runs and `--status` move and add nothing and
@@ -56,8 +58,9 @@ one is reported as ignored.
   "modes": { "heavy": { "session": "opus" }, "light": { "session": "sonnet" } },
   "modeRules": ["anything under packages/billing is at least medium"],
   "design": { "when": "auto", "paths": ["apps/web/**"], "mockups": true },
-  "retro": { "enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14 },
+  "retro": { "enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14 },
   "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
+  "bootstrap": { "prs": 30 },
   "tracker": {
     "type": "jira",
     "site": "acme.example.net",
@@ -77,7 +80,7 @@ one is reported as ignored.
 | `riskPaths` | see SKILL.md section 8 | Globs; when the diff touches one, the reviewer runs on `models.reviewRisk`. Replaces the default list. |
 | `escalationExtra` | `[]` | Project-specific cases every agent must escalate; passed as `PROJECT_RULES:`. |
 | `devTier` | `auto` | Developer tier: `auto` (the planner picks per ticket), `godzilla`, `workhorse` or `pawn`. A fixed tier skips the planner's choice. |
-| `models` | `spec: sonnet`, `design: opus`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku`, `retro: opus`, `claudeMd: sonnet` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `retro` and `claudeMd` are the models of the [maintenance sessions](#maintenance), which are sessions, so `haiku` and any `claude-...haiku...` id are rejected for them. `models.dev` was replaced by the three tier keys and stops with an error. |
+| `models` | `spec: sonnet`, `design: opus`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku`, `retro: opus`, `claudeMd: sonnet`, `bootstrap: opus` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `retro`, `claudeMd` and `bootstrap` are the models of the [maintenance sessions](#maintenance), which are sessions, so `haiku` and any `claude-...haiku...` id are rejected for them. `models.dev` was replaced by the three tier keys and stops with an error. |
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
 | `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Only Jira is supported; see [Tracker: Jira](#tracker-jira). |
 | `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
@@ -89,8 +92,9 @@ one is reported as ignored.
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
 | `design` | `{when: auto, paths: [], rules: [], systemDocs: [], mockups: true, autoApprove: false}` | Steers the optional design stage (UI/UX concepts you choose from at H8); entries override one by one. See [Design](#design). |
 | `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent; see [Flow](#flow). |
-| `retro` | `{"enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
+| `retro` | `{"enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
 | `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
+| `bootstrap` | `{"prs": 30}` | The cold-start bootstrap (`/ticket-init`); see [Maintenance](#maintenance). |
 
 ## Tracker: Jira
 
@@ -233,31 +237,35 @@ the flow state, so a continued flow keeps it.
 
 ## Maintenance
 
-Settings of the maintenance sessions (the retrospective and the CLAUDE.md
-review), which `scripts/maint.py` checks and `launch.py --maint KIND` opens;
-rules, log and state: [maintenance.md](maintenance.md). The retrospective
+Settings of the maintenance sessions (the retrospective, the CLAUDE.md review
+and the bootstrap), which `scripts/maint.py` checks and `launch.py --maint KIND`
+opens; rules, log and state: [maintenance.md](maintenance.md). The retrospective
 (`/ticket-retro`) uses `retro` and `models.retro`; the CLAUDE.md review
-(`/claude-md-review`) uses `claudeMd` and `models.claudeMd`.
+(`/claude-md-review`) uses `claudeMd` and `models.claudeMd`; the bootstrap
+(`/ticket-init`) uses `bootstrap` and `models.bootstrap`.
 
 ```json
-"retro": { "enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14 },
+"retro": { "enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14 },
 "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
-"models": { "retro": "opus", "claudeMd": "sonnet" }
+"bootstrap": { "prs": 30 },
+"models": { "retro": "opus", "claudeMd": "sonnet", "bootstrap": "opus" }
 ```
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `retro.enabled` / `claudeMd.enabled` | `true` | `false`: the kind is never due, so neither trigger of `/ticket` or `/ticket-flow` starts it (for `retro`: after a merge, at the flow start and when a slot frees; for `claudeMd`: at kickoff and the flow start). This turns the retrospective or the weekly CLAUDE.md review off; `/ticket-retro --force` and `/claude-md-review --force` still run one, which is also how a cloud task or CI cron job starts them (the CI clone has no local config, so the defaults apply there: a developer who leaves maintenance to CI sets `false` in their own clone). A boolean. |
 | `retro.every` | `10` | The retrospective is due when at least this many tickets (`run.json` records) came into the base branch since the last run. A positive integer. |
+| `retro.firstAfter` | `3` | The threshold of the first retrospective: it takes the place of `retro.every` while the maintenance log has no `retro` entry, also when it is larger. A positive integer. |
 | `retro.autoApply` | `true` | Delivery of the retrospective. `true`: one `--no-ff` merge commit (`Maint-Merge: retro-<n>`) on the base branch, no PR (a conflict or a rejected push falls back to a PR). `false`: always a PR. A boolean. |
 | `retro.outcomeDays` | `14` | Days after the merge that `run_record.py outcome` looks at (reverts, follow-up fixes, CI) for the retrospective. A positive integer. |
 | `claudeMd.everyDays` | `7` | The CLAUDE.md review is due when the last run is at least this many days old (or there is none). A positive integer. |
 | `claudeMd.delivery` | `pr` | How the review delivers its change: `pr` (a branch, a PR against the base) or `merge` (opt-in: one `--no-ff` merge commit pushed to the base branch, with a fallback to a PR on any failure). |
 | `claudeMd.files` | `null` | `null` reviews every tracked file named `CLAUDE.md` (root, subdirectories, `.claude/CLAUDE.md`). Otherwise a list of non-empty repo-relative paths or globs (no absolute path, no `..`; `**` is supported, e.g. `apps/**/CLAUDE.md`) that the review may change; an entry that matches nothing is reported, not an error. `CLAUDE.local.md` and files under `ticketsDir`, `workflowDir` and `.claude/worktrees/` are never reviewed, whatever the list says. |
-| `models.retro` / `models.claudeMd` | `opus` / `sonnet` | Session model the launcher starts for the kind: `opus`, `sonnet` or a `claude-...` id; `haiku` is rejected. |
+| `bootstrap.prs` | `30` | How many merged pull requests of the base branch `maint.py merged-prs` reads for the bootstrap. A positive integer. |
+| `models.retro` / `models.claudeMd` / `models.bootstrap` | `opus` / `sonnet` / `opus` | Session model the launcher starts for the kind: `opus`, `sonnet` or a `claude-...` id; `haiku` is rejected. |
 
 A section that is not an object, an unknown sub-key, a wrong type or a value
-out of range (`every`, `everyDays` or `outcomeDays` that is not a positive integer: `0`, `-1`,
+out of range (`every`, `firstAfter`, `everyDays`, `outcomeDays` or `prs` that is not a positive integer: `0`, `-1`,
 `1.5`, `"7"` or a boolean) stops the run with a message that names the key. A section set to `null` means the defaults; a partial section is merged
 over them.
 
