@@ -1,4 +1,6 @@
-# Review GH-66, PR feedback round 1
+# Review GH-66, PR feedback round 1, second pass
+
+Reviewed the commits after `01bdfd0` up to `a1acd40`. The `change` item is addressed: the removed parts are gone, the full diff against `origin/main` holds only the reduced rule, the two descriptions and the ticket files, no version changed, and both `## Important` findings of the first pass are fixed (`f72e159`, `c9f572d`). The count command was checked on a scratch repository and `test_claude_md_limit_text.py` passes; the full suite was not repeated here.
 
 ## Critical
 
@@ -6,20 +8,20 @@ None
 
 ## Important
 
-- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:307 — with auto-merge, the limit fix commit (an agent's edit of a CLAUDE.md) is pushed to the base branch without a review, against the documented guarantee ("Nothing is merged without a review" in SKILL.md section 7, `references/pipeline-spec.md` "nothing reaches the base branch without a review", README "Never without a review") — add to section 8a that with `autoMerge` the fix goes through section 8 before the run goes on
-- plugins/gated-dev-simple-workflow/.claude-plugin/plugin.json:4 — "Never pushes or merges a CLAUDE.md over 200 lines ... checked before every push and merge" (also .claude-plugin/marketplace.json:20) stands right after the CLAUDE.md review sentence, but this round removed the review's limit: the review and the retrospective deliver by push, PR or merge commit with no check, so the published guarantee is false — start the sentence with "/ticket never pushes or merges" and say "before each of its pushes and merges", in both files, with no version change
+None
 
 ## Minor
 
-- plugins/gated-dev-simple-workflow/agents/ticket-retrospective.md:113 — "The CLAUDE.md review applies these notes only within the 200-line limit" is no longer true (the steward has no limit and treats retrospective notes as data) — keep the line but word it as a condition on the notes, for example "Apply these notes only while every CLAUDE.md stays within 200 lines."
-- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:307 — the feedback file `claude-md-limit.md` has no number, while the dev agents name `pr-feedback-<n>.md` in their contract and take `n` from the file name for the report heading and commit subject — say in the item's `Plan` which heading to use, for example `## CLAUDE.md limit fix`
-- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:307 — the fix run happens after the run record is written (9a step 2, 9b step 8.1), and "repeat the verification and the check" leaves it out of `run.json` — repeat the verification, the run record and the check
-- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:390 — when only the merge commit is over (for example the base file itself is too long), the fix on the ticket branch passes its own check and "then step 2 again" can fail at the same place again; nothing says that this goes to "Still over" — add that a merge commit still over after that one fix goes to the "Still over" question
-- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:305 — `git grep -c` counts a CLAUDE.md that is a symlink (for example to AGENTS.md) as its one-line link target, so a longer file passes (the dev report records this) — count the target of a symlinked CLAUDE.md
-- plugins/gated-dev-simple-workflow/agents/ticket-reviewer.md:97 — `origin/main` has moved (GH-70, GH-73) and the branch now conflicts with it here and in `plugin.json` and `marketplace.json`; GH-73 narrowed the `WORKFLOW_DIR` bullet next to the new one — when merging the base, keep its narrowed bullet and its versions, and add this branch's CLAUDE.md bullet and descriptions
+- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:390 — when the merge commit is over but the ticket branch is not (both sides added lines, or the base file grew), the check after the fix run passes on the branch, so "Still over" is never reached and "then step 2 again" can repeat the fix and the review without ever asking; nothing is pushed — say that a merge commit still over after one fix goes to the "Still over" question
+- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:390 — "the fix of section 8a on the ticket branch, then step 2 again" can be read as skipping the review that section 8a requires with `autoMerge` — write "then the review of section 8a, which comes back to step 2 through section 9a"
+- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:305 — `git grep` on a commit skips symlinks altogether, so a `CLAUDE.md` that links to a longer file (for example `AGENTS.md`) is not counted at all — also count the targets of symlinked `CLAUDE.md` files
+- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:307 — `claude-md-limit.md` has no number, while the dev agents take `n` of their report heading and commit subject from the file name; a `CLAUDE.md` outside the planned files may also make them escalate — say in the item's `Plan` which heading to use and that the edit is required by section 8a
+- plugins/gated-dev-simple-workflow/skills/ticket/SKILL.md:307 — the fix run comes after the run record is written, and "repeat the verification and the check" leaves its stage run and commits out of `run.json` — repeat the verification, the run record and the check
+- plugins/gated-dev-simple-workflow/skills/ticket/references/pipeline-spec.md:38 — section 3 calls H1 to H8 the only places the pipeline stops, but the "Still over" question of section 8a is a further stop that the table does not list — add it to the table or to the text below it
+- plugins/gated-dev-simple-workflow/agents/ticket-retrospective.md:113 — the required line says the CLAUDE.md review applies the notes only within 200 lines, but the review has no limit since this round (the line was kept on purpose) — word it as a condition on the notes, for example "Apply these notes only while every CLAUDE.md stays within 200 lines."
 
 ## Guidance applied
 
 None
 
-VERDICT: CHANGES_REQUIRED
+VERDICT: PASS
