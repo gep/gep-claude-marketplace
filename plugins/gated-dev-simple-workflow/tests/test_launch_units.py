@@ -710,6 +710,45 @@ def test_parse_args_keys_or_all_flags_errors():
             LaunchCli.parse_args(argv)
 
 
+ID_A, ID_B = "0123456789ab", "ba9876543210"
+
+
+def test_parse_args_apply_proposals():
+    plain = LaunchCli.parse_args(["--apply-proposals"])
+    assert plain["applyProposals"] is True
+    assert "accept" not in plain and "decline" not in plain
+    assert not {"applyProposals", "accept", "decline"} & set(LaunchCli.parse_args(["A-1"]))
+    dry = LaunchCli.parse_args(["--apply-proposals", "--dry-run", "--cwd", "/r"])
+    assert (dry["dryRun"], dry["cwd"]) == (True, "/r")
+    given = LaunchCli.parse_args(["--apply-proposals", "--accept", ID_A, "--accept", ID_B, "--decline", "0" * 12, "--cwd", "/r"])
+    assert (given["accept"], given["decline"]) == ([ID_A, ID_B], ["0" * 12])
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        *((["--apply-proposals", *more], "--apply-proposals takes only") for more in (
+            ["A-1"], ["--all"], ["--mode", "light"], ["--resume"], ["--auto-approve"], ["--auto-merge"], ["--remote-control"], ["--no-remote-control"],
+        )),
+        (["--apply-proposals", "--ensure-config"], "--ensure-config takes only"),
+        (["--apply-proposals", "--maint", "retro"], "--maint takes only"),
+        (["--maint", "retro", "--accept", ID_A], "--maint takes only"),
+        (["--maint", "retro", "--decline", ID_A], "--maint takes only"),
+        (["--ensure-config", "--accept", ID_A], "--ensure-config takes only"),
+        (["--accept", ID_A], "need --apply-proposals"),
+        (["--decline", ID_A, "A-1"], "need --apply-proposals"),
+        (["--apply-proposals", "--dry-run", "--accept", ID_A], "--dry-run changes nothing"),
+        (["--apply-proposals", "--dry-run", "--decline", ID_A], "--dry-run changes nothing"),
+        (["--apply-proposals", "--accept", ID_A, "--decline", ID_A], f"accepted and declined: {ID_A}"),
+        *((["--apply-proposals", option, *value], f"{option} needs a proposal id") for option in ("--accept", "--decline") for value in (
+            [], [""], ["0123456789a"], ["0123456789abc"], ["0123456789AB"], ["0123456789ag"], [f"{ID_A}\n"], ["--cwd"],
+        )),
+    ],
+)  # fmt: skip
+def test_parse_args_refuses_a_wrong_use_of_the_proposal_options(argv, message):
+    with pytest.raises(LaunchError, match=message):
+        LaunchCli.parse_args(argv)
+
 
 # --- helpers pinned against the JS implementation (generated once, incl. non-ASCII) ---------
 

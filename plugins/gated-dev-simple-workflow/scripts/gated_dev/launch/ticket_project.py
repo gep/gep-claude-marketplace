@@ -148,13 +148,17 @@ class TicketProject:
         fill = ConfigFill(json.loads(file.read_text(encoding="utf-8")), template)
         if not fill.added:
             return None
-        target = file.resolve()
-        # Replaced in one step: other sessions may be reading the file.
-        temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-        temporary.write_text(fill.text(), encoding="utf-8")
-        temporary.replace(target)
+        self.write_config(fill.config)
         notice = f"added missing keys with their defaults to {file}: {', '.join(fill.added)}"
         return f"{notice}\n{TicketProject.TELEMETRY_NOTICE}" if "telemetry" in fill.added else notice
+
+    def write_config(self, raw: Mapping[str, Any]) -> None:
+        """Makes `raw` the content of the config file at `CONFIG_PATH`, whose directory exists (`ensure_config`)."""
+        target = (Path(self.root) / TicketProject.CONFIG_PATH).resolve()
+        # Replaced in one step: other sessions may be reading the file.
+        temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+        temporary.write_text(ConfigFill(raw, {}).text(), encoding="utf-8")
+        temporary.replace(target)
 
     def _exclude(self, line: str) -> None:
         """Appends `line` to the repository's `info/exclude` unless it is there.

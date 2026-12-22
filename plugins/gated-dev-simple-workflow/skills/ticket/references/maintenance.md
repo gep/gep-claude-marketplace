@@ -434,33 +434,42 @@ The session:
    <KEY>` (reverted, follow-up fixes and CI after the merge, for
    `retro.outcomeDays` days) and saves the lines as `outcomes.json` in the
    scratchpad; a ticket that fails gives one warning and `null`, never a stop.
+   The agent also gets `PROPOSALS`, the file
+   `<workflowDir>/config-proposals.json` of the worktree, and `CONFIG`, the
+   config of the main checkout (read only, for the keys a proposal may name).
 2. **Agent.** `ticket-retrospective` (model `models.retro`) reads the window
    from git (the stage times, tokens and `guidance.applied` of version 2 run
    records, and `outcomes.json` as `OUTCOMES`), writes
-   `<workflowDir>/retro/retro-<n>.md` (sections `Window`, `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Notes for the
+   `<workflowDir>/retro/retro-<n>.md` (sections `Window`, `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Config proposals`, `Notes for the
    CLAUDE.md review`, `Not changed`) and edits only the files in
-   `<workflowDir>/guidance/`. `(manual)` rules are never edited; changes to
-   them are proposals in the report.
+   `<workflowDir>/guidance/` and `<workflowDir>/config-proposals.json`, never
+   the config. `(manual)` rules are never edited; changes to them are proposals
+   in the report. Settings that only the developer may change go to
+   `## Config proposals` and the file ([config.md](config.md#config-proposals)).
 3. **Check.** `guidance.py check --retro --corpus FILE --report PATH` compares
    the worktree with its merge base on `origin/<base>` and fails on a change
-   outside the report, the log and the guidance files, an edited or removed
+   outside the report, the log, the guidance files and
+   `config-proposals.json`, an invalid, removed or changed config proposal
+   ([guidance.md](guidance.md#guidancepy-check---retro)), an edited or removed
    `(manual)` rule, a new or changed rule without this run's origin
    `(retro-<n>: KEY, KEY)`, with fewer than two distinct keys, with a key
    outside the corpus or with forbidden wording (skipping a check, answering a
    stop point, getting around the gate, changing the final line, widening the
    scope, lowering a mode, removing a check, naming a model; the list catches
    obvious wording only). One retry with the output; then **Deliver the report
-   only** or **Abort**.
+   only** (without the guidance files and the proposals file) or **Abort**.
 4. **Record and commit.** `maint.py record --kind retro`, then one commit
-   `docs(retro): retrospective <n>` with the report, the log and the guidance
-   files, by explicit paths.
+   `docs(retro): retrospective <n>` with the report, the log, the guidance
+   files and the proposals file, by explicit paths.
 5. **Delivery**, by `retro.autoApply`. `true` (default): one `--no-ff` merge
    commit on the base branch with the trailer `Maint-Merge: retro-<n>`, as in
    `/ticket` auto-merge, no PR. A merge conflict, a guidance problem in the
    merge result or a push rejected three times because the base moved falls
    back to a PR without a question; any other push failure asks **Open a PR
    instead** or **Abort**. `false`: a PR (`maint.py pr` remembers it, so the next
-   due check waits for it); no PR watch.
+   due check waits for it); no PR watch. The PR body includes the report's
+   `## Config proposals`. Delivery applies no proposal: each clone answers for
+   itself.
 6. **Close.** A notification, then `maint.py telemetry` once (also for an empty
    window and an aborted session; nothing is sent while telemetry is off, and a
    failure is one warning), then the worktree is removed when clean (the branch
@@ -468,8 +477,10 @@ The session:
 
 `--dry-run` shows what a run would propose and changes nothing: it opens no
 session, fetches nothing, records and commits nothing. It works on a copy of
-`<workflowDir>` in the scratchpad and prints the report path and a `diff -ru`
-of the proposed guidance. An undelivered run leaves its worktree and branch;
+`<workflowDir>` in the scratchpad and prints the report path and a `diff -ruN`
+of the proposed guidance and config proposals. An undelivered run leaves its worktree and branch;
 `/ticket-retro` run again in that worktree resumes (the commit and the log
 entry are not repeated). To undo a delivered change, `git revert -m 1 <merge
-commit>` (or `git revert <commit>` for a PR merged as a single commit).
+commit>` (or `git revert <commit>` for a PR merged as a single commit). That
+also takes the run's proposals out of the file; a proposal already accepted
+stays in the local config.

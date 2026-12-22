@@ -217,7 +217,7 @@ def test_dry_run_writes_and_delivers_nothing():
     for word in ("record", "finish", 'maint.py" pr', "launch.py", "commit", "push", "fetch"):
         assert word not in spans, word
     assert "DRY_RUN=1" in dry
-    assert "diff -ru" in dry
+    assert "diff -ruN D/base/<workflowDir> D/proposed/<workflowDir>`" in dry
 
 
 def test_the_agent_gets_only_lines_of_its_contract():
@@ -226,7 +226,7 @@ def test_the_agent_gets_only_lines_of_its_contract():
     block = re.search(r"```\n(WORKTREE=.*?)```", _section("6. Agent and check"), re.DOTALL).group(1)
     passed = {re.match(r"([A-Z_]+)[=:]", line).group(1) for line in block.splitlines() if re.match(r"[A-Z_]+[=:]", line)}
     assert passed <= names
-    assert {"WORKTREE", "RETRO", "CORPUS", "GUIDANCE_DIR", "REPORT"} <= passed
+    assert {"WORKTREE", "RETRO", "CORPUS", "GUIDANCE_DIR", "REPORT", "PROPOSALS", "CONFIG"} <= passed
     assert "gated-dev-simple-workflow:ticket-retrospective" in _text()
 
 
@@ -304,3 +304,38 @@ def test_names_no_tracker_or_mcp_tool():
     text = _text()
     assert "mcp__" not in text
     assert not re.search(r"jira", text, re.IGNORECASE)
+
+
+PROPOSALS_PATH = "<workflowDir>/config-proposals.json"
+
+
+def test_the_prompt_passes_the_proposals_file_and_the_main_checkout_config():
+    block = _section("6. Agent and check")
+    assert f"\nPROPOSALS=<wt>/{PROPOSALS_PATH}\n" in block
+    assert "\nCONFIG=<root>/.claude/gated-dev-simple-workflow/config.json\n" in block
+
+
+def test_the_check_covers_the_proposals_and_report_only_leaves_them_out():
+    check = _section("6. Agent and check")
+    line = next(line for line in check.splitlines() if line.startswith("The check:"))
+    assert "`config-proposals.json`" in line
+    failed = next(line for line in check.splitlines() if "Exit 1 the second time" in line)
+    assert "**Deliver the report only** · **Abort**" in failed
+    assert "section 7 without the guidance files and without the proposals file" in failed
+
+
+def test_the_proposals_file_is_committed_when_it_changed():
+    record = _section("7. Record and commit")
+    paths = next(line for line in record.splitlines() if line.startswith("2. "))
+    assert f"git -C <wt> status --porcelain -- {PROPOSALS_PATH}" in paths
+    assert "never after **Deliver the report only**" in paths
+    assert "Guidance changes and config proposals not delivered: guidance.py check --retro failed twice." in record
+
+
+def test_the_dry_run_shows_the_proposed_change():
+    dry = _section("4. Dry run")
+    assert f"PROPOSALS=D/proposed/{PROPOSALS_PATH}" in dry
+
+
+def test_the_pr_body_has_the_config_proposals():
+    assert "`## Config proposals`" in _section("8b. PR")
