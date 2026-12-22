@@ -1,0 +1,255 @@
+"""GitHub flow: the sets (`GithubIssues`), the hard filter (`GithubCandidates`) and `flow.py`, with a fake `gh`."""
+
+import pytest
+
+from gated_dev.flow.github_flow_set import GithubFlowSet
+from gated_dev.flow_error import FlowError
+from gd_testkit.github_flow_repo import GithubFlowRepo
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return GithubFlowRepo(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def only_reads(repo):
+    """Every `gh` call of every test is a GET: the endpoint and `--paginate`, nothing else."""
+    yield
+    for args in repo.gh_calls:
+        assert args[0] == "api"
+        assert args[2:] in ([], ["--paginate"])
+
+
+def keys(tickets):
+    return [t["key"] for t in tickets]
+
+
+def only(tickets):
+    assert len(tickets) == 1
+    return tickets[0]
+
+
+# --- the sets -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("merge_pages", [False, True])
+def test_sub_issues_keep_the_order_of_the_parent_over_all_pages(repo, merge_pages):
+    repo.merge_pages = merge_pages
+    repo.parent(1, [repo.issue(9), repo.issue(3)], [repo.issue(5)])
+    assert keys(repo.candidates("GH-1")) == ["GH-9", "GH-3", "GH-5"]
+
+
+@pytest.mark.parametrize("merge_pages", [False, True])
+def test_a_label_lists_its_issues_by_number_without_pull_requests(repo, merge_pages):
+    repo.merge_pages = merge_pages
+    repo.label("Good first/issue & more", [repo.issue(12), repo.issue(11, pull_request={"url": "x"})], [repo.issue(2)])
+    assert keys(repo.candidates("label:good FIRST/issue & more")) == ["GH-2", "GH-12"]
+    assert f"repos/{repo.REPO}/issues?labels=Good%20first%2Fissue%20%26%20more&state=all&per_page=100" in repo.asked
+
+
+def test_a_milestone_lists_its_issues_by_number_without_pull_requests(repo):
+    repo.milestone(4, "Version 2.0", [repo.issue(12), repo.issue(11, pull_request={"url": "x"}), repo.issue(2)])
+    assert keys(repo.candidates("milestone:version 2.0")) == ["GH-2", "GH-12"]
+
+
+def test_the_source_of_each_set(repo):
+    repo.parent(1, [])
+    repo.label("Bug", [])
+    repo.milestone(4, "V2", [])
+    issues = repo.issues()
+    assert issues.source(GithubFlowSet("GH-1")) == {"kind": "parent", "name": "The epic", "url": f"https://github.com/{repo.REPO}/issues/1"}
+    assert issues.source(GithubFlowSet("label:bug")) == {"kind": "label", "name": "Bug", "url": None}
+    assert issues.source(GithubFlowSet("milestone:v2")) == {"kind": "milestone", "name": "V2", "url": f"https://github.com/{repo.REPO}/milestone/4"}
+
+
+def test_an_unknown_label_or_milestone_is_an_error(repo):
+    repo.label("bug", [])
+    repo.milestone(4, "V2", [])
+    with pytest.raises(FlowError, match=r"no label 'bugs' in acme/web"):
+        repo.candidates("label:bugs")
+    with pytest.raises(FlowError, match=r"no milestone 'V3' in acme/web"):
+        repo.candidates("milestone:V3")
+
+
+def test_several_milestones_with_the_same_title_are_an_error(repo):
+    repo.add("milestones?state=all&per_page=100", [[{"number": 1, "title": "v2"}, {"number": 2, "title": "V2"}]])
+    with pytest.raises(FlowError, match=r"several milestones"):
+        repo.candidates("milestone:v2")
+
+
+def test_a_gh_failure_is_a_flow_error(repo):
+    with pytest.raises(FlowError, match="HTTP 404"):
+        repo.candidates("GH-1")
+
+
+@pytest.mark.parametrize("answer", ["", "not json", '[{"number": 2}] trailing', '{"message": "x"}', "[1]", '[{"title": "no number"}]'])
+def test_an_unreadable_list_is_a_flow_error(repo, answer):
+    repo.parent(1)
+    repo.add("issues/1/sub_issues?per_page=100", answer)
+    with pytest.raises(FlowError):
+        repo.candidates("GH-1")
+
+
+def test_one_issue(repo):
+    repo.add("issues/7", repo.issue(7))
+    repo.add("issues/8", repo.issue(8, pull_request={"url": "x"}))
+    repo.add("issues/9", repo.issue(3, repo="acme/moved"))  # a transferred issue: GitHub redirects to its new repository
+    assert repo.issues().issue(7)["title"] == "Issue 7"
+    with pytest.raises(FlowError, match="GH-8 is a pull request"):
+        repo.issues().issue(8)
+    with pytest.raises(FlowError, match=r"GH-9 is in another repository \(acme/moved\)"):
+        repo.issues().issue(9)
+
+
+def test_the_login_is_asked_once(repo):
+    issues = repo.issues()
+    assert (issues.login(), issues.login()) == ("me", "me")
+    assert repo.asked == ["user"]
+
+
+# --- the hard filter ----------------------------------------------------------
+
+
+def test_an_entry(repo):
+    repo.parent(1, [repo.issue(2, assignees=["me"])])
+    assert only(repo.candidates()) == {
+        "key": "GH-2", "number": 2, "title": "Issue 2", "url": f"https://github.com/{repo.REPO}/issues/2", "author": "ann", "association": "OWNER",
+        "state": "open", "status": "Todo", "labels": ["bug"], "assignees": ["me"], "blockedBy": [], "ready": True, "reason": None,
+    }  # fmt: skip
+
+
+def reason_of(repo, issue, state=None):
+    repo.parent(1, [issue])
+    ticket = only(repo.candidates(state=state))
+    assert ticket["ready"] is (ticket["reason"] is None)
+    return ticket["reason"]
+
+
+def test_an_issue_of_another_repository(repo):
+    issue = repo.issue(2, repo="acme/api")
+    assert reason_of(repo, issue) == "in another repository (acme/api)"
+    assert keys(repo.candidates()) == ["acme/api#2"]
+
+
+def test_an_issue_without_a_repository_is_not_ready(repo):
+    assert reason_of(repo, repo.issue(2, repository_url=None)) == "in another repository (unknown)"
+
+
+def test_the_repository_is_compared_without_regard_to_case(repo):
+    assert reason_of(repo, repo.issue(2, repo="Acme/Web")) is None
+
+
+def test_an_issue_in_the_flow_state(repo):
+    state = repo.state()
+    state.skip("GH-2", "later")
+    assert reason_of(repo, repo.issue(2), state) == "in the flow (skipped)"
+
+
+def test_a_closed_issue(repo):
+    assert reason_of(repo, repo.issue(2, state="closed")) == "closed"
+
+
+@pytest.mark.parametrize(
+    ("association", "shown"),
+    [("CONTRIBUTOR", "CONTRIBUTOR"), ("NONE", "NONE"), ("FIRST_TIME_CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"), ("owner", "owner"), (None, "no association"), ([], "no association")],
+)
+@pytest.mark.parametrize("auto_approve", [False, True])
+def test_an_untrusted_author(tmp_path, association, shown, auto_approve):
+    repo = GithubFlowRepo(tmp_path / "x", autoApprovePlan=auto_approve)
+    wanted = f"opened by eve ({shown}), who is not an owner, member or collaborator; start it by hand with /ticket GH-2"
+    assert reason_of(repo, repo.issue(2, author="eve", association=association, assignees=["me"])) == wanted
+
+
+def test_a_missing_association_or_author_is_untrusted(repo):
+    issue = repo.issue(2, user=None)
+    del issue["author_association"]
+    assert reason_of(repo, issue).startswith("opened by unknown (no association), who is not")
+
+
+@pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
+def test_a_trusted_author(repo, association):
+    assert reason_of(repo, repo.issue(2, association=association)) is None
+
+
+def test_a_run_of_another_session(repo):
+    repo.runs["GH-2"] = ["GH-2/work"]
+    assert reason_of(repo, repo.issue(2)) == "has a run this flow did not launch"
+    repo.runs["GH-2"].append("GH-2/again")
+    assert "several runs" in reason_of(repo, repo.issue(2))
+
+
+def test_the_branch_of_an_earlier_run(repo):
+    repo.branches.append("GH-2/old-run")
+    assert reason_of(repo, repo.issue(2)) == "has the branch GH-2/old-run from an earlier run (delete the branch to make it pickable)"
+    assert reason_of(repo, repo.issue(20)) is None
+
+
+@pytest.mark.parametrize(
+    ("status", "category", "reason"),
+    [
+        ("Backlog", "backlog", None),
+        ("Todo", "planned", None),
+        (None, None, None),
+        ("Draft", "backlog", "status: Draft"),
+        ("draft", "planned", "status: draft"),
+        ("In progress", "started", "status: In progress"),
+        ("Done", "completed", "status: Done"),
+        ("Duplicate", "duplicate", "status: Duplicate"),
+        ("Odd", None, "status: Odd"),
+    ],
+)
+def test_the_default_start_statuses(repo, status, category, reason):
+    assert reason_of(repo, repo.issue(2, status=status, category=category)) == reason
+
+
+@pytest.mark.parametrize(("status", "reason"), [("READY", None), ("Draft", None), ("Todo", "status: Todo"), (None, None)])
+def test_configured_start_statuses(tmp_path, status, reason):
+    repo = GithubFlowRepo(tmp_path / "x", tracker={"startFrom": ["Ready", "draft"]})
+    assert reason_of(repo, repo.issue(2, status=status)) == reason
+
+
+def test_an_issue_of_someone_else(repo):
+    assert reason_of(repo, repo.issue(2, assignees=["bob", "eve"])) == "assigned to bob, eve"
+    assert reason_of(repo, repo.issue(2, assignees=["bob", "Me"])) is None
+
+
+def test_the_login_is_asked_only_for_an_assigned_issue(repo):
+    repo.parent(1, [repo.issue(2)])
+    repo.candidates()
+    assert "user" not in repo.asked
+
+
+def test_an_open_blocker(repo):
+    repo.blockers(2, repo.issue(3, state="closed"), repo.issue(4, status="In progress", category="started"), repo.issue(5, repo="acme/api", status=None))
+    assert reason_of(repo, repo.issue(2, blocked=3)) == "blocked by GH-4 (In progress)"
+    assert only(repo.candidates())["blockedBy"] == ["GH-4", "acme/api#5"]
+
+
+def test_a_blocker_of_another_repository_never_counts_as_merged_here(repo):
+    state = repo.state()
+    state.tickets["GH-5"] = {"status": "merged"}
+    repo.blockers(2, repo.issue(5, repo="acme/api", status=None))
+    assert reason_of(repo, repo.issue(2, blocked=1), state) == "blocked by acme/api#5 (open)"
+
+
+def test_closed_blockers_and_blockers_merged_in_this_flow_are_done(repo):
+    state = repo.state()
+    state.tickets["GH-4"] = {"status": "merged"}
+    repo.blockers(2, repo.issue(3, state="closed"), repo.issue(4))
+    assert reason_of(repo, repo.issue(2, blocked=2), state) is None
+    state.tickets["GH-4"] = {"status": "launched"}
+    assert reason_of(repo, repo.issue(2, blocked=2), state) == "blocked by GH-4 (Todo)"
+
+
+def test_blockers_are_asked_only_when_everything_else_passed(repo):
+    repo.parent(1, [repo.issue(2), repo.issue(3, state="closed", blocked=1), repo.issue(4, blocked=1)])
+    repo.blockers(4)
+    tickets = repo.candidates()
+    assert [(t["key"], t["blockedBy"]) for t in tickets] == [("GH-2", []), ("GH-3", None), ("GH-4", [])]
+    assert [e for e in repo.asked if "blocked_by" in e] == [f"repos/{repo.REPO}/issues/4/dependencies/blocked_by?per_page=100"]
+
+
+def test_blockers_are_asked_without_a_summary(repo):
+    repo.blockers(2, repo.issue(3))
+    assert reason_of(repo, repo.issue(2, issue_dependencies_summary=None)) == "blocked by GH-3 (Todo)"
