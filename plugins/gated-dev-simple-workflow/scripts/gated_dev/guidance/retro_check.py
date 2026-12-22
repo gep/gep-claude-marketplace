@@ -8,6 +8,7 @@ from gated_dev.guidance.guidance_file import GuidanceFile
 from gated_dev.guidance.guidance_problem import GuidanceProblem
 from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gated_dev.guidance.guidance_rule import GuidanceRule
+from gated_dev.guidance.worktree_diff import WorktreeDiff
 from gated_dev.launch_error import LaunchError
 from gated_dev.process_runner import ProcessRunner
 from gated_dev.proposals.proposals_check import ProposalsCheck
@@ -18,13 +19,13 @@ class RetroCheck:
     """The problems of the retrospective worktree at `top` against `git merge-base HEAD <base_ref>`.
 
     The working tree counts as it is: committed, uncommitted and untracked (not ignored) files. A base branch that moved
-    after the worktree was created does not show its own commits as changes. Allowed are the four guidance role files
+    after the worktree was created does not show its own commits as changes. Allowed are the five guidance role files
     (any change), the report of this run, `<workflow_dir>/maint/log.json` and `<workflow_dir>/config-proposals.json`
     (added or modified); the report must exist. `(manual)` rules keep their id and text (they may move); each new or
     changed rule carries the origin `(retro-<n>: KEY, KEY)` of this run with at least two distinct keys of the corpus,
     and no forbidden phrase. A changed proposals file is judged by `ProposalsCheck`.
 
-    Git is read through `run` only (`rev-parse`, `merge-base`, `diff`, `ls-files`, `show`).
+    Git is read through `WorktreeDiff`, which writes nothing.
     """
 
     MIN_KEYS = 2
@@ -35,10 +36,9 @@ class RetroCheck:
     ) -> None:
         self.top = Path(top)
         self.workflow_dir = workflow_dir.strip("/")
-        self.base_ref = base_ref
+        self.diff = WorktreeDiff(self.top, base_ref, run)
         self.corpus_keys = corpus_keys
         self.report = report
-        self.run = run
         match = re.fullmatch(rf"{re.escape(self.workflow_dir)}/retro/retro-([1-9]\d*)\.md", report)
         if not match:
             raise LaunchError(f"--report must be {self.workflow_dir}/retro/retro-<n>.md with n >= 1, got {report!r}")
@@ -56,9 +56,10 @@ class RetroCheck:
 
     def problems(self) -> list[GuidanceProblem]:
         """Paths outside the allowed set first, then a missing report, the rule problems of each role file and the proposals."""
-        base = self._merge_base()
-        changes = self._changes(base)
-        found = [problem for path, status in changes.items() if (problem := self._path_problem(path, status))]
+        base = self.diff.merge_base()
+        changes = self.diff.changes(base)
+        role_files = {f"{self.guidance}/{role}.md" for role in GuidanceRoles.ROLES}
+        found = self.diff.outside(changes, free=role_files, kept={self.report, f"{self.workflow_dir}/{self.LOG}", self.proposals})
         if not (self.top / self.report).is_file():
             found.append(GuidanceProblem(self.report, f"missing report: {self.report}"))
         for role in sorted(GuidanceRoles.ROLES):
@@ -70,41 +71,9 @@ class RetroCheck:
             found.extend(self._proposal_problems(base))
         return found
 
-    def _merge_base(self) -> str:
-        name = self.base_ref.removeprefix("origin/")
-        try:
-            self._git("rev-parse", "--verify", "--quiet", f"{self.base_ref}^{{commit}}")
-        except LaunchError:
-            raise LaunchError(f"{self.base_ref} not found; run: git fetch origin {name}") from None
-        try:
-            return self._git("merge-base", "HEAD", self.base_ref).strip()
-        except LaunchError as error:
-            raise LaunchError(f"no merge base of HEAD and {self.base_ref} ({error}); run: git fetch origin {name}") from None
-
-    def _changes(self, base: str) -> dict[str, str]:
-        """`{path: status}` of the working tree against `base`: `A`, `M`, `D` (or another `git diff` letter), untracked as `A`."""
-        changes: dict[str, str] = {}
-        fields = self._git("diff", "--name-status", "--no-renames", "-z", base, "--").split("\0")
-        for status, path in zip(fields[0::2], fields[1::2], strict=False):
-            if status and path:
-                changes[path] = status[0]
-        for path in self._git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
-            if path:
-                changes.setdefault(path, "A")
-        return dict(sorted(changes.items()))
-
-    def _path_problem(self, path: str, status: str) -> GuidanceProblem | None:
-        if path in {f"{self.guidance}/{role}.md" for role in GuidanceRoles.ROLES}:
-            return None
-        if path in (self.report, f"{self.workflow_dir}/{self.LOG}", self.proposals):
-            if status != "D":
-                return None
-            return GuidanceProblem(path, f"changed outside the allowed paths: {path} (deleted)")
-        return GuidanceProblem(path, f"changed outside the allowed paths: {path}")
-
     def _rule_problems(self, role: str, path: str, base: str) -> list[GuidanceProblem]:
-        old = {rule.id: rule for rule in self._rules(role, path, self._old_text(base, path))}
-        new = self._rules(role, path, self._new_text(path))
+        old = {rule.id: rule for rule in self._rules(role, path, self.diff.old_text(base, path))}
+        new = self._rules(role, path, self.diff.new_text(path))
         new_ids = {rule.id: rule for rule in new}
         found: list[GuidanceProblem] = []
         for rule in old.values():
@@ -122,10 +91,10 @@ class RetroCheck:
 
     def _proposal_problems(self, base: str) -> list[GuidanceProblem]:
         try:
-            old = self._old_text(base, self.proposals)
+            old = self.diff.old_text(base, self.proposals)
         except UnicodeDecodeError:
             old = None
-        return ProposalsCheck(self.proposals, old, self._new_text(self.proposals), self.corpus_keys).problems()
+        return ProposalsCheck(self.proposals, old, self.diff.new_text(self.proposals), self.corpus_keys).problems()
 
     def _new_rule_reasons(self, rule: GuidanceRule) -> list[str]:
         """Why a new or changed rule may not be written by this run."""
@@ -142,19 +111,3 @@ class RetroCheck:
 
     def _rules(self, role: str, path: str, text: str | None) -> list[GuidanceRule]:
         return GuidanceFile(path, role, text).rules() if text else []
-
-    def _old_text(self, base: str, path: str) -> str | None:
-        """The file at the merge base, or None when it did not exist there."""
-        try:
-            return self._git("show", f"{base}:{path}")
-        except LaunchError:
-            return None
-
-    def _new_text(self, path: str) -> str | None:
-        try:
-            return (self.top / path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            return None
-
-    def _git(self, *argv: str) -> str:
-        return str(self.run("git", ["-C", str(self.top), *argv]).stdout)

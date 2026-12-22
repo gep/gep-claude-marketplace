@@ -1,7 +1,7 @@
 """The /ticket-retro skill: its maint.py, guidance.py and launch.py commands parse, and the text keeps its contract.
 
 `DOCS` lists every Markdown file whose `maint.py"`, `guidance.py"` and `launch.py" --maint` commands are parsed with
-the real command line parsers; a skill that starts a retrospective adds itself here.
+the real command line parsers; a skill that starts a retrospective adds itself here, and so does `/ticket-init`.
 """
 
 import re
@@ -17,7 +17,7 @@ from gd_testkit import GD
 
 SKILL = GD / "skills" / "ticket-retro" / "SKILL.md"
 AGENT = GD / "agents" / "ticket-retrospective.md"
-DOCS = [SKILL, GD / "skills" / "ticket" / "SKILL.md", GD / "skills" / "ticket-flow" / "SKILL.md"]
+DOCS = [SKILL, *(GD / "skills" / name / "SKILL.md" for name in ("ticket", "ticket-flow", "ticket-init"))]
 # A full command (`.../scripts/maint.py" due ...`); a bare `maint.py due` in prose is a name, not a command.
 SPAN = re.compile(r"(maint|guidance|launch)\.py\"\s+([^`\n]*)")
 OUTCOME_SPAN = re.compile(r"run_record\.py\"\s+(outcome\s+[^`\n]*)")
@@ -132,8 +132,8 @@ def test_the_config_line_names_the_outcome_days():
 
 def test_the_skill_uses_every_command_it_needs():
     commands = {argv[0] for doc, argv in invocations("maint") if doc == SKILL.parent.name}
-    # check-claude-md belongs to the CLAUDE.md review, not to the retrospective.
-    assert commands == set(MaintCli.COMMANDS) - {"check-claude-md"}
+    # check-claude-md belongs to the CLAUDE.md review, merged-prs and config-proposal to the bootstrap.
+    assert commands == set(MaintCli.COMMANDS) - {"check-claude-md", "merged-prs", "config-proposal"}
     assert any("--retro" in argv for _, argv in invocations("guidance"))
     assert any(argv[:2] == ["--maint", "retro"] for _, argv in invocations("launch"))
     assert ["due", "--kind", "retro", "--fetch", "--cwd", "x"] in [argv for _, argv in invocations("maint")]

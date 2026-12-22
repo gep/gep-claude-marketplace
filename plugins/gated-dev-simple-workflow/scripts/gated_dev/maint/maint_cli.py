@@ -1,4 +1,4 @@
-"""Command line of the maintenance sessions (retrospective, CLAUDE.md review).
+"""Command line of the maintenance sessions (retrospective, CLAUDE.md review, bootstrap).
 
     maint.py due [--kind K] [--fetch]
     maint.py corpus --kind K [--from SHA] [--to SHA]
@@ -8,12 +8,15 @@
     maint.py status
     maint.py audit [--window N]
     maint.py check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
+    maint.py merged-prs
+    maint.py config-proposal [--proposal FILE [--apply KEY,KEY]]
     maint.py telemetry --kind K --outcome delivered|no-change|failed [--delivery pr|merge] --corpus FILE --base-commit SHA
 
 Every command but `audit` prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the
 others one document. `audit` prints a Markdown table; it reads the run records of `origin/<base>` and writes nothing.
 Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
 `check-claude-md` exits 1 with `{"outcome": "rejected"}` when the review's change breaks a rule; it writes nothing.
+`merged-prs` writes nothing and exits 0 also when `gh` cannot answer; `config-proposal` writes the config only with `--apply`.
 `telemetry` sends the anonymous event of the closing session once and exits 0, also when the send fails (one `warning:` line
 on stderr); while telemetry is off it does nothing.
 """
@@ -38,11 +41,13 @@ from gated_dev.locked_state_file import LockedStateFile
 from gated_dev.maint.base_branch import BaseBranch
 from gated_dev.maint.claude_md_check import ClaudeMdCheck
 from gated_dev.maint.claude_md_targets import ClaudeMdTargets
+from gated_dev.maint.config_proposal import ConfigProposal
 from gated_dev.maint.due_check import DueCheck
 from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.maint_kinds import MaintKinds
 from gated_dev.maint.maint_log import MaintLog
 from gated_dev.maint.maint_state import MaintState
+from gated_dev.maint.merged_prs import MergedPrs
 from gated_dev.maint.ticket_corpus import TicketCorpus
 from gated_dev.process_runner import ProcessRunner
 from gated_dev.run_record.run_record import RunRecord
@@ -56,7 +61,9 @@ from gated_dev.watch.pr_client import PrClient
 class MaintCli:
     """Parses the arguments and runs one maintenance command."""
 
-    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "audit", "check-claude-md", "telemetry")
+    COMMANDS = (
+        "due", "corpus", "record", "finish", "pr", "status", "audit", "check-claude-md", "merged-prs", "config-proposal", "telemetry",
+    )
     PLUGIN_JSON = Path(__file__).resolve().parents[3] / ".claude-plugin" / "plugin.json"
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
         "--kind": "kind",
@@ -71,6 +78,8 @@ class MaintCli:
         "--url": "url",
         "--budget": "budget",
         "--window": "window",
+        "--proposal": "proposal",
+        "--apply": "apply",
         "--delivery": "delivery",
         "--corpus": "corpus",
         "--cwd": "cwd",
@@ -86,6 +95,8 @@ class MaintCli:
         "status": frozenset(("cwd",)),
         "audit": frozenset(("window", "cwd")),
         "check-claude-md": frozenset(("report", "budget", "baseCommit", "cwd")),
+        "merged-prs": frozenset(("cwd",)),
+        "config-proposal": frozenset(("proposal", "apply", "cwd")),
         "telemetry": frozenset(("kind", "outcome", "delivery", "corpus", "baseCommit", "cwd")),
     }
     REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
@@ -106,11 +117,13 @@ class MaintCli:
     USAGE = """Usage: maint.py <command> [options]
 
     due     [--kind K] [--fetch]             is a maintenance session due? one JSON line per kind
-    corpus  --kind K [--from SHA] [--to SHA] the completed tickets of the window (--from: a count kind only)
+    corpus  --kind K [--from SHA] [--to SHA] the completed tickets of the window (--from: a count kind only;
+                                             bootstrap has no window)
     record  --kind K --report PATH [--tickets KEY,KEY] [--n N] [--changed PATH,PATH | --report-only] [--base-commit SHA]
                                              append the run to <workflowDir>/maint/log.json (in a maint/K-* worktree)
                                              and mark the run delivered; retro needs --tickets, claude-md --changed
-                                             or --report-only (no CLAUDE.md changed: the entry gets changed: [])
+                                             or --report-only (no CLAUDE.md changed: the entry gets changed: []),
+                                             bootstrap only --report
     finish  --kind K --outcome no-change|failed [--base-commit SHA]
                                              end the run in the local state only (the log is not touched)
     pr      --kind K --url URL               remember the PR of the current run
@@ -120,11 +133,16 @@ class MaintCli:
     check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
                                              check the CLAUDE.md review's change in this worktree against the merge
                                              base with origin/<base> (or --base-commit); exit 1 when rejected
+    merged-prs                               the last bootstrap.prs pull requests merged into <base>, with their review
+                                             comments; without a working gh: available false, one warning, exit 0
+    config-proposal [--proposal FILE [--apply KEY,KEY]]
+                                             setupCommand, formatCommand, riskPaths, modeRules and design.paths next to
+                                             the values FILE proposes; --apply writes the named keys into the config
     telemetry --kind K --outcome delivered|no-change|failed [--delivery pr|merge] --corpus FILE --base-commit SHA
                                              send the anonymous event of the closing session, once, to the collector of
                                              the `telemetry` config (in a maint/K-* worktree); delivered needs --delivery
 
-      --kind K          retro or claude-md
+      --kind K          retro, claude-md or bootstrap
       --fetch           (due) run git fetch origin <base> first; a failure only warns on stderr
       --budget N        lines a target may grow by, net (default 40)
       --window N        (audit) runs of a step that are looked at and that `no-effect` needs (default 10)
@@ -194,6 +212,8 @@ class MaintCli:
             if command == "record":
                 key = self.kinds.log_key(kind)
                 allowed &= {"kind", "report", "baseCommit", "cwd", *self.ENTRY_OPTIONS.get(key, ()), *self.ENTRY_FLAGS.get(key, ())}
+            if command == "corpus" and self.kinds.spec(kind).get("once"):
+                raise LaunchError(f"corpus: the {kind} kind has no ticket window")
             if command == "corpus" and self.kinds.spec(kind)["id"] != "number":
                 allowed -= {"from"}
         for name in sorted(seen - allowed):
@@ -232,7 +252,9 @@ class MaintCli:
             if not re.fullmatch(r"[0-9]+", opts["budget"]):
                 raise LaunchError(f"--budget must be a non-negative integer, got {opts['budget']!r}")
             opts["budget"] = int(opts["budget"])
-        for name in ("tickets", "changed"):
+        if "apply" in opts and "proposal" not in opts:
+            raise LaunchError("config-proposal: --apply needs --proposal")
+        for name in ("tickets", "changed", "apply"):
             if name in opts:
                 opts[name] = [item.strip() for item in opts[name].split(",") if item.strip()]
                 if not opts[name]:
@@ -277,6 +299,10 @@ class MaintCli:
             return self._audit(base, config, opts)
         if command == "check-claude-md":
             return self._check_claude_md(base, config, opts, cwd)
+        if command == "merged-prs":
+            return self._merged_prs(base, config)
+        if command == "config-proposal":
+            return self._config_proposal(project, opts)
         state = self._state()
         if command == "pr":
             return self._pr(state, opts)
@@ -387,7 +413,7 @@ class MaintCli:
             self._emit(
                 {
                     "kind": kind,
-                    "enabled": bool(due.settings(kind)["enabled"]),
+                    "enabled": bool(due.settings(kind).get("enabled", True)),
                     "log": log.last(kind),
                     "state": {"launch": entry["launch"], "finished": entry["finished"], "covered": entry["covered"], "prUrl": entry["prUrl"]},
                     "running": due.running(kind) is not None,
@@ -444,6 +470,18 @@ class MaintCli:
             }
         )
         return 0 if result["outcome"] == "ok" else 1
+
+    def _merged_prs(self, base: BaseBranch, config: Mapping[str, Any]) -> int:
+        limit = config["bootstrap"]["prs"]
+        found = MergedPrs(self.root, self.gh_run, self.err).read(base.name, limit)
+        self._emit({"command": "merged-prs", "available": found["available"], "baseRef": base.ref, "limit": limit, "prs": found["prs"]})
+        return 0
+
+    def _config_proposal(self, project: TicketProject, opts: Mapping[str, Any]) -> int:
+        """Shows the proposable keys; with `--apply` writes the named ones. `ConfigProposal` runs `ensure_config` only then."""
+        result = ConfigProposal(project, self.err).run(opts.get("proposal"), opts.get("apply", ()))
+        self._emit({"command": "config-proposal", **result})
+        return 0
 
     def _record(self, state: MaintState, base: BaseBranch, config: Mapping[str, Any], opts: Mapping[str, Any], cwd: str) -> int:
         kind = opts["kind"]

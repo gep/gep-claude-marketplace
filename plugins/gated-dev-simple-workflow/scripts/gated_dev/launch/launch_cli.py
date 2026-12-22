@@ -65,11 +65,12 @@ class LaunchCli:
       --ensure-config   open nothing: create the config file, or add the keys it lacks with
                         their defaults, and check it (with --dry-run only check it); also
                         reports the Python in use and whether .gep-sw-venv is healthy
-      --maint KIND      open no ticket: start a maintenance session of KIND (retro or claude-md)
+      --maint KIND      open no ticket: start a maintenance session of KIND (retro, claude-md or
+                        bootstrap)
                         in a new worktree on maint/<KIND>-<id> from origin/<base>, running the
-                        kind's command on models.retro or models.claudeMd; refused while a session
-                        of KIND is running or its PR is open. Takes only --dry-run,
-                        --[no-]remote-control and --cwd
+                        kind's command on models.retro, models.claudeMd or models.bootstrap;
+                        refused while a session of KIND is running or its PR is open. Takes only
+                        --dry-run, --[no-]remote-control and --cwd
       --apply-proposals open nothing: list the config proposals of the retrospective (from
                         origin/<base> as last fetched) that this clone has not answered, and
                         ask about each on a terminal: y writes it to the local config, n
@@ -116,7 +117,7 @@ class LaunchCli:
             elif a == "--maint":
                 i += 1
                 if i >= len(argv) or not argv[i] or argv[i].startswith("-"):
-                    raise LaunchError("--maint needs a kind (retro or claude-md)")
+                    raise LaunchError("--maint needs a kind (retro, claude-md or bootstrap)")
                 try:
                     MaintKinds().spec(argv[i])
                 except MaintError as error:

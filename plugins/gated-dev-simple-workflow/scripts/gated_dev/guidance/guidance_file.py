@@ -12,12 +12,15 @@ class GuidanceFile:
 
     A title line `# Guidance: <role>`, free text, then rules: list items `- **G-<role>-<n>** <rule> (<origin>)` whose
     continuation lines are indented. `dev.md` may also hold the sections `## godzilla`, `## workhorse` and `## pawn`.
+    The origin is `(manual)`, `(retro-<n>: KEY, ...)` or `(bootstrap: <evidence>, ...)`; an evidence item is `#<n>` of a
+    pull request or a path without spaces, commas or parentheses. Only its format is checked here, never whether it exists.
     """
 
     MAX_LINES = 80
     MAX_CHARS = 6000
     KEY = r"[A-Za-z][A-Za-z0-9._-]*"
-    ORIGIN = re.compile(rf"\((manual|retro-[1-9]\d*: {KEY}(, {KEY})*)\)$")
+    EVIDENCE = GuidanceRule.EVIDENCE
+    ORIGIN = re.compile(rf"\((manual|retro-[1-9]\d*: {KEY}(, {KEY})*|bootstrap: {EVIDENCE}(, {EVIDENCE})*)\)$")
 
     def __init__(self, label: str, role: str, text: str) -> None:
         self.label = label
@@ -51,13 +54,20 @@ class GuidanceFile:
             return []
         return self._walk(self.text.splitlines())[1]
 
+    def free_text(self) -> list[tuple[int, str]]:
+        """`(line number, line)` of every non-empty line between the title and the first rule or section, comments included."""
+        if self.empty:
+            return []
+        return self._walk(self.text.splitlines())[2]
+
     def _structure(self, lines: list[str]) -> list[GuidanceProblem]:
         return self._walk(lines)[0]
 
-    def _walk(self, lines: list[str]) -> tuple[list[GuidanceProblem], list[GuidanceRule]]:
-        """One pass over the file for both the format problems and the rules, so they never disagree."""
+    def _walk(self, lines: list[str]) -> tuple[list[GuidanceProblem], list[GuidanceRule], list[tuple[int, str]]]:
+        """One pass over the file for the format problems, the rules and the free text, so they never disagree."""
         found: list[GuidanceProblem] = []
         rules: list[GuidanceRule] = []
+        free: list[tuple[int, str]] = []
         title = f"# Guidance: {self.role}"
         first = next(n for n, line in enumerate(lines) if line.strip())
         if lines[first].rstrip() != title:
@@ -77,6 +87,8 @@ class GuidanceFile:
                     rule[1].append(line.strip())
                 elif in_rules:
                     found.append(self._problem("text outside a rule", n + 1))
+                else:
+                    free.append((n + 1, line.rstrip()))
                 continue
             found.extend(self._finish(rule))
             self._collect(rule, rule_section, rules)
@@ -95,9 +107,11 @@ class GuidanceFile:
                 in_rules = in_rules or line.startswith("## ")
             elif in_rules:
                 found.append(self._problem("text outside a rule", n + 1))
+            else:
+                free.append((n + 1, line.rstrip()))
         found.extend(self._finish(rule))
         self._collect(rule, rule_section, rules)
-        return found, rules
+        return found, rules, free
 
     def _collect(self, rule: tuple[int, list[str]] | None, section: str | None, rules: list[GuidanceRule]) -> None:
         """Add a finished list item to `rules` when it has a valid, not yet used id."""
@@ -122,9 +136,9 @@ class GuidanceFile:
         return []
 
     def _finish(self, rule: tuple[int, list[str]] | None) -> list[GuidanceProblem]:
-        """The origin check of a finished rule: its text, continuation lines joined, ends with `(manual)` or `(retro-<n>: KEY, ...)`."""
+        """The origin check of a finished rule: its text, continuation lines joined, ends with a known origin."""
         if rule is None:
             return []
         if self.ORIGIN.search(" ".join(rule[1]).strip()):
             return []
-        return [self._problem("rule without origin: end it with (manual) or (retro-<n>: KEY)", rule[0])]
+        return [self._problem("rule without origin: end it with (manual), (retro-<n>: KEY) or (bootstrap: <path or #PR>)", rule[0])]
