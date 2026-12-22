@@ -57,3 +57,36 @@ None in approach. Choices and small additions within step 4:
 ## Guidance applied
 
 None
+
+## Steps done
+
+- Step 1 (config keys `resolvePrConflicts` and `maxConflictRounds`): c22b730
+- Step 2 (watcher outcome `conflict`): 126f184
+- Step 3 (`/ticket-flow` does not reopen a session that is resolving): 0d1bfae
+- Step 4 (SKILL.md, section 9f and its callers): 34577c8
+- Step 5 (references): 5ba685c
+- Step 6 (READMEs, CLAUDE.md and descriptions): bba2c44
+
+## Verification
+
+Run with all six steps in the tree.
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 4041 passed, 1 skipped, 64 deselected
+- `uv run ruff check .`: passed
+- `jq . .claude-plugin/marketplace.json`: passed
+- `claude plugin validate .`: passed
+- `git diff origin/main...HEAD -- .claude-plugin/marketplace.json plugins/gated-dev-simple-workflow/.claude-plugin/plugin.json`: no changed `version` line
+
+## Deviations from the plan
+
+None in approach or files. Small choices in steps 5 and 6 (task T3), all inside the planned files:
+
+- `pipeline-spec.md` §3 gives the conflict question as a paragraph after the table, without a new H number. The §2 intro also names the conflict resolution.
+- The plugin README also names it under the flow's "Known limits" and under "Modes".
+- `test_pr_conflict_docs.py` holds one helper class (`Doc`).
+
+The ticket asks for a version bump. None was made: the spec puts it out of scope, and `CLAUDE.md` leaves versions to the release workflow.
+
+## Guidance applied
+
+None
