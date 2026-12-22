@@ -7,7 +7,7 @@ import pytest
 from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gated_dev.maint.maint_log import MaintLog
 from gated_dev.proposals.proposals_file import ProposalsFile
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 from gd_testkit.git_repo import GitRepo
 
 # The guidance files and the outputs of the maintenance sessions; `retro`, `claude-md` and `bootstrap` have no constant in the code.
@@ -24,6 +24,7 @@ REVIEWER_TASK = REVIEWER.split("## Your task")[1]
 REFERENCES = GD / "skills" / "ticket" / "references"
 GUIDANCE = (REFERENCES / "guidance.md").read_text(encoding="utf-8")
 README = (GD / "README.md").read_text(encoding="utf-8")
+HISTORY_TEXT = HISTORY.read_text(encoding="utf-8")
 # The passages outside the fence command that have to name every fenced path.
 PASSAGES = {
     "config": re.search(r"^\| `workflowDir` \|.*$", (REFERENCES / "config.md").read_text(encoding="utf-8"), re.MULTILINE),
@@ -34,7 +35,7 @@ PASSAGES = {
     ),
     "readme section": re.search(r"^### Project guidance\n.*?(?=\n## |\n### )", README, re.DOTALL | re.MULTILINE),
     "readme history": re.search(
-        r"^- \*\*Stage agents never write there\.\*\*.*?(?=\n- |\n\n)", README, re.DOTALL | re.MULTILINE
+        r"^- \*\*Stage agents never write there\.\*\*.*?(?=\n- |\n\n)", HISTORY_TEXT, re.DOTALL | re.MULTILINE
     ),
     "guidance": re.search(r"^The fence covers .*?(?=\n\n)", GUIDANCE, re.DOTALL | re.MULTILINE),
     "reviewer contract": re.search(r"^- `WORKFLOW_DIR=<dir>` \(optional\).*$", REVIEWER, re.MULTILINE),
@@ -150,5 +151,5 @@ def test_passage_names_every_fenced_path(passage):
 
 
 def test_readme_history_of_the_proposals_names_the_fence():
-    part = re.search(r"^### Config proposals \(.*?(?=^## )", README, re.DOTALL | re.MULTILINE)
+    part = re.search(r"^### Config proposals \(.*?(?=^### |\Z)", HISTORY_TEXT, re.DOTALL | re.MULTILINE)
     assert "review fence" in " ".join(part.group(0).split())

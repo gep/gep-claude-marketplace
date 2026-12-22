@@ -233,7 +233,7 @@ host name or worktree path, also not inside a quoted error or abort reason.
 
 Every call other than the kickoff reads of section 3: on failure append
 `{stage: "tracker", command: "<operation>", reason, at}` to `state.warnings` and
-continue. Retry nothing on the spot.
+continue. Retry nothing on the spot. `/ticket <KEY> --status` lists the warnings.
 
 - A failed comment goes to `state.tracker.pending`.
 - A failed status write (also one that did not stick) is tried again once at the

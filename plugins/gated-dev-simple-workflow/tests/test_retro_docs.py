@@ -5,18 +5,19 @@ import re
 
 from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gated_dev.guidance.retro_check import RetroCheck
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 from gd_testkit.release_notes import ReleaseNotes
 
 REPO = GD.parents[1]
 README = (GD / "README.md").read_text(encoding="utf-8")
+HISTORY_TEXT = HISTORY.read_text(encoding="utf-8")
 REFERENCES = GD / "skills" / "ticket" / "references"
 MAINTENANCE = (REFERENCES / "maintenance.md").read_text(encoding="utf-8")
 GUIDANCE = (REFERENCES / "guidance.md").read_text(encoding="utf-8")
 CONFIG = (REFERENCES / "config.md").read_text(encoding="utf-8")
 CLAUDE_MD = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
-NOTES = ReleaseNotes(README, json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"])
-DOCS = {"README.md": README, "maintenance.md": MAINTENANCE, "guidance.md": GUIDANCE, "config.md": CONFIG}
+NOTES = ReleaseNotes(HISTORY_TEXT, json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"])
+DOCS = {"README.md": README, "history.md": HISTORY_TEXT, "maintenance.md": MAINTENANCE, "guidance.md": GUIDANCE, "config.md": CONFIG}
 
 
 def test_the_readme_documents_the_retrospective():
@@ -43,8 +44,9 @@ def test_claude_md_describes_the_richer_run_record():
 
 
 def test_the_readme_no_longer_says_the_maintenance_sessions_have_no_logic():
-    assert "none of their own\nlogic" not in README
-    assert "later kinds" not in README.lower()
+    for text in (README, HISTORY_TEXT):
+        assert "none of their own\nlogic" not in text
+        assert "later kinds" not in text.lower()
 
 
 def test_guidance_reference_describes_how_the_retrospective_writes_guidance():

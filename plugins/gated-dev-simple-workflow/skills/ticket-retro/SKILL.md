@@ -14,6 +14,7 @@ Usage: `/ticket-retro [--status] [--force] [--dry-run]`.
 - Every stop for the developer goes through `AskUserQuestion`, recommended option first. A permission prompt or a gate denial on one of your calls is a checkpoint, never something to work around: do not rephrase, split or re-route the call.
 - Never force push, rebase or reset. Push nothing but the branch of this session (section 8b) or the one merge commit to the base branch (section 8a).
 - Run the scripts of this plugin with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/<script>"` (Python 3.14+). If one prints `Requires Python 3.14+`, show that line and stop (section 6 says where it asks instead). The scripts print JSON lines on stdout; exit 1 is `{"outcome": "error"}`, exit 2 `{"outcome": "usage"}`: show the message and stop.
+- `maint.py audit` prints a Markdown table instead of JSON, and its failure never stops the session (section 5 step 7).
 - Commit trailer: end every commit message you write with the `Co-Authored-By` attribution line that your session's instructions specify for commits; without one, add none. "The trailer" below means this line.
 - No tracker and no outside system: the retrospective reads committed files only.
 - `<root>` is the main checkout: the first `worktree` entry of `git worktree list --porcelain`. The config is `<root>/.claude/gated-dev-simple-workflow/config.json` (local, git-ignored; a missing file or key means the default). Read `workflowDir` (default `docs/workflow`), `ticketsDir` (default `docs/tickets`), `retro` (`enabled` `true`, `every` `10`, `firstAfter` `3`, `autoApply` `true`, `outcomeDays` `14`) and `models.retro` (default `opus`). Invalid JSON: report it and stop.
@@ -54,8 +55,8 @@ A dry run reads and shows; it delivers nothing. It opens no session, does not up
 3. `<n>`: the `n` of the `log` entry in the `retro` line of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" status --cwd <root>`, plus 1 (1 without an entry). `<to>`: the corpus's `to`.
 4. Copy `<workflowDir>` as it is at `<to>` twice: `mkdir -p D/base D/proposed`, then `git -C <root> archive --format=tar <to> -- <workflowDir> | tar -x -C D/base` and the same into `D/proposed`. When `<to>` has no `<workflowDir>` (git archive names the missing path), the copies stay empty. Then `mkdir -p D/base/<workflowDir>/guidance D/proposed/<workflowDir>/guidance`.
 5. Aborted runs as in section 5.
-6. Outcomes as in section 5 step 6 (the command only reads), saved as `D/outcomes.json`.
-7. Spawn the agent as in section 6, with these lines changed: `WORKTREE=<root>`, `CORPUS=D/corpus.json`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORTS_DIR=D/base/<workflowDir>/retro`, `MAINT_LOG=D/base/<workflowDir>/maint/log.json`, `OUTCOMES=D/outcomes.json`, `PROPOSALS=D/proposed/<workflowDir>/config-proposals.json`, `REPORT=D/retro-<n>.md`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 6. No retro check runs (nothing in a worktree changed).
+6. Outcomes as in section 5 step 6 (the command only reads), saved as `D/outcomes.json`. Also the audit of section 5 step 7 with `--cwd <root>` (it only reads too), saved as `D/audit.md`.
+7. Spawn the agent as in section 6, with these lines changed: `WORKTREE=<root>`, `CORPUS=D/corpus.json`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORTS_DIR=D/base/<workflowDir>/retro`, `MAINT_LOG=D/base/<workflowDir>/maint/log.json`, `OUTCOMES=D/outcomes.json`, `AUDIT=D/audit.md` (no `AUDIT` line when step 6 skipped the audit), `PROPOSALS=D/proposed/<workflowDir>/config-proposals.json`, `REPORT=D/retro-<n>.md`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 6. No retro check runs (nothing in a worktree changed).
 8. Print the report path `D/retro-<n>.md` and the proposed change of the guidance files and the config proposals: `diff -ruN D/base/<workflowDir> D/proposed/<workflowDir>` (a new file included; no output: no change). Stop.
 
 ## 5. Session input
@@ -68,6 +69,7 @@ The session runs in its worktree `<wt>` (the worktree of section 3 when it ran h
 4. No tickets in the corpus: print that the window is empty, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" finish --kind retro --outcome no-change --cwd <wt>`, then section 9 (nothing to deliver).
 5. Aborted runs (weaker evidence): for each `worktree` entry of `git -C <root> worktree list --porcelain`, each `<path>/<ticketsDir>/*/state.json` whose `stage` is `aborted`. Their ticket directories (absolute) go under `ABORTED:` in the prompt; with none, the line is left out.
 6. Outcomes after the merge: for each ticket `<KEY>` of the corpus run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/run_record.py" outcome --key <KEY> --cwd <wt>` (it reads the base branch for `retro.outcomeDays` days after the merge and prints one JSON line `{"reverted", "followUpFixes", "ciFailedAfterMerge"}`). Collect `{"<KEY>": <its JSON line> | null}` in `<scratchpad>/retro-<n>/outcomes.json` (`<outcomes>` below). A non-zero exit, `Requires Python 3.14+` or output that is not JSON for one ticket is one warning `outcome of <KEY> skipped (<message>)` and `null` for that ticket; the warning the command itself prints on stderr (no `gh`, so `ciFailedAfterMerge` is `null`) is shown as it is. It is never a stop: the retrospective runs with the outcomes it has.
+7. Audit: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" audit --cwd <wt>` (read-only: what each stage, mode and tier changed lately; `references/maintenance.md`, section The audit). Save its stdout as `<scratchpad>/retro-<n>/audit.md` (`<audit>` below). A non-zero exit or `Requires Python 3.14+` is one warning `audit skipped (<message>)` and the prompt has no `AUDIT` line. It is never a stop.
 
 ## 6. Agent and check
 
@@ -78,6 +80,7 @@ WORKTREE=<wt>
 RETRO=<n>
 CORPUS=<corpus>
 OUTCOMES=<outcomes>
+AUDIT=<audit>                  (left out when section 5 step 7 skipped the audit)
 TICKETS_DIR=<ticketsDir>
 WORKFLOW_DIR=<workflowDir>
 GUIDANCE_DIR=<wt>/<workflowDir>/guidance
@@ -136,7 +139,7 @@ One merge commit on the base branch, no PR, with the steps and limits of `/ticke
 `retro.autoApply: false`, or a fallback from 8a.
 
 1. `git -C <wt> push -u origin <branch>` (a plain push of this session's branch). A failure: show it and ask **Retry** · **Abort**.
-2. PR body in a file in the scratchpad: the report's `## Window`, `## Numbers`, `## Patterns`, `## Changes` and `## Config proposals` sections, then the attribution line your session's instructions specify for pull requests, if any.
+2. PR body in a file in the scratchpad: the report's `## Window`, `## Numbers`, `## Patterns`, `## Changes`, `## Scaffolding` and `## Config proposals` sections, then the attribution line your session's instructions specify for pull requests, if any.
 3. When `gh pr list --head <branch> --json url` returns a PR, reuse it; otherwise `gh pr create --base <base> --head <branch> --title "docs(retro): retrospective <n>" --body-file <file>`.
 4. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" pr --kind retro --url <url> --cwd <wt>`, so the next due check waits for the PR. Print the URL. No PR watch: the developer reviews and merges it. Section 9.
 

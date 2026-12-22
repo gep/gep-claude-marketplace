@@ -1,10 +1,10 @@
-"""The GitHub tracker in the reference docs (`config.md`, `pipeline-spec.md`, `modes.md`), the README and the manifests."""
+"""The GitHub tracker in the reference docs (`config.md`, `pipeline-spec.md`, `modes.md`), the README, the design history and the manifests."""
 
 import json
 import re
 from pathlib import Path
 
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 
 REFERENCES = GD / "skills" / "ticket" / "references"
 
@@ -160,8 +160,8 @@ def test_readme_documents_the_github_flow_and_its_author_rule():
     assert "`autoApprovePlan`" in text and "`/ticket GH-<n>`" in text
 
 
-def test_readme_design_history_records_the_github_tracker_without_a_version():
-    found = re.search(r"^### GitHub tracker \(December 2026\)\n(.*?)(?=^### |^## |\Z)", README.text, re.DOTALL | re.MULTILINE)
+def test_the_design_history_records_the_github_tracker_without_a_version():
+    found = re.search(r"^### GitHub tracker \(December 2026\)\n(.*?)(?=^### |^## |\Z)", HISTORY.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE)
     assert found
     notes = README.flat(found.group(1))
     for needle in ("Native status only", "Native relations only", "Three flow sets", "Trusted comments",

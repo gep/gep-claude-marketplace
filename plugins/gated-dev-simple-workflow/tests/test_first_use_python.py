@@ -10,7 +10,7 @@ import re
 import pytest
 
 from gated_dev.launch.launch_cli import LaunchCli
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 from gd_testkit.release_notes import ReleaseNotes
 
 SKILLS = {name: GD / "skills" / name / "SKILL.md" for name in ("ticket", "ticket-flow", "launch")}
@@ -95,7 +95,7 @@ def test_the_readme_documents_the_project_local_python():
     readme = (GD / "README.md").read_text(encoding="utf-8")
     for needle in ("bootstrap.sh", ".gep-sw-venv", "GATE_INFRA_PYTHON"):
         assert needle in readme, needle
-    assert ReleaseNotes(readme, json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]).reached("Project-local Python and headless maintenance")
+    assert ReleaseNotes(HISTORY.read_text(encoding="utf-8"), json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]).reached("Project-local Python and headless maintenance")
     requirements = readme[readme.index("## Requirements") : readme.index("## Install")]
     assert requirements.index(".gep-sw-venv") < requirements.index("python3.14")
 

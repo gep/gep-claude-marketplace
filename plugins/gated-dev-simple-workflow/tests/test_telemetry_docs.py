@@ -12,7 +12,7 @@ from gated_dev.run_record.run_record_cli import RunRecordCli
 from gated_dev.telemetry.install_id import InstallId
 from gated_dev.telemetry.maint_event import MaintEvent
 from gated_dev.telemetry.run_event import RunEvent
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 
 REPO = GD.parents[1]
 REFERENCES = GD / "skills" / "ticket" / "references"
@@ -100,7 +100,7 @@ def test_the_readme_names_telemetry_in_its_other_places():
     for part in ("Run record (`scripts/run_record.py`)", "Maintenance CLI (`scripts/maint.py`)"):
         assert "telemetry" in rows[part], part
     assert "`telemetry`" in _section(README, "## Configuration")
-    notes = _section(README, "### Telemetry (December 2026)")
+    notes = _section(HISTORY.read_text(encoding="utf-8"), "### Telemetry (December 2026)")
     for needle in ("At most one attempt", "distinct_id", "daemon thread"):
         assert needle in notes, needle
 

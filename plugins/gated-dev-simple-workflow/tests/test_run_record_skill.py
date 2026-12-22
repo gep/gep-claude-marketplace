@@ -4,7 +4,7 @@ import json
 import re
 
 from gated_dev.run_record.run_record import RunRecord
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 from gd_testkit.release_notes import ReleaseNotes
 
 SKILL = GD / "skills" / "ticket" / "SKILL.md"
@@ -167,13 +167,13 @@ def test_readme_lists_run_json_in_the_files_table_and_the_parts_table():
     assert "| Run record (`scripts/run_record.py`) |" in text
 
 
-def test_readme_design_notes_have_a_run_record_section():
-    text = _text(README)
+def test_the_history_has_a_run_record_section():
+    text = _text(HISTORY)
     heading = ReleaseNotes(text, json.loads(_text(GD / ".claude-plugin" / "plugin.json"))["version"]).heading("Run record")
     notes = text.split(heading)[1]
-    assert "scripts/run_record.py" in text
     assert "RunRecord" in notes
-    assert "no absolute path" in text
+    for needle in ("scripts/run_record.py", "no absolute path"):
+        assert needle in _text(README), needle
 
 
 def test_pipeline_spec_names_the_run_record_and_the_new_state_keys():
