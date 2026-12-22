@@ -10,8 +10,8 @@ from gated_dev.proposals.proposals_file import ProposalsFile
 from gd_testkit import GD
 from gd_testkit.git_repo import GitRepo
 
-# The guidance files and the outputs of the maintenance sessions; `retro` and `claude-md` have no constant in the code.
-FENCED = (GuidanceRoles.DIRECTORY, MaintLog.RELATIVE_PATH.split("/")[0], "retro", "claude-md")
+# The guidance files and the outputs of the maintenance sessions; `retro`, `claude-md` and `bootstrap` have no constant in the code.
+FENCED = (GuidanceRoles.DIRECTORY, MaintLog.RELATIVE_PATH.split("/")[0], "retro", "claude-md", "bootstrap")
 # The one fenced file: only a retrospective writes it.
 FENCED_FILE = ProposalsFile.NAME
 FENCE_COMMAND = re.compile(r"diff --name-only --no-renames \S+ -- ((?:<(?:workflowDir|dir)>/[a-z-]+(?:\.json)? ?)+)")

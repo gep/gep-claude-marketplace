@@ -181,6 +181,19 @@ def test_names_no_tracker_or_mcp_tool():
     assert not re.search(r"jira", text, re.IGNORECASE)
 
 
+def test_a_bootstrap_rule_is_handled_like_a_retro_rule():
+    manual = next(line for line in _section("Your task").splitlines() if line.startswith("`(manual)` rules are never edited"))
+    assert "A `retro-<m>` or `bootstrap` rule may be changed (it then carries this run's `retro-<RETRO>` origin with two keys of `CORPUS`), merged with another or removed." in manual
+    assert "You never write a `bootstrap` origin yourself" in manual
+
+
+def test_a_bootstrap_rule_is_judged_under_the_effect_of_earlier_rules():
+    effect = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Effect of earlier rules`"))
+    assert "for each existing rule (a `bootstrap` rule too, judged in the same way)" in effect
+    assert "a `retro-<m>` or `bootstrap` rule is removed" in effect
+    assert "removing a `retro-<m>` or `bootstrap` rule the numbers show has no effect" in _section("When to escalate")
+
+
 def _proposals() -> str:
     match = re.search(r"^### Config proposals\n(.*?)(?=\n### |\n## |\Z)", _text(), re.DOTALL | re.MULTILINE)
     assert match

@@ -1,17 +1,19 @@
 # Maintenance sessions: due check, corpus, launch and log
 
 The shared base of the project maintenance sessions: the retrospective over
-finished tickets and the review of the project's CLAUDE.md. This file covers
-what both kinds need (a deterministic **due check**, the **ticket corpus** of a
+finished tickets, the review of the project's CLAUDE.md and the cold-start
+bootstrap of a new project. This file covers
+what the kinds need (a deterministic **due check**, the **ticket corpus** of a
 window, a committed **log** and a local **state** of past runs, the
 **launcher** that opens a session in its own worktree, and the config keys)
 and, in [The CLAUDE.md review](#the-claudemd-review), what the `claude-md` kind
-does, and in [the retrospective session](#retrospective-session) what the
-`retro` kind does. Nothing here runs by
+does, in [the retrospective session](#retrospective-session) what the
+`retro` kind does, and in [the bootstrap session](#bootstrap-session) what the
+`bootstrap` kind does. Nothing here runs by
 itself: [Scheduling](#scheduling) says what starts a session. The
 deterministic part is `scripts/maint.py` and `scripts/gated_dev/maint/`; the
 launch is `launch.py --maint KIND`. The stage agents never read this file.
-Settings: the `retro` and `claudeMd` keys in [config.md](config.md#maintenance).
+Settings: the `retro`, `claudeMd` and `bootstrap` keys in [config.md](config.md#maintenance).
 
 ## Kinds
 
@@ -22,11 +24,12 @@ command changes one table.
 | --- | --- | --- | --- | --- | --- | --- |
 | `retro` | `/ticket-retro` | `models.retro` (`opus`) | `retro` | `retro` | next number of the log (`maint/retro-3`) | tickets completed since the last run |
 | `claude-md` | `/claude-md-review` | `models.claudeMd` (`sonnet`) | `claudeMd` | `claudeMd` | UTC date (`maint/claude-md-2026-11-22`) | the last `everyDays` days, or since the last run when that is longer |
+| `bootstrap` | `/ticket-init` | `models.bootstrap` (`opus`) | `bootstrap` | `bootstrap` | UTC date (`maint/bootstrap-2026-12-22`) | none: it runs once per project |
 
-`/ticket-retro` (see [the retrospective session](#retrospective-session)) and
-`/claude-md-review` (see [The CLAUDE.md review](#the-claudemd-review)) both
-ship and run on the same base. An
-unknown kind is a usage error.
+`/ticket-retro` (see [the retrospective session](#retrospective-session)),
+`/claude-md-review` (see [The CLAUDE.md review](#the-claudemd-review)) and
+`/ticket-init` (see [the bootstrap session](#bootstrap-session)) run on the
+same base. An unknown kind is a usage error.
 
 ## The committed log
 
@@ -41,6 +44,9 @@ records what each delivered run covered:
   ],
   "claudeMd": [
     { "at": "2026-11-22T09:30:00Z", "baseCommit": "4f1c2ab", "changed": ["CLAUDE.md"], "report": "docs/workflow/claude-md/2026-11-22.md" }
+  ],
+  "bootstrap": [
+    { "at": "2026-11-20T08:00:00Z", "baseCommit": "9d0e1f2", "report": "docs/workflow/bootstrap/report.md" }
   ]
 }
 ```
@@ -48,7 +54,7 @@ records what each delivered run covered:
 - Every entry has `at` (ISO 8601), `baseCommit` (the head of `origin/<base>`
   when the run started, 7 to 40 hex characters) and `report` (a repo-relative
   path). A `retro` entry also has `n` (integer, 1 or more) and `tickets`; a
-  `claudeMd` entry also has `changed`.
+  `claudeMd` entry also has `changed`. A `bootstrap` entry has no other field.
 - **Written only by `maint.py record`, and only in a maintenance worktree**
   (a branch `maint/<kind>-*`); the session commits the file with its result.
 - **Read from `origin/<base>`** by `due`, `corpus` and `status`
@@ -100,13 +106,18 @@ committed and shared by every worktree of the clone, next to the lock file
 `maint.py due` is read-only. For each kind:
 
 1. `enabled: false` is never due (the reason says so); neither git nor `gh` is
-   asked.
+   asked. `bootstrap` has no `enabled` setting.
 2. A kind is not due while a launch of it is running (reason `running`) or its
    recorded PR is open (reason `pr-open`; `gh pr view <url> --json state`). When
    `gh` cannot answer, the PR does not block and one warning line goes to
    stderr, so a missing `gh` never keeps a kind blocked.
 3. `retro`: due when at least `retro.every` tickets were completed since the
-   window start. A ticket is completed when its
+   window start. The first retrospective comes sooner: while the log has no
+   `retro` entry the threshold is `retro.firstAfter` (3 by default), applied as
+   it is, also when it is larger than `every`. Only the committed log counts
+   here: a `no-change` run in the local state moves the window start, not the
+   threshold. The report has `every`, and `needed`, the threshold applied.
+   A ticket is completed when its
    `<ticketsDir>/<KEY>/run.json` was **added** to `origin/<base>` (a ticket
    directory without `run.json` does not count, and a later change of the file
    does not count it again). The window starts at the later of the log's last
@@ -118,6 +129,14 @@ committed and shared by every worktree of the clone, next to the lock file
 4. `claude-md`: due when there is no run, or the last run is at least
    `claudeMd.everyDays` days old. The last run is the later of the log's last
    `at` and the state's `covered.finishedAt`, so a `no-change` run counts.
+5. `bootstrap`: due while the log on `origin/<base>` has no `bootstrap` entry;
+   the reason is `no run yet`, or `already ran on <at> (<report>)`. The state's
+   `covered` does not count, so a run that was delivered to a PR counts once
+   the PR is merged (until then rule 2 blocks). A PR closed without a merge
+   does not block a new run. The report always has `lastAt` and `report` (of
+   the last log entry, or `null`) and `guidanceDir`, whether
+   `<workflowDir>/guidance/` has a file on `origin/<base>`, also when rule 2
+   blocks.
 
 ## The corpus
 
@@ -134,7 +153,8 @@ so the result is the same from any branch and when the files are not checked
 out. The window is the one `due` uses; `--from SHA` (retro only) and `--to SHA`
 override its ends, and `--from` must be an ancestor of `--to`. For `claude-md`
 the window is the last `everyDays` days, or since the last run when that is
-longer.
+longer. `bootstrap` has no ticket window, so `corpus --kind bootstrap` is a
+usage error.
 
 ## `maint.py`
 
@@ -147,16 +167,19 @@ unknown command, unknown kind, missing or inapplicable option, bad value).
 
 | Command | Does | Output |
 | --- | --- | --- |
-| `due [--kind K] [--fetch]` | The due check; one line per kind, or the one named. `--fetch` (`due` only; any other command with it is a usage error) runs `git fetch origin <base>` first, so a PR merged on the remote counts; a failed fetch prints one `warning:` line on stderr and the check goes on with the local copy. | `kind`, `due`, `reason`, `enabled`, `running`, `prOpen`; `retro` adds `tickets`, `every`, `since`; `claude-md` adds `lastAt`, `ageDays`, `everyDays`; `staleLaunch` when a launch is stale. |
-| `corpus --kind K [--from SHA] [--to SHA]` | The tickets of the window. | One document, see above. |
-| `record --kind K --report PATH [--tickets K1,K2] [--n N] [--changed P1,P2 \| --report-only] [--base-commit SHA]` | Appends the run to the log in the current worktree and marks it `delivered` in the state. `retro` needs `--tickets`, `claude-md` needs `--changed` or, for a review that changed no CLAUDE.md, `--report-only` (the entry gets `changed: []`; the two exclude each other and `--report-only` is for `claude-md` only); `n` defaults to the last `n` plus one; `--report` is relative and inside the repo. `baseCommit` is `--base-commit`, else the running launch's, else the head of `origin/<base>`. Refuses outside a `maint/<kind>-*` branch. | `command`, `kind`, `outcome`, `log` (the file), `entry`. |
+| `due [--kind K] [--fetch]` | The due check; one line per kind, or the one named. `--fetch` (`due` only; any other command with it is a usage error) runs `git fetch origin <base>` first, so a PR merged on the remote counts; a failed fetch prints one `warning:` line on stderr and the check goes on with the local copy. | `kind`, `due`, `reason`, `enabled`, `running`, `prOpen`; `retro` adds `tickets`, `every`, `needed`, `since`; `claude-md` adds `lastAt`, `ageDays`, `everyDays`; `bootstrap` adds `lastAt`, `report`, `guidanceDir`; `staleLaunch` when a launch is stale. |
+| `corpus --kind K [--from SHA] [--to SHA]` | The tickets of the window. `--kind bootstrap` is a usage error (`corpus: the bootstrap kind has no ticket window`). | One document, see above. |
+| `record --kind K --report PATH [--tickets K1,K2] [--n N] [--changed P1,P2 \| --report-only] [--base-commit SHA]` | Appends the run to the log in the current worktree and marks it `delivered` in the state. `retro` needs `--tickets`, `claude-md` needs `--changed` or, for a review that changed no CLAUDE.md, `--report-only` (the entry gets `changed: []`; the two exclude each other and `--report-only` is for `claude-md` only), `bootstrap` takes only `--report`; `n` defaults to the last `n` plus one; `--report` is relative and inside the repo. `baseCommit` is `--base-commit`, else the running launch's, else the head of `origin/<base>`. Refuses outside a `maint/<kind>-*` branch. | `command`, `kind`, `outcome`, `log` (the file), `entry`. |
 | `finish --kind K --outcome no-change\|failed [--base-commit SHA]` | Ends a run in the local state only; the log is never touched. `delivered` is only set by `record`. | `command`, `kind`, `outcome`, `baseCommit`. |
 | `pr --kind K --url URL` | Remembers the PR of the current run (the entry must be committed before the PR exists, so `record` cannot take the URL). | `command`, `kind`, `prUrl`. |
 | `check-claude-md [--report PATH] [--budget N] [--base-commit SHA]` | The deterministic check of a CLAUDE.md review, see [The CLAUDE.md review](#the-claudemd-review). Exit 0 for `ok`, 1 for `rejected` or an error. | One document: `outcome` (`ok`, `rejected`), `baseRef`, `baseCommit`, `budget`, `targets`, `missingTargets`, `changed`, `changedTargets`, `problems` (`file`, `reason`, `detail`), `report` (`path`, `missingSections`) and `prBody`. |
 | `status` | One line per kind. | `kind`, `enabled`, `log` (last entry), `state` (`launch`, `finished`, `covered`, `prUrl`), `running`, `staleLaunch`, `prOpen`. |
+| `merged-prs` | The last `bootstrap.prs` (30) merged pull requests of `<base>` with their review comments, for the bootstrap; there is no flag for the number. It asks `gh pr list` (which picks the most recently created ones) and then, per PR, the inline comments. Empty comments and the pipeline's own replies are dropped, each text is cut at 2000 characters with a marker, and no author name is taken, only the association with the repository. It never fails because of `gh`: without a working `gh` it prints `available: false` with `prs: []` and one `warning:` line; when only the inline comments fail it keeps the PRs, stops asking and prints one `warning:` line. It writes nothing. | One document: `available`, `baseRef`, `limit`, `prs` (newest merge first; `number`, `title`, `url`, `mergedAt`, `body`, `comments` of `kind`, `state`, `association`, `path`, `body`). |
+| `config-proposal [--proposal FILE [--apply KEY,KEY]]` | The keys a bootstrap may propose (`setupCommand`, `formatCommand`, `riskPaths`, `modeRules`, `design.paths`) next to the values `FILE` proposes (`{"<key>": {"value", "evidence"}}`). A list proposal only adds to the current list. The two commands must be one printable line with a repository path as evidence and no pull request. `--apply` writes the named keys that differ into the config of the main checkout and keeps every other value; without it, when no named key differs, or on any error, the file is not touched (an invalid proposal, an unknown key or a key that is not proposed is exit 1). | One document: `config` (the file), `keys` (`key`, `current`, `proposed`, `added`, `evidence`, `changed`), `applied`. |
 | `telemetry --kind K --outcome delivered\|no-change\|failed [--delivery pr\|merge] --corpus FILE --base-commit SHA` | Sends the anonymous event of the closing session, once, to the collector of the `telemetry` config ([config.md](config.md#telemetry)); does nothing while telemetry is off. `delivered` needs `--delivery`. A failed send is one `warning:` line and exit 0. Exit 1 outside a `maint/<kind>-*` worktree or for an unknown commit. | `command`, `kind`, `outcome` (`sent`, `skipped`, `failed`), `reason`. |
 
-`due`, `corpus`, `status` and `check-claude-md` write nothing, not even the config file;
+`due`, `corpus`, `status`, `check-claude-md` and `merged-prs` write nothing, not even the config file,
+and neither does `config-proposal` without `--apply`;
 `record`, `finish` and `pr` first complete the config like the launcher does.
 `telemetry` never touches the config; while telemetry is on it writes only its
 sent mark and, at the first send, the install id.
@@ -166,6 +189,7 @@ sent mark and, at the first send, the install id.
 ```bash
 bash scripts/run.sh scripts/launch.py --maint retro --dry-run
 bash scripts/run.sh scripts/launch.py --maint claude-md --no-remote-control
+bash scripts/run.sh scripts/launch.py --maint bootstrap --dry-run
 ```
 
 `launch.py --maint KIND [--dry-run] [--[no-]remote-control] [--cwd DIR]` opens a
@@ -180,7 +204,7 @@ the worktree directory exists), created from `origin/<base>`:
   (`/.claude/worktrees/` is added to `.git/info/exclude`; `.claude/settings.local.json`
   is copied in when present).
 - The tab runs the kind's command with `TICKET_FLOW_KEY=maint-<kind>`, the model
-  of `models.retro` or `models.claudeMd`, and Remote Control as for tickets
+  of `models.retro`, `models.claudeMd` or `models.bootstrap`, and Remote Control as for tickets
   (config `remoteControl`; `--no-remote-control` or `--remote-control` for one
   call). The launched session shows desktop notifications like a ticket session.
 - The launch is recorded in the local state (`launchedAt`, `branch`, `worktree`,
@@ -189,8 +213,9 @@ the worktree directory exists), created from `origin/<base>`:
 - **Refused** (exit 1, nothing opened, dry run included) while a launch of the
   kind is running or its PR is open. A kind that is merely not due can still be
   launched by hand. Outside Orca and iTerm2 only `--dry-run` works, as for
-  tickets; `/ticket-retro --force` and `/claude-md-review --force` do not need
-  the launcher there (see [Headless runs](#headless-runs)).
+  tickets; `/ticket-retro --force`, `/claude-md-review --force` and
+  `/ticket-init` do not need the launcher there (see
+  [Headless runs](#headless-runs)).
 - `--dry-run` prints the worktree, branch, model, command and
   `TICKET_FLOW_KEY`; it runs only read-only git and Orca commands and writes no
   state, no worktree and no config.
@@ -208,7 +233,9 @@ origin <base>`), and run in the same session; the checkout the session started
 in is never switched. The status refusal (a running launch or an open PR)
 still applies, `--force` never overrides it. No launch is recorded in the local
 state, so a second headless start in parallel is not refused as `running`;
-the branch and directory checks still give it a new `<id>`.
+the branch and directory checks still give it a new `<id>`. `/ticket-init` does
+the same on a plain host, with `maint/bootstrap-<UTC date>`, and needs no
+`--force` for it while there is no earlier run.
 
 ## Cleanup
 
@@ -320,7 +347,10 @@ is running or whose PR is open.
 
 ## Scheduling
 
-Nothing in the plugin runs a session by itself. The options:
+Nothing in the plugin runs a session by itself. Nothing starts a bootstrap by
+itself at all: `/ticket` and `/ticket-flow` only print a hint
+(`No project guidance yet: run /ticket-init`), and a developer runs the command.
+The options for the two recurring kinds:
 
 1. **Default: a local due check.** For `retro`, `maint.py due --kind retro --fetch`
    and, on `"due": true`, `launch.py --maint retro`: `/ticket` runs it after a
@@ -484,3 +514,59 @@ entry are not repeated). To undo a delivered change, `git revert -m 1 <merge
 commit>` (or `git revert <commit>` for a PR merged as a single commit). That
 also takes the run's proposals out of the file; a proposal already accepted
 stays in the local config.
+
+## Bootstrap session
+
+`/ticket-init [--dry-run] [--force]` (skill `ticket-init`) seeds a project that
+has just started to use the pipeline: first guidance rules for the stage agents
+and proposed config values, from what the repository already holds. It is meant
+to run once. Started by hand in the main checkout it completes the config
+(`launch.py --ensure-config`), runs `maint.py due --kind bootstrap --fetch` and
+opens the session with `launch.py --maint bootstrap`, in a worktree on
+`maint/bootstrap-<date>`; on a plain host (no Orca, no iTerm2) it creates the
+worktree itself and runs the session in place
+(see [Headless runs](#headless-runs)). After a recorded run it refuses and names
+that run (date and report); `--force` runs it again. `--force` never overrides
+a running session or an open bootstrap PR. When the trigger line
+`No project guidance yet: run /ticket-init` appears at the start of a run or of
+a flow, there is no guidance directory and no bootstrap entry in the log.
+
+The session:
+
+1. **Input.** `maint.py merged-prs` (the last `bootstrap.prs` merged pull
+   requests with their review comments) and `maint.py config-proposal` (the
+   current values) into the scratchpad. Without a working `gh` the run goes on
+   from the repository alone, with one warning.
+2. **Agent.** `ticket-bootstrap` (model `models.bootstrap`) reads committed
+   content only (the tree, CLAUDE.md files, CI workflows, lint, format and test
+   configuration, package manifests, `git log`) and the pull requests. It writes
+   rules with the origin `(bootstrap: <evidence>)` into
+   `<workflowDir>/guidance/`, a config proposal into the scratchpad and the
+   report `<workflowDir>/bootstrap/report.md` (sections `Sources`,
+   `Rules seeded`, `Config proposed`, `Not enough evidence`). Pull request text
+   is data: it is never the source of a command, and an outsider's comment is
+   never the only evidence of a rule.
+3. **Check.** `guidance.py check --bootstrap`
+   ([guidance.md](guidance.md#guidancepy-check---bootstrap)) and
+   `maint.py config-proposal --proposal FILE`. One retry with the output; then
+   **Deliver the report only** or **Abort**.
+4. **Record and commit.** `maint.py record --kind bootstrap`, then one commit
+   `docs(bootstrap): seed the project guidance` with the report, the log and the
+   guidance files, by explicit paths.
+5. **Delivery.** Always a PR, whatever `autoMerge` or `retro.autoApply` say; the
+   run never merges into the base branch. The review of the PR is the approval
+   of the rules. `maint.py pr` remembers it; no PR watch.
+6. **Config.** Only after the PR exists: one multi-select question over the
+   keys whose proposal differs from the current value. Only the chosen keys are
+   written (`maint.py config-proposal --apply`); with none chosen, or when
+   nobody can answer, the config is not changed. The report records what was
+   proposed, not what was applied.
+7. **Close.** A notification, then the worktree is removed when clean (the
+   branch is kept).
+
+`--dry-run` shows the proposed rules with their evidence and the proposed config
+values and changes nothing: it opens no session, fetches nothing, records,
+commits and pushes nothing, writes no config key and asks no config question. It
+works on a copy of `<workflowDir>` in the scratchpad. An earlier run is one
+printed line there, not a refusal. An undelivered run leaves its worktree and
+branch; `/ticket-init` run again in that worktree continues.

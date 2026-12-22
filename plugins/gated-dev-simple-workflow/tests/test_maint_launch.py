@@ -1,7 +1,7 @@
 """Contract: `launch.py --maint KIND` opens a maintenance session in its own worktree.
 
 Real git repositories with a bare origin; `orca` and `osascript` are recording fakes on a PATH that holds nothing else but
-git (no `gh`: no test records a PR).
+git (`gh` is faked only where a test records a PR).
 """
 
 import json
@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from gated_dev.maint.maint_state import MaintState
+from gd_testkit.flow_clock import FlowClock
 from gd_testkit.git_repo import GitRepo
 from gd_testkit.launch_project import LaunchProject
 
@@ -114,6 +116,63 @@ def test_a_disabled_claude_md_review_still_launches_on_request(project):
     assert r.status == 0, r.stderr
     assert re.fullmatch(rf"maint/claude-md-{DATE}", field(r.stdout, "branch"))
     assert field(r.stdout, "command").endswith('"/claude-md-review"')
+
+
+def test_dry_run_of_bootstrap_names_the_branch_by_date_and_writes_nothing(project):
+    p = project()
+    r = p.launch("--maint", "bootstrap", "--dry-run")
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith("maint-bootstrap: git-worktree\n")
+    branch = field(r.stdout, "branch")
+    assert re.fullmatch(rf"maint/bootstrap-{DATE}", branch)
+    worktree = str(p.root / ".claude" / "worktrees" / branch.replace("maint/", "maint-"))
+    assert field(r.stdout, "worktree") == worktree
+    assert field(r.stdout, "model") == "opus"
+    command = field(r.stdout, "command")
+    assert command.startswith(f"cd '{worktree}' && TICKET_FLOW_KEY=maint-bootstrap claude --model opus --name \"maint-bootstrap · bootstrap ")
+    assert command.endswith('"/ticket-init"')
+    assert p.worktrees() == 1
+    assert not state_dir(p).exists()
+    assert not p.fetched
+    assert p.fb.calls() == []
+    assert "/.claude/worktrees/" not in exclude_lines(p)
+    assert not (p.root / ".claude" / "gated-dev-simple-workflow" / "config.json").exists()
+
+    configured = LaunchProject(p.tmp / "other", config={"models": {"bootstrap": "sonnet"}})
+    r = configured.launch("--maint", "bootstrap", "--dry-run")
+    assert r.status == 0, r.stderr
+    assert field(r.stdout, "model") == "sonnet"
+    assert "claude --model sonnet " in field(r.stdout, "command")
+
+
+def test_a_bootstrap_launch_is_refused_while_one_is_running(project):
+    p = project()
+    assert p.launch("--maint", "bootstrap", host=ITERM).status == 0
+    before = state(p)
+    assert re.fullmatch(rf"maint/bootstrap-{DATE}", before["kinds"]["bootstrap"]["launch"]["branch"])
+    again = p.launch("--maint", "bootstrap", host=ITERM)
+    assert again.status == 1
+    assert "a bootstrap session is running" in again.stderr
+    assert len(p.fb.calls("osascript")) == 1
+    assert p.worktrees() == 2
+    assert state(p) == before
+
+
+def test_a_bootstrap_launch_is_refused_while_its_pr_is_open(project):
+    p = project()
+    url = "https://example.com/acme/my-app/pull/7"
+    maint = MaintState(directory=state_dir(p), now=FlowClock().now, is_alive=lambda pid: False)
+    with maint.transaction():
+        maint.set_pr("bootstrap", url)
+        maint.save()
+    p.fb.add("gh", stdout=json.dumps({"state": "OPEN"}))
+    r = p.launch("--maint", "bootstrap", host=ITERM)
+    assert r.status == 1
+    assert f"the PR of the last bootstrap session is open ({url})" in r.stderr
+    assert p.fb.calls("osascript") == []
+    assert p.worktrees() == 1
+    p.fb.add("gh", stdout=json.dumps({"state": "CLOSED"}))  # closed without a merge: a new run is allowed
+    assert p.launch("--maint", "bootstrap", host=ITERM).status == 0
 
 
 def test_retro_takes_the_next_number_of_the_log_on_the_base_branch(project):

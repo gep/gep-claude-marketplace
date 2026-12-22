@@ -14,10 +14,11 @@ What ships:
 | Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A further agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
 | `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claude-md-review). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
+| `/ticket-init` skill, `ticket-bootstrap` agent | The cold-start bootstrap, once per project: seeds the stage-agent guidance and proposes config values from what the repository already holds, delivered as a PR. See [Bootstrap](#bootstrap-ticket-init). |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
-| `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
-| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
+| `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets (the first time after `retro.firstAfter`) it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
+| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review, bootstrap): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review, the merged PRs and config proposal of a bootstrap; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -517,11 +518,14 @@ the [project guidance](#project-guidance) for the stage agents. It must be a
 relative path inside the repo, not inside `.claude/gated-dev-simple-workflow/`,
 and it and `ticketsDir` must not contain each other or be equal.
 
-The maintenance sessions use `retro` (`{"enabled": true, "every": 10, "autoApply": true, "outcomeDays": 14}`),
+The maintenance sessions use `retro`
+(`{"enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14}`),
 `claudeMd` (`{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}`),
-`models.retro` (`opus`) and `models.claudeMd` (`sonnet`; `haiku` is refused for
-both models); see [Maintenance sessions](#maintenance-sessions). An existing
-config gets these keys, sub-keys included, with their defaults.
+`bootstrap` (`{"prs": 30}`, the number of merged pull requests `/ticket-init`
+reads), `models.retro` (`opus`), `models.claudeMd` (`sonnet`) and
+`models.bootstrap` (`opus`; `haiku` is refused for all three); see
+[Maintenance sessions](#maintenance-sessions). An existing config gets these
+keys, sub-keys included, with their defaults.
 
 `telemetry` (`{"enabled": false, "endpoint": null, "key": null}`) sends
 anonymous numbers about finished runs and maintenance sessions to a collector
@@ -598,12 +602,13 @@ and named under `## Guidance not applied`; every stage file also ends with
 `## Guidance applied`, the ids of the rules that changed what the agent did (or
 `None`), which the run record collects. Stage agents never write guidance:
 in a read-only stage any changed path under `workflowDir` fails the scope
-check; in the branch, a changed path in its `guidance/`, `maint/`, `retro/` or
-`claude-md/` directory, or a change to its `config-proposals.json`, is a
-critical review finding; any other file there, such as a report the ticket asks
-for, is reviewed normally. Only the
-[retrospective](#retrospective) writes guidance, in its own session. Format,
-limits and the orchestrator side:
+check; in the branch, a changed path in its `guidance/`, `maint/`, `retro/`,
+`claude-md/` or `bootstrap/` directory, or a change to its
+`config-proposals.json`, is a critical review finding; any other file there,
+such as a report the ticket asks for, is reviewed normally. Only two maintenance
+sessions write guidance, each on its own branch: the
+[bootstrap](#bootstrap-ticket-init), once, and the
+[retrospective](#retrospective). Format, limits and the orchestrator side:
 [`skills/ticket/references/guidance.md`](skills/ticket/references/guidance.md).
 
 ## Jira
@@ -699,11 +704,13 @@ host and takes only `--dry-run`, `--accept ID`, `--decline ID` and `--cwd`
 
 ### Maintenance sessions
 
-Two kinds of session work on the project as a whole instead of one ticket: a
+Three kinds of session work on the project as a whole instead of one ticket: a
 retrospective over the finished tickets (`retro`, command `/ticket-retro`,
-see [Retrospective](#retrospective)) and a [review of the project's
-CLAUDE.md](#claude-md-review) (`claude-md`, command `/claude-md-review`).
-Both run on `scripts/maint.py` (a deterministic due check, the tickets of a
+see [Retrospective](#retrospective)), a [review of the project's
+CLAUDE.md](#claude-md-review) (`claude-md`, command `/claude-md-review`) and
+the [cold-start bootstrap](#bootstrap-ticket-init) (`bootstrap`, command
+`/ticket-init`).
+All run on `scripts/maint.py` (a deterministic due check, the tickets of a
 window, a committed log and a local state of past runs) and the launcher
 option:
 
@@ -712,29 +719,80 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py due                      
 bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py corpus --kind retro        # the tickets of the window
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint retro --dry-run   # worktree, branch, model, command
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint claude-md
+bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --maint bootstrap --dry-run
 ```
 
 `--maint KIND` opens a new tab with the kind's command in a new worktree on
 `maint/<kind>-<id>` (the next retro number, or the date) created from
 `origin/<base>`, with `TICKET_FLOW_KEY=maint-<kind>` and the model of
-`models.retro` or `models.claudeMd`. It is refused while a launch of the kind
+`models.retro`, `models.claudeMd` or `models.bootstrap`. It is refused while a launch of the kind
 is running or its PR is open, and takes no ticket key, `--all`, `--mode`,
 `--resume`, `--auto-approve` or `--auto-merge`. Nothing runs by itself: the
 due check is called by `/ticket` (after a merge for the retrospective, at
 kickoff for the CLAUDE.md review) and `/ticket-flow` (at start, and for the
 retrospective when a slot frees), or by a cloud schedule or a CI cron job.
+Nothing ever starts a bootstrap: those two only print
+`No project guidance yet: run /ticket-init` for a project without guidance.
 `due --fetch` runs `git fetch origin <base>` first, so a PR merged on the
 remote counts. Outside Orca and iTerm2 there is no tab to open: `/ticket-retro
---force` and `/claude-md-review --force` create the worktree themselves under
+--force`, `/claude-md-review --force` and `/ticket-init` create the worktree
+themselves under
 `<root>/.claude/worktrees/` and run in the same session (see the CI example in
 the scheduling section of the reference). The log, the state, the due rules, every command and the
 scheduling options are in `skills/ticket/references/maintenance.md`.
+
+### Bootstrap (`/ticket-init`)
+
+A project that starts to use the pipeline has no guidance yet, and the first
+retrospective needs finished tickets. `/ticket-init` closes that gap from what
+the repository already holds. Run it once, in the main checkout:
+
+```text
+/ticket-init               # a session in its own worktree; delivers one PR
+/ticket-init --dry-run     # show the proposed rules and config values; change nothing
+/ticket-init --force       # run it again after an earlier run
+```
+
+- **What it reads.** Committed files of the base branch (the tree, CLAUDE.md
+  files, CI workflows, lint, format and test configuration, package manifests),
+  `git log`, and the last `bootstrap.prs` (30) merged pull requests with their
+  review comments through `gh`. Without a working `gh` it runs from the
+  repository alone, warns once and says so in the report.
+- **What it writes.** Rules in `<workflowDir>/guidance/` for the stage agents,
+  each with the origin `(bootstrap: <evidence>)`, evidence being repo paths or PR
+  numbers; the report `<workflowDir>/bootstrap/report.md` (sources, rules
+  seeded, config proposed, not enough evidence); and the entry in the
+  maintenance log. All three go into one PR. It never merges into the base
+  branch: your review of the PR is what approves the rules.
+- **Checked before delivery.** `guidance.py check --bootstrap` fails on a path
+  outside those files, a touched `(manual)` or `retro-<n>` rule, any change to
+  the free text before the first rule, evidence that does not exist or a PR that
+  was not read, a rule with forbidden wording, or an incomplete report. The forbidden list catches obvious wording only, and pull
+  request comments are untrusted text, so read the rules in the PR.
+- **What it asks.** After the PR exists, one multi-select question offers the
+  config values it proposes that differ from yours: `setupCommand`,
+  `formatCommand`, `riskPaths`, `modeRules` and `design.paths`. Only the keys
+  you select are written to your local config; a list keeps its entries and
+  gains the new ones. Read the two commands before you select them: they run on
+  your machine later.
+- **Once.** After a recorded run it refuses and names that run; `--force` runs
+  again, but never past a running session or an open bootstrap PR. A PR you
+  close without merging does not block a new run. On a plain host (no Orca or
+  iTerm2) the session runs in place, in a worktree of its own.
+
+`/ticket` (a new run) and `/ticket-flow` (at start) print
+`No project guidance yet: run /ticket-init` while there is no guidance
+directory and no bootstrap entry in the maintenance log. It is a hint only,
+never a stop or a question. Details: `skills/ticket/references/maintenance.md`
+(Bootstrap session).
 
 ### Retrospective
 
 Every `retro.every` finished tickets (default 10; a ticket is finished when its
 `run.json` reached the base branch) a retrospective looks at what the runs
-cost: mode raises, tier promotions, review rounds and findings, verification
+cost. The first one comes sooner, after `retro.firstAfter` finished tickets
+(default 3), while the maintenance log has no retrospective yet. It looks at
+mode raises, tier promotions, review rounds and findings, verification
 failures, PR feedback rounds, stops for the developer. It writes
 `<workflowDir>/retro/retro-<n>.md` (window, numbers, patterns, the effect of
 earlier rules, changes, notes for a CLAUDE.md review, what it left alone) and
@@ -771,6 +829,7 @@ CI job, a scheduled task), it takes the Abort option. The scheduling section of
 that runs both maintenance kinds headless. What it may
 change: the report, the maintenance log, the files in `<workflowDir>/guidance/`
 and `<workflowDir>/config-proposals.json`.
+It may change or remove the rules a bootstrap seeded, as it does its own.
 A rule it adds or changes names its origin `(retro-<n>: KEY, KEY)` with at
 least two tickets of the window; `(manual)` rules are never edited (changes to
 them are proposals in the report); rules never skip a check, answer a stop
@@ -1026,6 +1085,7 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/run_record.py telemetry --key <KEY
 | `gated-dev-simple-workflow:ticket-reviewer` | 4. review | `review.md` |
 | `gated-dev-simple-workflow:ticket-retrospective` | retrospective (`/ticket-retro` only, not a ticket stage) | `<workflowDir>/retro/retro-<n>.md`, guidance files and config proposals |
 | `gated-dev-simple-workflow:claude-md-steward` | CLAUDE.md review (not a ticket stage) | report + CLAUDE.md edits |
+| `gated-dev-simple-workflow:ticket-bootstrap` | cold-start bootstrap (`/ticket-init` only, not a ticket stage) | guidance files, `<workflowDir>/bootstrap/report.md` and a config proposal |
 
 The three dev agents share one contract and differ in model, effort and
 latitude:
@@ -1527,10 +1587,10 @@ forking the plugin. Decisions:
 - **Stage agents never write there.** The scope check fails on a change under
   `workflowDir`. The reviewer cannot read the local config, so the orchestrator
   passes `WORKFLOW_DIR=` to it, only when the branch changes `guidance/`,
-  `maint/`, `retro/`, `claude-md/` or `config-proposals.json`, and the reviewer
-  names each such path as a critical finding. At first the fence was the whole
-  directory, so a report a ticket had to write there could pass only through an
-  H5 accept.
+  `maint/`, `retro/`, `claude-md/`, `bootstrap/` or `config-proposals.json`, and
+  the reviewer names each such path as a critical finding. At first the fence was
+  the whole directory, so a report a ticket had to write there could pass only
+  through an H5 accept.
 - **Nothing writes guidance automatically yet.** The rule ids and the origin
   `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
   every rule is written by hand.
@@ -1882,6 +1942,45 @@ Decisions:
   command could not run.
 - **Property names are camelCase**, like `run.json`, which does not change.
 
+### Cold-start bootstrap (December 2026)
+
+A fresh install had no guidance until the first retrospective, which came after
+ten finished tickets. Decisions:
+
+- **Scripts decide, the agent proposes.** The due rule, the collection of the
+  merged PRs, the check of the result and the writing of config values are
+  scripts with tests; `ticket-bootstrap` only reads and proposes, and the skill
+  launches, delivers and asks.
+- **A third maintenance kind, not a second mechanism.** `bootstrap` uses the
+  same launcher, log, state and refusals. It runs once: only the committed log
+  says that it ran, so a PR closed without a merge does not block a new run.
+- **A new origin.** `(bootstrap: <path or #PR>, ...)` names the evidence.
+  `guidance.py check` tests its format only, so a file moved later is no problem
+  at a ticket kickoff; whether the evidence exists is checked by the session's
+  `check --bootstrap`.
+- **Always a PR.** Nothing has tested these rules yet, so the run never merges
+  into the base branch, whatever `autoMerge` or `retro.autoApply` say.
+- **PR text is untrusted.** On a public repository anyone can comment, and the
+  text reaches an agent that writes rules for later agents. It is marked as
+  data, an outsider's comment is never the only evidence, the two commands for
+  the config never come from PR text, the forbidden list runs on every new rule,
+  and the result is only a PR. The list catches obvious wording only, so the
+  developer's review is the real safeguard. No author name is collected.
+- **Config needs a choice.** The question comes after the PR exists, and only
+  the selected keys are written; the report records what was proposed, not what
+  was applied.
+- **The first retrospective after `retro.firstAfter` tickets (3).** This changes
+  existing installs: a project without a retrospective entry gets its first one
+  after 3 tickets instead of 10, and one with `retro.every` 1 or 2 waits for 3
+  unless it sets `firstAfter`.
+- **The retrospective owns bootstrap rules.** It may change or remove them like
+  its own, so a seeded rule that does not help goes away.
+- **A hint, not a start.** `/ticket` and `/ticket-flow` name `/ticket-init` in
+  one line; nothing starts a bootstrap by itself.
+- **Limits.** A headless run records no launch, so two parallel starts in plain
+  terminals are not refused as running. `gh pr list` picks by creation date, so
+  the PRs read are the most recently created merged ones.
+
 ## Requirements
 
 `git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook; optional `notify-send` (Linux) for notifications (silent without Python).
@@ -1892,7 +1991,7 @@ Decisions:
 bash <plugin>/scripts/bootstrap.sh --cwd <your project>   # creates <main checkout>/.gep-sw-venv with a managed Python 3.14
 ```
 
-`/ticket`, `/ticket-flow` and `/launch` offer it themselves the first time they find no Python 3.14. The folder is git-ignored through `.git/info/exclude`, shared by every worktree of the clone, and `bootstrap.sh --force` rebuilds a broken one. Without `uv`, use one of the manual ways: `uv venv --python 3.14 ~/.venvs/gated-dev` and `export GATE_INFRA_PYTHON=~/.venvs/gated-dev/bin/python` in your shell profile; or `brew install python@3.14` or python.org.
+`/ticket`, `/ticket-flow`, `/launch` and `/ticket-init` offer it themselves the first time they find no Python 3.14. The folder is git-ignored through `.git/info/exclude`, shared by every worktree of the clone, and `bootstrap.sh --force` rebuilds a broken one. Without `uv`, use one of the manual ways: `uv venv --python 3.14 ~/.venvs/gated-dev` and `export GATE_INFRA_PYTHON=~/.venvs/gated-dev/bin/python` in your shell profile; or `brew install python@3.14` or python.org.
 
 ## Install
 

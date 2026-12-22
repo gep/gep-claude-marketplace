@@ -1,4 +1,4 @@
-"""The maintenance kinds table and the `retro` / `claudeMd` config keys."""
+"""The maintenance kinds table and the `retro` / `claudeMd` / `bootstrap` config keys."""
 
 import json
 
@@ -9,8 +9,9 @@ from gated_dev.launch_error import LaunchError
 from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.maint_kinds import MaintKinds
 
-RETRO = {"enabled": True, "every": 10, "autoApply": True, "outcomeDays": 14}
+RETRO = {"enabled": True, "every": 10, "firstAfter": 3, "autoApply": True, "outcomeDays": 14}
 CLAUDE_MD = {"enabled": True, "everyDays": 7, "delivery": "pr", "files": None}
+BOOTSTRAP = {"prs": 30}
 
 
 def project(tmp_path, config):
@@ -24,17 +25,22 @@ def project(tmp_path, config):
 # --- kinds --------------------------------------------------------------------
 
 
-def test_the_shipped_kinds_are_retro_and_claude_md():
+def test_the_shipped_kinds_are_retro_claude_md_and_bootstrap():
     kinds = MaintKinds()
-    assert kinds.names() == ("retro", "claude-md")
+    assert kinds.names() == ("retro", "claude-md", "bootstrap")
     assert (kinds.config_key("claude-md"), kinds.log_key("claude-md"), kinds.model_key("claude-md")) == ("claudeMd", "claudeMd", "claudeMd")
     assert (kinds.command("retro"), kinds.command("claude-md")) == ("/ticket-retro", "/claude-md-review")
     assert kinds.spec("retro")["id"] == "number"
     assert kinds.spec("claude-md")["id"] == "date"
+    assert (kinds.config_key("bootstrap"), kinds.log_key("bootstrap"), kinds.model_key("bootstrap")) == ("bootstrap", "bootstrap", "bootstrap")
+    assert (kinds.command("bootstrap"), kinds.spec("bootstrap")["id"], kinds.spec("bootstrap")["once"]) == ("/ticket-init", "date", True)
+    assert kinds.settings("bootstrap", {}) == BOOTSTRAP
+    assert "once" not in kinds.spec("retro")
+    assert "once" not in kinds.spec("claude-md")
 
 
 def test_an_unknown_kind_raises_and_lists_the_kinds():
-    with pytest.raises(MaintError, match="unknown kind 'nope'; use retro or claude-md"):
+    with pytest.raises(MaintError, match="unknown kind 'nope'; use retro, claude-md or bootstrap"):
         MaintKinds().spec("nope")
     with pytest.raises(MaintError):
         MaintKinds().command("nope")
@@ -43,9 +49,9 @@ def test_an_unknown_kind_raises_and_lists_the_kinds():
 def test_a_table_passed_to_the_constructor_adds_a_kind():
     demo = {"configKey": "demo", "logKey": "demo", "modelKey": "demo", "command": "/demo", "id": "number", "defaults": {"enabled": True}}
     kinds = MaintKinds({**MaintKinds.TABLE, "demo": demo})
-    assert kinds.names() == ("retro", "claude-md", "demo")
+    assert kinds.names() == ("retro", "claude-md", "bootstrap", "demo")
     assert kinds.command("demo") == "/demo"
-    assert MaintKinds().names() == ("retro", "claude-md")  # the shipped table is not changed
+    assert MaintKinds().names() == ("retro", "claude-md", "bootstrap")  # the shipped table is not changed
 
 
 def test_settings_of_a_kind_come_from_the_config_section_over_the_defaults():
@@ -68,13 +74,15 @@ def test_defaults_without_a_config_and_for_an_empty_one(tmp_path):
         read = project(root, config).read_config() if config is not None else TicketProject(root).read_config()
         assert read["retro"] == RETRO
         assert read["claudeMd"] == CLAUDE_MD
+        assert read["bootstrap"] == BOOTSTRAP
         assert read["models"]["retro"] == "opus"
         assert read["models"]["claudeMd"] == "sonnet"
+        assert read["models"]["bootstrap"] == "opus"
 
 
 def test_null_sections_read_as_the_defaults(tmp_path):
-    read = project(tmp_path, {"retro": None, "claudeMd": None}).read_config()
-    assert (read["retro"], read["claudeMd"]) == (RETRO, CLAUDE_MD)
+    read = project(tmp_path, {"retro": None, "claudeMd": None, "bootstrap": None}).read_config()
+    assert (read["retro"], read["claudeMd"], read["bootstrap"]) == (RETRO, CLAUDE_MD, BOOTSTRAP)
 
 
 def test_a_partial_section_is_merged_over_the_defaults(tmp_path):
@@ -82,7 +90,7 @@ def test_a_partial_section_is_merged_over_the_defaults(tmp_path):
         tmp_path,
         {"retro": {"every": 5, "autoApply": False}, "claudeMd": {"delivery": "merge", "files": ["CLAUDE.md", "docs/a.md"]}},
     ).read_config()
-    assert read["retro"] == {"enabled": True, "every": 5, "autoApply": False, "outcomeDays": 14}
+    assert read["retro"] == {"enabled": True, "every": 5, "firstAfter": 3, "autoApply": False, "outcomeDays": 14}
     assert read["claudeMd"] == {"enabled": True, "everyDays": 7, "delivery": "merge", "files": ["CLAUDE.md", "docs/a.md"]}
 
 
@@ -96,6 +104,11 @@ def test_models_for_the_sessions_can_be_set(tmp_path):
     read = project(tmp_path, {"models": {"retro": "sonnet", "claudeMd": "claude-opus-4-5"}}).read_config()
     assert (read["models"]["retro"], read["models"]["claudeMd"]) == ("sonnet", "claude-opus-4-5")
     assert read["models"]["devPawn"] == "haiku"  # the subagent models still allow haiku
+
+
+def test_the_bootstrap_pr_count_and_model_can_be_set(tmp_path):
+    read = project(tmp_path, {"bootstrap": {"prs": 5}, "models": {"bootstrap": "sonnet"}}).read_config()
+    assert (read["bootstrap"], read["models"]["bootstrap"]) == ({"prs": 5}, "sonnet")
 
 
 @pytest.mark.parametrize(
@@ -112,6 +125,7 @@ def test_models_for_the_sessions_can_be_set(tmp_path):
         ({"claudeMd": {"enabled": 0}}, "claudeMd.enabled must be true or false"),
         *[({"retro": {"every": bad}}, "retro.every must be a positive integer") for bad in (True, 0, -1, 1.5, "7", None)],
         *[({"retro": {"outcomeDays": bad}}, "retro.outcomeDays must be a positive integer") for bad in (True, 0, -1, 1.5, "7", None)],
+        *[({"retro": {"firstAfter": bad}}, "retro.firstAfter must be a positive integer") for bad in (True, 0, -1, 1.5, "3", None)],
         *[({"claudeMd": {"everyDays": bad}}, "claudeMd.everyDays must be a positive integer") for bad in (False, 0, -3, 0.5, "7")],
         ({"claudeMd": {"delivery": "push"}}, "claudeMd.delivery must be pr or merge"),
         ({"claudeMd": {"delivery": None}}, "claudeMd.delivery must be pr or merge"),
@@ -124,6 +138,10 @@ def test_models_for_the_sessions_can_be_set(tmp_path):
         ({"models": {"retro": "haiku"}}, "models.retro must not be haiku: it is a session model"),
         ({"models": {"claudeMd": "claude-haiku-x"}}, "models.claudeMd must not be haiku: it is a session model"),
         ({"models": {"retro": "gpt"}}, "models.retro must be opus, sonnet, haiku or a claude-... model id"),
+        ({"bootstrap": []}, "bootstrap must be an object"),
+        ({"bootstrap": {"enabled": True}}, 'bootstrap has unknown key "enabled"'),
+        *[({"bootstrap": {"prs": bad}}, "bootstrap.prs must be a positive integer") for bad in (True, 0, -1, 1.5, "30", None)],
+        ({"models": {"bootstrap": "haiku"}}, "models.bootstrap must not be haiku: it is a session model"),
     ],
 )
 def test_config_errors_name_the_key(tmp_path, section, message):
@@ -135,9 +153,11 @@ def test_the_template_lists_the_new_keys_with_the_defaults():
     template = json.loads(TicketProject.CONFIG_TEMPLATE.read_text())
     assert template["retro"] == RETRO
     assert template["claudeMd"] == CLAUDE_MD
+    assert template["bootstrap"] == BOOTSTRAP
     assert template["models"]["retro"] == "opus"
     assert template["models"]["claudeMd"] == "sonnet"
-    assert {"retro", "claudeMd"} <= TicketProject.CONFIG_KEYS
+    assert template["models"]["bootstrap"] == "opus"
+    assert {"retro", "claudeMd", "bootstrap"} <= TicketProject.CONFIG_KEYS
 
 
 # --- ensure_config ------------------------------------------------------------
@@ -147,12 +167,13 @@ def test_ensure_config_adds_the_missing_maintenance_keys_and_keeps_the_set_ones(
     p = project(tmp_path, {"retro": {"every": 5}, "models": {"plan": "sonnet"}})
     before = p.read_config()
     notice = p.ensure_config()
-    for key in ("retro.enabled", "retro.autoApply", "retro.outcomeDays", "claudeMd", "models.retro", "models.claudeMd"):
+    for key in ("retro.enabled", "retro.firstAfter", "retro.autoApply", "retro.outcomeDays", "claudeMd", "bootstrap", "models.retro", "models.claudeMd", "models.bootstrap"):
         assert key in notice
     written = json.loads(p.config_file()[0].read_text(encoding="utf-8"))
-    assert written["retro"] == {"every": 5, "enabled": True, "autoApply": True, "outcomeDays": 14}
+    assert written["retro"] == {"every": 5, "enabled": True, "firstAfter": 3, "autoApply": True, "outcomeDays": 14}
     assert written["claudeMd"] == CLAUDE_MD
     assert (written["models"]["retro"], written["models"]["claudeMd"], written["models"]["plan"]) == ("opus", "sonnet", "sonnet")
+    assert (written["bootstrap"], written["models"]["bootstrap"]) == (BOOTSTRAP, "opus")
     assert p.read_config() == before  # same meaning: the defaults were already in effect
     assert p.ensure_config() is None
 

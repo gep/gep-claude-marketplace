@@ -2,6 +2,8 @@
 
 Used by `/ticket-flow` (`skills/ticket-flow/SKILL.md`). Without a `tracker` (the default) the flow takes the ticket files of `ticketsDir` ("Pick: files"); with a Jira `tracker` it takes the subtasks of a Jira parent ("Pick"). Everything after the pick (slots, state, wait) is the same for both. Stage agents and `/ticket` never read this file. Settings: the `flow` key in [config.md](config.md).
 
+At the start of a flow (not with `--status`, `--skip` or `--retry`), a project with no guidance directory on `origin/<base>` and no `bootstrap` entry in the maintenance log gets one line, `No project guidance yet: run /ticket-init` ([maintenance.md](maintenance.md#bootstrap-session)). It is never a stop or a question, starts nothing and takes no slot; a failing check prints nothing.
+
 ## Pick
 
 Jira flow. Done by the driver on Jira data; the deterministic part (state, runs, `gh`) is `scripts/flow.py`. In both flows the driver asks about the unanswered config proposals ([config.md](config.md#config-proposals)) at its start, before the first pick.

@@ -152,9 +152,17 @@ file is not used in the run. Every stage prompt then carries
 `PROJECT_GUIDANCE=<abs path>` when the file of the stage's role (`spec`,
 `design`, `plan`, `dev` for every dev tier and mode, `review`) is usable; otherwise the
 line is absent. The reviewer prompt carries `WORKFLOW_DIR=<workflowDir>` when
-the branch changes files in its `guidance/`, `maint/`, `retro/` or
-`claude-md/` directory or its file `config-proposals.json`, and the reviewer
+the branch changes files in its `guidance/`, `maint/`, `retro/`, `claude-md/` or
+`bootstrap/` directory or its file `config-proposals.json`, and the reviewer
 names each such path as a critical finding.
+
+First-use hint: at the start of a new run (not for `--resume`, `--status` or
+`--address-review`), when the worktree has no guidance directory, the
+orchestrator runs `maint.py due --kind bootstrap` and, when there is also no
+`bootstrap` entry in the maintenance log, prints
+`No project guidance yet: run /ticket-init`
+([maintenance.md](maintenance.md#bootstrap-session)). It is never a stop or a
+question, starts nothing, records nothing, and a failing check prints nothing.
 
 With a `tracker` (details in `jira.md`), the orchestrator runs these steps at
 the stage boundaries. Each posts a `Pipeline:` comment; a failed call is a
