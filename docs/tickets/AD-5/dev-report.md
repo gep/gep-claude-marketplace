@@ -117,3 +117,35 @@ None
 ## Guidance applied
 
 None
+
+## Task T5 and the whole plan
+
+## Steps done
+
+- Step 1 (config key `telemetry` and its one-time notice): `0580f0a`
+- Step 2 (`TelemetrySink`, the HTTPS transport): `6959947`
+- Step 3 (install id and sent markers): `b49b047`
+- Step 4 (guidance rule counts at a commit): `1e70d2a`
+- Step 5 (the allow-list event and the finished-run event): `ce648c4`
+- Step 6 (the maintenance event): `5e6edc5`
+- Step 7 (sending once, and `run_record.py telemetry`): `d4c53f8`
+- Step 8 (`maint.py telemetry` and its calls in both maintenance skills): `63426db`
+- Step 9 (`/ticket` sends at the merge and mentions the option): `f48428e`
+- Step 10 (documentation and the README / allow-list test): `fb5cec3`
+
+## Verification
+
+The step 10 check (`test_telemetry_docs.py`, `test_retro_docs.py`, `test_design_docs.py`, `test_no_named_mcp.py`, `release/tests/test_manifests_agree.py`): 55 passed, and the diff of the two manifests against `origin/main` changes no `version` line.
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3164 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+
+## Deviations from the plan
+
+Step 10 has none. Those of steps 1 to 9 are listed in the task sections above (one extra test helper, a stricter `TelemetryEvent.body()`, `git ls-tree` before `git show`, `TelemetryValues.counts`, `UnicodeError` caught in `Telemetry.send`, the base commit resolved to its full hash, and two wording changes in `/ticket`).
+
+## Guidance applied
+
+None
