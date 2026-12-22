@@ -29,3 +29,8 @@
 
 - Question: plan approval
 - Answer: auto-approved (config)
+
+## 2026-12-22T15:03:22Z (dev)
+
+- Question: origin/main gained five merged PRs that conflict with the branch in 8 files; how to handle it?
+- Answer: Merge origin/main into the ticket branch now with a godzilla dev agent, keep the intent of both sides, re-run the full verification, then review the merged result. No rebase, no force push.
