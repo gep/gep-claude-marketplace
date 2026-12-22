@@ -28,3 +28,32 @@ None. Small choices within the steps:
 ## Guidance applied
 
 None
+
+## Task T2
+
+### Steps
+
+- Step 4 (SKILL.md, the new section 9f and its callers): 34577c8
+
+### Checks
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 3177 passed. After that run one clause was added to 9f step 4 (pass each commit paragraph with its own `-m`); the skill text tests, `test_no_named_mcp.py` and `test_run_sh.py` ran again: 275 passed.
+- `uv run ruff check .`: passed
+- The main git commands of 9f (detached merge, dropping an open or unpushed merge, push and fast-forward, a merge without a conflict) were run by hand in a throwaway repository and behaved as the text says. No test covers a real resolution, as the plan's risks say.
+
+The plan's `## Verification` runs after the last task.
+
+### Deviations from the plan
+
+None in approach. Choices and small additions within step 4:
+
+- Resume (section 9 step 2) runs 9f step 2 whenever `prConflicts.current.status` is `resolving`, not only on a detached `HEAD`. Otherwise a session closed between the push and the record, already back on the branch, would lose the round from the count. On `<branch>` step 2 still changes nothing unless the push happened.
+- 9f step 2: when the fetch fails, the last known `origin/<branch>` is used (a finished push has already updated it).
+- 9f step 3: a merge that fails for another reason than conflicts asks.
+- 9f step 5: once the push is done, a failed switch or fast-forward is printed and the round is still recorded.
+- An invalid `resolvePrConflicts` read during a run counts as `false` in 9f step 1 and in 9c step 2, so the watch cannot loop on it.
+- Section 1 step 3 (finding a run on a detached `HEAD`) and the paragraph on how a run ends also name section 9f.
+
+## Guidance applied
+
+None
