@@ -115,3 +115,34 @@ The minor findings are left as they are.
 ## Guidance applied
 
 None
+
+## Review fixes round 2
+
+### Findings fixed
+
+- Important, `README.md:2014` (the branch no longer merges into `origin/main`): bf55765, d010c7e, 4ac9e9d.
+  - bf55765 merges `origin/main` at 17ac6cb (AD-6, release 1.15.0). The manifests have the base's version and this branch's description. The history entry is in `docs/history.md`, and its test is now `test_history_records_the_decisions`. The base had cut the flow and state details from the README, so the lost-watch exception is in the known limits of `references/flow.md`, and the README names `prConflicts` in one clause.
+  - d010c7e removes the bootstrap history section from the README. At 17ac6cb, `origin/main` held it twice and failed its own `test_the_readme_holds_no_history_section`. The text in `docs/history.md` is identical.
+  - 4ac9e9d merges `origin/main` again, at 390f3cd: the GitHub tracker and release 1.16.0 landed during the first merge and conflicted in eight files. Both sides are kept. Section 9f now follows the base's new Quoting rule (single-quoted notification and commit paragraphs).
+
+The minor findings are left as they are.
+
+### Verification
+
+Run on 4ac9e9d.
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 4487 passed, 1 skipped, 64 deselected
+- `uv run ruff check .`: passed
+- `jq . .claude-plugin/marketplace.json`: passed
+- `claude plugin validate .`: passed
+- `git diff origin/main...HEAD -- .claude-plugin/marketplace.json plugins/gated-dev-simple-workflow/.claude-plugin/plugin.json`: no changed `version` line
+- `git merge-tree --write-tree origin/main HEAD` (`origin/main` at 390f3cd): no conflict
+
+### Deviations from the plan
+
+- `docs/history.md` is not in the plan's file list; the finding names it.
+- The README's bootstrap section was not part of this ticket. It was removed because the verification fails with it.
+
+## Guidance applied
+
+None
