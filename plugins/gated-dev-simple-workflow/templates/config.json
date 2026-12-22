@@ -33,6 +33,8 @@
   "autoApprovePlan": false,
   "autoMerge": false,
   "autoResolveConflicts": false,
+  "resolvePrConflicts": true,
+  "maxConflictRounds": 5,
   "remoteControl": true,
   "mode": "auto",
   "modes": {
