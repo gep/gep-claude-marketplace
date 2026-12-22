@@ -54,6 +54,9 @@ In every mode:
   is a checkpoint, never something to work around.
 - Commit, push (never forced), PR, PR watch, PR feedback rounds and merge
   cleanup.
+- PR conflict resolution ([pipeline-spec.md §5a](pipeline-spec.md#5a-pr-follow-up)):
+  light mode resolves without asking too, with the plan's verification as the
+  only check, and has the same limit of `maxConflictRounds`.
 - Stage agents stay file-based and tracker-free. Tracker steps
   ([jira.md](jira.md)) run at the same events; an event of a stage that does
   not run in the mode (`spec-done` outside heavy, `review-done` in light) does
