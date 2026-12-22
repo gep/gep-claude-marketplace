@@ -140,3 +140,24 @@ For the merge with the base branch (not part of this ticket's steps):
 ## Guidance applied
 
 None
+
+## Review fixes round 1
+
+Important findings fixed:
+
+- "plugins/gated-dev-simple-workflow/docs/history.md:167 — "Known limits and open questions are in [Running a whole parent](../README.md#running-a-whole-parent)" is now false": the link points to `skills/ticket/references/flow.md#known-limits`, and its text names the flow reference: `8860d5e`
+- "plugins/gated-dev-simple-workflow/README.md:687 — the new audit paragraph and code block split the Retrospective text": the paragraph and the block moved, unchanged, to the end of the Retrospective section, below the delivery and config proposal paragraphs: `96de46b`
+
+Minor findings are left alone.
+
+Verification:
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3697 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `bash plugins/gated-dev-simple-workflow/scripts/run.sh plugins/gated-dev-simple-workflow/scripts/maint.py audit`: printed a table, exit 0; `git status --porcelain` was empty before and after.
+
+## Guidance applied
+
+None
