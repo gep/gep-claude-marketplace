@@ -146,3 +146,33 @@ Written by the orchestrator: the merge agent committed `11587ed` and was lost wi
 - Plugin suite on `11587ed`: exit 0 (the agent's run). Its full-suite run was killed by the restart.
 - `uv run ruff check .`, `jq` and `claude plugin validate .` on `11587ed`: passed.
 - Full suite: started again by the orchestrator; the result is not known at the time of writing. The pipeline runs the whole verification again before the PR and lists the results there.
+
+## Review fixes round 1
+
+| Finding (`review.md`, Important) | Fix | Commit |
+| --- | --- | --- |
+| `scripts/gated_dev/origin_repo.py:25`: the host of `origin` is dropped | `OriginRepo.host()` gives the host of the URL and resolves an SSH host alias with `ssh -G`. `GithubIssues` and every `gh api` command of `github.md`, `flow.md` and the `/ticket-flow` skill pass `--hostname <host>`; `candidates` prints `host`, and `state.tracker` gets `host`. | `79ec0aa` |
+| `scripts/gated_dev/flow/github_candidates.py:50`: titles of untrusted authors are printed | `title` is null for an issue by an untrusted author or of another repository. `source.name` is null too when the parent issue is by an untrusted author (the same leak, not named in the finding). | `1280cdf` |
+
+Choices and limits:
+
+- Of the two options in the first finding, `--hostname` was taken for every host, `github.com` included, so a `GH_HOST` in the environment cannot redirect a call either. An origin that is not GitHub ends in a `gh` error instead of reading github.com.
+- An SSH alias that `ssh -G` cannot resolve is passed to `gh` as it is, and the call then fails.
+- `labels` of an issue of another repository are still printed; the finding names only `title`.
+- Existing tests that pinned the old `gh api` command text now expect `--hostname <host>`; no check was removed.
+- Checked live, read-only: host and repository of this clone, and one `gh api --hostname github.com` read. GitHub Enterprise was tested only with the fake `gh`.
+- The two minor findings were left alone.
+
+Verification, on `1280cdf`:
+
+| Command | Result |
+| --- | --- |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow` | 3368 passed |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest` | 4214 passed, 1 skipped, 64 deselected |
+| `uv run ruff check .` | passed |
+| `jq . .claude-plugin/marketplace.json` | passed |
+| `claude plugin validate .` | passed |
+
+## Guidance applied
+
+None
