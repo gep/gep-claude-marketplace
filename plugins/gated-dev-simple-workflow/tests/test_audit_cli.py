@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from gated_dev.maint.maint_cli import MaintCli
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 from gd_testkit.audit_record import AuditRecord
 from gd_testkit.flow_clock import FlowClock
 from gd_testkit.maint_repo import MaintRepo
@@ -220,3 +220,31 @@ def test_the_usage_and_the_reference_name_the_command():
         assert result in section, result
     for column in ("Step", "Runs", "Time", "Tokens in / out", "Changed", "Result"):
         assert column in section, column
+
+
+def test_the_readme_names_the_command_and_the_part_of_the_report():
+    text = (GD / "README.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| Maintenance CLI (`scripts/maint.py`) |"))
+    assert "`audit`" in row
+    retrospective = text.split("\n### Retrospective\n")[1].split("\n### ")[0]
+    for needle in ("`Scaffolding`", "maint.py audit [--window N]", "scripts/maint.py audit", "(skills/ticket/references/maintenance.md#the-audit)"):
+        assert needle in retrospective, needle
+
+
+def test_the_root_claude_md_names_the_audit():
+    text = (GD.parents[1] / "CLAUDE.md").read_text(encoding="utf-8")
+    for needle in ("`audit`", "`scripts/gated_dev/audit/`", "`## Scaffolding`", "`docs/scaffolding-review.md`"):
+        assert needle in text, needle
+
+
+def test_the_description_names_the_audit():
+    description = json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["description"]
+    assert "changed nothing lately (maint.py audit), as suggestions only" in description
+
+
+def test_the_history_records_the_decisions_under_a_month():
+    text = HISTORY.read_text(encoding="utf-8")
+    assert "\n### Scaffolding audit (December 2026)\n" in text
+    notes = text.split("\n### Scaffolding audit (December 2026)\n")[1].split("\n### ")[0]
+    for needle in ("nothing is switched off", "per step", "Version 1", "`design.md`", "config proposals"):
+        assert needle in notes, needle

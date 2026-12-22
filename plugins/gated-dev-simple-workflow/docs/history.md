@@ -828,3 +828,22 @@ Decisions:
   command could not run.
 - **Property names are camelCase**, like `run.json`, which does not change.
 
+### Scaffolding audit (December 2026)
+
+Which stages, tiers and modes still change something: `maint.py audit`, and
+`## Scaffolding` in the retrospective report (see
+[The audit](../skills/ticket/references/maintenance.md#the-audit)). Decisions:
+
+- **Read-only.** The audit writes nothing and nothing is switched off. A
+  `no-effect` row is a suggestion that the developer judges.
+- **The window is per step.** It takes the newest tickets that ran a step until
+  they hold N runs, not the newest N tickets. So a step that stopped changing
+  anything is found, and a rare one is not judged on a run or two.
+- **Version 1 records are unknown.** They do not say how often a stage ran, so a
+  step whose window holds one is never `no-effect`. Missing data never counts as
+  zero.
+- **The design recommendation is read from `design.md`.** `run.json` does not
+  hold it, so the record keeps its version. Without the file the answer is
+  unknown.
+- **A suggestion that would lower a mode stays in the report.** The check of the
+  config proposals refuses it on purpose, and it is not loosened.

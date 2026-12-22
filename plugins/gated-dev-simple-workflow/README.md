@@ -17,7 +17,7 @@ What ships:
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
 | `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
-| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
+| Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review, and `audit`, what each stage, mode and tier changed lately; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -673,6 +673,16 @@ stage named under `## Guidance applied` (`guidance.applied`; a rule that no
 ticket applied in two consecutive windows becomes a removal candidate) and what
 happened to each ticket in the `retro.outcomeDays` days (default 14) after the
 merge (`run_record.py outcome`).
+
+The report's `Scaffolding` part names the stages, tiers and modes that changed
+nothing lately, each with a suggestion; nothing is switched off.
+`maint.py audit [--window N]` prints the numbers behind it from the run records
+on the base branch, and writes nothing. What its columns and results mean:
+[The audit](skills/ticket/references/maintenance.md#the-audit).
+
+```bash
+bash <plugin>/scripts/run.sh <plugin>/scripts/maint.py audit    # --window N: runs per step (default 10)
+```
 
 `/ticket` and `/ticket-flow` start it when it is due, without a stop: a failure
 is one warning line. What it may change: the report, the maintenance log, the
