@@ -1,0 +1,263 @@
+{
+  "version": 2,
+  "ticket": "GH-63",
+  "title": "Solid GitHub issue support as a ticket source (not only files and Jira)",
+  "baseBranch": "main",
+  "startedAt": "2026-12-22T13:09:37Z",
+  "completedAt": "2026-12-22T20:22:38Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "godzilla",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T4",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T5",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 4,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 2,
+      "minor": 2,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 2,
+      "critical": 0,
+      "important": 1,
+      "minor": 3,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 3,
+      "critical": 0,
+      "important": 1,
+      "minor": 4,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 4,
+      "critical": 0,
+      "important": 0,
+      "minor": 3,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 9,
+    "byStage": {
+      "dev": 1,
+      "plan": 1,
+      "review": 2,
+      "spec": 5
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-22T13:09:37Z",
+      "finishedAt": "2026-12-22T13:10:47Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "spec",
+      "round": 2,
+      "startedAt": "2026-12-22T13:22:34Z",
+      "finishedAt": "2026-12-22T13:23:28Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "spec",
+      "round": 3,
+      "startedAt": "2026-12-22T13:29:36Z",
+      "finishedAt": "2026-12-22T13:30:06Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-22T13:30:21Z",
+      "finishedAt": "2026-12-22T13:40:05Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-22T13:40:30Z",
+      "finishedAt": "2026-12-22T13:45:07Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-22T13:45:15Z",
+      "finishedAt": "2026-12-22T13:58:05Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-22T13:58:15Z",
+      "finishedAt": "2026-12-22T14:03:27Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 4,
+      "startedAt": "2026-12-22T14:03:38Z",
+      "finishedAt": "2026-12-22T14:07:48Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 5,
+      "startedAt": "2026-12-22T14:07:58Z",
+      "finishedAt": "2026-12-22T14:31:15Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 6,
+      "startedAt": "2026-12-22T15:03:22Z",
+      "finishedAt": "2026-12-22T15:05:47Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-22T15:22:07Z",
+      "finishedAt": "2026-12-22T15:39:47Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 1,
+      "startedAt": "2026-12-22T15:39:55Z",
+      "finishedAt": "2026-12-22T16:08:44Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 2,
+      "startedAt": "2026-12-22T16:08:56Z",
+      "finishedAt": "2026-12-22T16:21:01Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 2,
+      "startedAt": "2026-12-22T16:21:09Z",
+      "finishedAt": "2026-12-22T16:52:03Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 7,
+      "startedAt": "2026-12-22T16:52:25Z",
+      "finishedAt": "2026-12-22T19:17:49Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 3,
+      "startedAt": "2026-12-22T19:18:39Z",
+      "finishedAt": "2026-12-22T19:23:41Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 3,
+      "startedAt": "2026-12-22T19:36:44Z",
+      "finishedAt": "2026-12-22T19:59:16Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 4,
+      "startedAt": "2026-12-22T19:59:29Z",
+      "finishedAt": "2026-12-22T20:22:21Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "d7727e4294a6030d8db0931d07f186af14f29513",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.9.0"
+}

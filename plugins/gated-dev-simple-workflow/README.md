@@ -4,7 +4,8 @@
 one subagent per stage, in its own git worktree. The pipeline is file-based:
 by default the ticket is a Markdown file (`docs/tickets/<KEY>/ticket.md`), and
 every stage reads and writes files next to it. A project can **switch to Jira
-issues** instead (see [Jira](#jira)); the stages still work on files.
+or GitHub issues** instead (see [Jira](#jira) and
+[GitHub issues](#github-issues)); the stages still work on files.
 
 What ships:
 
@@ -13,7 +14,7 @@ What ships:
 | `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A further agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
 | `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claudemd-review). |
-| `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent) by launching a `/ticket` session for each. |
+| `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent; with GitHub, the sub-issues of an issue, a milestone or a label) by launching a `/ticket` session for each. |
 | `/ticket-init` skill, `ticket-bootstrap` agent | The cold-start bootstrap, once per project: seeds the stage-agent guidance and proposes config values from what the repository already holds, delivered as a PR. See [Bootstrap](#bootstrap-ticket-init). |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
@@ -35,7 +36,7 @@ re-enter any stage.
 
 ```mermaid
 flowchart TD
-    T["ticket.md<br/>(file, pasted text or Jira issue)"] --> K["Kickoff: worktree + branch<br/>KEY/slug"]
+    T["ticket.md<br/>(file, pasted text, Jira or GitHub issue)"] --> K["Kickoff: worktree + branch<br/>KEY/slug"]
     K --> S["ticket-spec agent<br/>writes spec.md"]
     S -->|"blocking questions"| Q1(["You answer"])
     Q1 --> S
@@ -143,11 +144,12 @@ sequenceDiagram
     end
 ```
 
-### With a Jira tracker
+### With a tracker
 
 When `tracker` is set in `.claude/gated-dev-simple-workflow/config.json`, the orchestrator (never the
-stage agents) uses the session's own Jira tools: it fetches the issue into
-`ticket.md` at kickoff and moves it forward at fixed events.
+stage agents) fetches the issue into `ticket.md` at kickoff and moves it forward
+at fixed events: with `jira` through the session's own Jira tools, with `github`
+through `gh`. The diagram shows the Jira statuses.
 
 ```mermaid
 flowchart LR
@@ -157,15 +159,18 @@ flowchart LR
 ```
 
 Each stage transition also posts a short `Pipeline:` comment. Statuses only
-move forward, and a failed Jira call after kickoff is a warning, not a stop.
+move forward, and a failed tracker call after kickoff is a warning, not a stop.
+With GitHub the steps set the issue's native status (In progress, In review,
+Done), and the merge also closes the issue; see [GitHub issues](#github-issues).
 
 ### Running many tickets: `/ticket-flow`
 
 `/ticket-flow [PARENT]` is a driver session for a set of tickets. By default
 they are the ticket files of `ticketsDir`; with a Jira tracker they are the
-subtasks of one Jira parent. It reads tickets and launches sessions; all
-writes stay in the launched `/ticket` sessions. The diagram shows the Jira
-flow; a file flow lists its candidates with `flow.py candidates` instead.
+subtasks of one Jira parent; with a GitHub tracker the sub-issues of an issue, a
+milestone or a label. It reads tickets and launches sessions; all writes stay in
+the launched `/ticket` sessions. The diagram shows the Jira flow; a file or
+GitHub flow lists its candidates with `flow.py candidates` instead.
 
 ```mermaid
 flowchart TD
@@ -242,8 +247,8 @@ limit) and the plan's verification passes, the run:
    the branch was created;
 3. pushes the merge commit to `<base>` with a plain push (never forced) and
    fast-forwards the local `<base>` when that is safe;
-4. closes as after a PR merge: Jira to Done, a notification, the worktree
-   removed, the branch kept.
+4. closes as after a PR merge: the tracker issue to Done (a GitHub issue is
+   also closed), a notification, the worktree removed, the branch kept.
 
 A light run is raised to medium so a review always runs first (R5). A merge
 conflict, a failing verification of the merge or a rejected push (a
@@ -342,6 +347,23 @@ parent. Pick rules, state and
 [known limits](skills/ticket/references/flow.md#known-limits):
 [flow.md](skills/ticket/references/flow.md). The `flow` settings:
 [config.md](skills/ticket/references/config.md#flow).
+
+**GitHub flow.** With a [GitHub tracker](#github-issues), `PARENT` names a set
+of issues of the repository of `origin`:
+
+```text
+/ticket-flow GH-12                          # the sub-issues of issue 12, in their order
+/ticket-flow milestone:Version 2 --once     # the issues of a milestone, by number
+/ticket-flow label:good first issue         # the issues with a label, by number
+```
+
+The other flags, slots, waiting, settings and state are as above; `flow.jql` is
+Jira only and an error here. The flow picks only issues opened by a repository
+owner, member or collaborator, with or without `autoApprovePlan`: anyone can
+open an issue on a public repository, and its title and body become the ticket
+the agents follow. Other issues are listed as not ready, without their title;
+`/ticket GH-<n>` started by hand still runs them. Every reason an issue is not
+ready: [flow.md](skills/ticket/references/flow.md#pick-github).
 
 ## Modes
 
@@ -453,6 +475,9 @@ merges into the base branch after review instead of opening a PR; see
 [Auto-merge](#auto-merge-no-pr). `autoResolveConflicts` (`false` by default)
 lets that merge resolve conflicts without asking.
 
+`tracker` (unset by default) takes the tickets from [Jira](#jira) or
+[GitHub issues](#github-issues) instead of hand-written files.
+
 The optional design stage has one key, `design` (with `autoApprove` among its
 sub-keys), and a model, `models.design` (`opus` by default):
 [config.md](skills/ticket/references/config.md#design).
@@ -515,7 +540,7 @@ Post "<KEY> merged" to the team channel with `mcp__chat__send_message`.
 Steps only add to the pipeline: they cannot skip a stop point, change what
 the stage agents get, or widen what the approved plan allows. A failing step
 is recorded as a warning and the run goes on (except at `intake`). With a
-[tracker](#jira), the rules run after the tracker step at each event and may
+tracker ([Jira](#jira) or [GitHub](#github-issues)), the rules run after the tracker step at each event and may
 not define `intake`. Details: `skills/ticket/SKILL.md` section 0a.
 
 ### Project guidance
@@ -557,8 +582,8 @@ sessions write guidance, each on its own branch: the
 
 ## Jira
 
-Off by default. Without `tracker` nothing in this section applies: `ticket.md`
-is the ticket and no Jira call is ever made.
+Off by default. Without a `jira` tracker nothing in this section applies and no
+Jira call is ever made.
 
 **Requirement:** a Jira MCP server or connector in the Claude Code session,
 with rights to read issues, list and apply transitions, comment and assign
@@ -595,6 +620,56 @@ names, `startFrom`, `site`, `baseFromParent` and every other key:
 [config.md](skills/ticket/references/config.md#tracker-jira); behaviour,
 failures included: [jira.md](skills/ticket/references/jira.md).
 
+## GitHub issues
+
+Off by default. With a `github` tracker the ticket is an issue of the GitHub
+repository of `origin`, with the key `GH-<n>`.
+
+**Requirement:** `gh`, installed, authenticated (`gh auth login`) for the host
+of `origin` and able to read that repository. No GitHub MCP server or
+connector, and no API tokens of its own. Without it, kickoff stops before
+creating anything.
+
+Minimal config in `.claude/gated-dev-simple-workflow/config.json`:
+
+```json
+{ "tracker": { "type": "github" } }
+```
+
+```text
+/ticket GH-12        # also /ticket 12, /ticket #12 or the URL of the issue
+```
+
+The run fetches the issue (title, body, type, labels, status, parent, "blocked
+by" issues, recent comments) into `ticket.md`. Relations are GitHub's sub-issues
+and issue dependencies. Only comments of repository owners, members and
+collaborators are copied, and the parent and the blockers are named with their
+title only when such a person of this repository opened them. There is no such
+check on the issue itself: a ticket you start by hand runs an issue by any
+author, so read it first. `/ticket-flow` is [stricter](#running-a-whole-parent).
+
+| When | Status moves | Only if the status is |
+| --- | --- | --- |
+| Kickoff | to In progress | in `startFrom` (default: category `backlog` or `planned` except `Draft`, or no status) |
+| PR opened or reused | to In review | In progress (or a `startFrom` status) |
+| PR merged, or auto-merged | to Done, and the issue is closed if still open | not already Done |
+
+The status is GitHub's **native issue status**, a public preview. GitHub
+silently ignores a status it cannot set (an unknown name, a missing permission,
+or where statuses are unavailable), so each write is read back, and one that did
+not stick is a warning while the run goes on. The pipeline sets no status
+labels and does not use GitHub Projects.
+
+What else lands on the issue: it is assigned to you at kickoff, and a short
+`Pipeline:` comment is posted at each stage transition (set `assign` or
+`comments` to `false` to turn either off). The PR body carries `Closes #<n>`,
+with the repository in front of `#` when the PR goes to another one (a fork).
+
+The stage agents never call GitHub and read only `ticket.md`. Other status names
+(`statuses`), `startFrom`, `baseFromParent` and every other key:
+[config.md](skills/ticket/references/config.md#tracker-github); behaviour,
+failures included: [github.md](skills/ticket/references/github.md).
+
 ## Launching several tickets
 
 `/gated-dev-simple-workflow:launch` (or the script directly) opens one new
@@ -616,7 +691,7 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals       
 | New ticket, Orca, repo registered in Orca | A new Orca worktree on `<KEY>/<slug>` (base: front matter `base:`, `baseBranch`, `origin/HEAD`, `main`), with `ticket.md` and `.claude/settings.local.json` copied in; the session adopts it |
 | New ticket, iTerm2 (or a repo Orca does not know) | The main checkout; the session creates its worktree |
 | New ticket without `ticket.md`, `orchestratorRules` set | The main checkout; the session's `intake` rules write the ticket, then it creates its worktree |
-| New Jira key without `ticket.md` (`tracker` set) | The main checkout, titled with the plain key; the session fetches the issue and writes `ticket.md`, then creates its worktree |
+| New issue key (Jira, or `GH-<n>`) without `ticket.md` (`tracker` set) | The main checkout, titled with the plain key; the session fetches the issue and writes `ticket.md`, then creates its worktree |
 | Ticket with a run | Its worktree, with `/ticket <KEY> --resume` (for a finished run, `stage: done`, that restarts the PR watch) |
 
 Sessions are named `<KEY> · <title>` (`<KEY> resume · <title>`) and get
@@ -1010,48 +1085,9 @@ findings.
 The decisions behind each feature, and what was tried before them, are in
 [docs/history.md](docs/history.md). Read it before you change the plugin.
 
-### Cold-start bootstrap (December 2026)
-
-A fresh install had no guidance until the first retrospective, which came after
-ten finished tickets. Decisions:
-
-- **Scripts decide, the agent proposes.** The due rule, the collection of the
-  merged PRs, the check of the result and the writing of config values are
-  scripts with tests; `ticket-bootstrap` only reads and proposes, and the skill
-  launches, delivers and asks.
-- **A third maintenance kind, not a second mechanism.** `bootstrap` uses the
-  same launcher, log, state and refusals. It runs once: only the committed log
-  says that it ran, so a PR closed without a merge does not block a new run.
-- **A new origin.** `(bootstrap: <path or #PR>, ...)` names the evidence.
-  `guidance.py check` tests its format only, so a file moved later is no problem
-  at a ticket kickoff; whether the evidence exists is checked by the session's
-  `check --bootstrap`.
-- **Always a PR.** Nothing has tested these rules yet, so the run never merges
-  into the base branch, whatever `autoMerge` or `retro.autoApply` say.
-- **PR text is untrusted.** On a public repository anyone can comment, and the
-  text reaches an agent that writes rules for later agents. It is marked as
-  data, an outsider's comment is never the only evidence, the two commands for
-  the config never come from PR text, the forbidden list runs on every new rule,
-  and the result is only a PR. The list catches obvious wording only, so the
-  developer's review is the real safeguard. No author name is collected.
-- **Config needs a choice.** The question comes after the PR exists, and only
-  the selected keys are written; the report records what was proposed, not what
-  was applied.
-- **The first retrospective after `retro.firstAfter` tickets (3).** This changes
-  existing installs: a project without a retrospective entry gets its first one
-  after 3 tickets instead of 10, and one with `retro.every` 1 or 2 waits for 3
-  unless it sets `firstAfter`.
-- **The retrospective owns bootstrap rules.** It may change or remove them like
-  its own, so a seeded rule that does not help goes away.
-- **A hint, not a start.** `/ticket` and `/ticket-flow` name `/ticket-init` in
-  one line; nothing starts a bootstrap by itself.
-- **Limits.** A headless run records no launch, so two parallel starts in plain
-  terminals are not refused as running. `gh pr list` picks by creation date, so
-  the PRs read are the most recently created merged ones.
-
 ## Requirements
 
-`git`, and `gh` (authenticated) for the PR; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook; optional `notify-send` (Linux) for notifications (silent without Python).
+`git`, and `gh` (authenticated) for the PR and for a GitHub tracker; `orca` when running in Orca; **Python >= 3.14** (standard library only) for the launcher, the PR watcher and the notification hook; optional `notify-send` (Linux) for notifications (silent without Python).
 
 `scripts/run.sh` looks for the interpreter in this order and takes the first that is 3.14 or newer: `GATE_INFRA_PYTHON` (when set it is the only candidate), `<main checkout>/.gep-sw-venv/bin/python`, `python3.14`, `python3`. A Python older than 3.14 is skipped. Simplest, with [`uv`](https://docs.astral.sh/uv/) (0.8 or newer) installed:
 

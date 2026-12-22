@@ -47,7 +47,8 @@ class LaunchCli:
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
 
-      KEY...            tickets to open (<ticketsDir>/<KEY>/ticket.md, or a Jira key when "tracker" is configured)
+      KEY...            tickets to open (<ticketsDir>/<KEY>/ticket.md, or an issue key when "tracker" is
+                        configured: a Jira key, or GH-<n> for GitHub)
       --all             every ticket file in the main checkout that has no run yet
       --dry-run         print what would be opened; run nothing
       --remote-control  start each session with --remote-control (default: config remoteControl, true)

@@ -234,4 +234,4 @@ def test_plugin_json_and_catalog_name_the_bootstrap_and_agree():
 def test_the_new_text_uses_neutral_keys():
     for name, text in {"README.md": README, "maintenance.md": MAINTENANCE, "guidance.md": GUIDANCE, "config.md": CONFIG, "flow.md": FLOW}.items():
         for key in re.findall(r"\b[A-Z]{2,}-\d+\b", text):
-            assert key.rsplit("-", 1)[0] in {"PROJ", "EXP", "UTF", "ISO", "SHA"}, (name, key)
+            assert key.rsplit("-", 1)[0] in {"PROJ", "EXP", "GH", "UTF", "ISO", "SHA"}, (name, key)

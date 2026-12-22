@@ -47,7 +47,7 @@ Full description, diagrams and configuration:
 ### Gated Dev Workflow: from ticket to pull request
 
 Plugin `gated-dev-simple-workflow`. A ticket-to-PR pipeline. `/ticket <KEY>`
-takes one ticket (a Markdown file, or a Jira issue) and drives it through **spec → plan → dev → review → PR**,
+takes one ticket (a Markdown file, or a Jira or GitHub issue) and drives it through **spec → plan → dev → review → PR**,
 with one subagent per stage, in a git worktree of its own (plain git, Orca or
 iTerm2).
 
@@ -63,6 +63,9 @@ iTerm2).
 - Optional Jira tracker: fetches the issue and moves it To Do → In Progress
   → In Review → Done; `/ticket-flow <PARENT>` then works through the
   subtasks of a Jira parent.
+- Optional GitHub tracker: fetches the issue with `gh`, sets its status and
+  closes it after the merge; `/ticket-flow` then works through the sub-issues
+  of an issue, a milestone or a label.
 - A launcher opens one session per ticket, with desktop notifications when a
   session needs you. Projects can add their own steps at fixed events.
 - Needs `git`, `gh` and Python >= 3.14.
