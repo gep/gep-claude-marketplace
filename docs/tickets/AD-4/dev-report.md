@@ -65,3 +65,52 @@ Deviations from the plan: none. Choices where the plan leaves it open:
 ## Guidance applied
 
 None
+
+## Task T4
+
+Documentation.
+
+- Step 7 (references): 2cc0e84. Check: `-k "docs or skill"`, 253 passed; `uv run ruff check .` clean.
+- Step 8 (README, CLAUDE.md and descriptions): dfe8df9 and dc55b21. Check: `-k "docs"`, 75 passed; `claude plugin validate .` passed; no `"version"` line changed against the merge base.
+
+Choices where the plan leaves it open:
+
+- `CLAUDE.md` has a bullet of its own for the config proposals, next to the retrospective bullet, which now names the proposals file as a path the check allows.
+- The README also names the question under "Usage" and the proposals in the agents table.
+
+## Steps done
+
+| Step | Commit |
+| --- | --- |
+| 1. Proposal model | d0685fa |
+| 2. The retrospective check covers the proposals file | 57fc331 |
+| 3. Local settings, answers and pending proposals | 0229527 |
+| 4. `launch.py --apply-proposals` | 260f343 |
+| 5. Retrospective agent and session | 1221f48 |
+| 6. The question in `/ticket` and `/ticket-flow` | cd2b468 |
+| 7. References | 2cc0e84 |
+| 8. README, CLAUDE.md and descriptions | dfe8df9, dc55b21 |
+
+## Verification
+
+Run at dc55b21.
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest`: 3185 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: exit 0.
+
+The first full run, at dfe8df9, failed one test, `test_documented_invocations_run`: it runs every `launch.py` line of the README with `--dry-run`, and the `--accept <id>` example cannot run like that. dc55b21 moves the answer options from the code block into prose (fix attempt 1 of 2). No test was changed for it.
+
+## Deviations from the plan
+
+None in behaviour. The check of step 8 compared the version lines with the merge base instead of `origin/main`, which has moved past the branch point and carries newer versions.
+
+## Open points for the review
+
+- **The reviewer fence after the merge with `origin/main`.** A change that landed there meanwhile (GH-73) narrowed the fence of `/ticket` section 8 from the whole `<workflowDir>` to `guidance/`, `maint/`, `retro/` and `claude-md/`. `<workflowDir>/config-proposals.json` is in none of them, so after the merge a ticket branch that changes it would be reviewed like any other file and not named as a critical finding. Entries are still checked again and need the developer's answer. Adding the file to the fence is not in this plan and was not done.
+- **Merge conflicts.** A trial merge with `origin/main` conflicts only in `plugin.json` and `.claude-plugin/marketplace.json`, where the version line of `main` sits next to the description changed here: keep the version of `main` and the description of this branch. The verification ran on this branch, not on the merged result.
+
+## Guidance applied
+
+None
