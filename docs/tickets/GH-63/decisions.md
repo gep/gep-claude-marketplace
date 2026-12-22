@@ -39,3 +39,8 @@
 
 - Question: origin/main moved again and conflicts in 4 files before review round 3; how to handle it?
 - Answer: Orchestrator, applying the developer's decision of 2026-12-22T15:03:22Z: merge origin/main into the ticket branch with a godzilla dev agent, verify, then review the merged result.
+
+## 2026-12-22T19:36:44Z (review)
+
+- Question: Review round 3 still asks for changes (1 important, 4 minor); how to proceed?
+- Answer: One more round that fixes the important finding and all four minor findings of review.md, then review again.
