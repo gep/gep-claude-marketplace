@@ -119,3 +119,27 @@ Notes for later tasks and the review:
 ## Guidance applied
 
 None
+
+## Task T5
+
+Triggers and the retrospective.
+
+Steps done:
+
+- Step 10 (the trigger line): 6aea240
+- Step 11 (the retrospective treats bootstrap rules as its own): 371c7f2
+
+Checks:
+
+- Step 10 check (`test_ticket_init_triggers.py`, `test_retro_skill.py`, `test_retro_triggers.py`, `test_claude_md_review_skill.py`, `test_first_use_python.py`): 146 passed.
+- Step 11 check (`env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`): 2308 passed.
+- `uv run ruff check .`: passed.
+- A first full run before the edits was stopped unfinished, because it already picked up the new failing tests.
+
+Deviations from the plan:
+
+- None. The hint of `/ticket-flow` also runs with `--dry-run`: the step excludes only `--status`, `--skip` and `--retry`, and the check is read-only apart from the fetch that the retrospective check of a dry run already does.
+
+## Guidance applied
+
+None
