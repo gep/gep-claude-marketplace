@@ -61,3 +61,30 @@ None
 ## Guidance applied
 
 None
+
+## Task T3
+
+### Steps done
+
+- Step 7 (sending once, and `run_record.py telemetry`): `d4c53f8`
+
+### Checks
+
+- Step 7 check (`test_telemetry_run_cli.py`, `test_run_record.py`, `test_run_record_outcome.py`, with `test_one_class_per_file.py`): 305 passed.
+- `uv run pytest plugins/gated-dev-simple-workflow` after step 7: 2238 passed.
+- `uv run ruff check .`: passed.
+
+### Deviations from the plan
+
+- `Telemetry.send` also catches `UnicodeError`, beyond the exceptions the plan lists: a guidance file that is not UTF-8 then gives the one warning and exit 0 instead of a traceback after the marker was claimed.
+
+### Notes for later tasks
+
+- `Telemetry.skipped(reason)` returns the `skipped` result. `send` prints nothing: the CLI writes the `warning:` line on `failed`.
+- The marker directory is `GitCommonDir(root, run, TelemetryError).join("gated-dev", "telemetry")`.
+- `TelemetryProject.run` runs processes in the isolated git environment; `RecordingSink(failure)` is passed as an object, `FailingSink` as the class.
+- A failed send has this stderr line: `warning: telemetry not sent: <reason>`.
+
+## Guidance applied
+
+None
