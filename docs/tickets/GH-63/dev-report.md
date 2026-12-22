@@ -94,3 +94,46 @@ Deviations from the plan: none in approach or files. Choices where the plan was 
 ## Guidance applied
 
 None
+
+## Steps done
+
+| Step | What | Commit |
+| --- | --- | --- |
+| 1 | Tracker config with a type `github` | `a12a6db` |
+| 2 | Launcher messages name the configured tracker | `842b407` |
+| 3 | GitHub flow names, state file stem, repository of `origin` | `6d775ce` |
+| 4 | `GithubIssues` and `GithubCandidates` | `f073663` |
+| 5 | GitHub flow in `flow.py` | `f8d33f5` |
+| 6 | Reference `github.md` | `a02d6e5` |
+| 7 | `/ticket` uses the tracker reference of the configured type | `4162d51` |
+| 8 | `/ticket-flow` and `/launch` skills, `flow.md` | `a50321f` |
+| 9 | `config.md`, `pipeline-spec.md`, `modes.md` | `1d877e2` |
+| 10 | READMEs, plugin and catalog descriptions, `CLAUDE.md` | `ba8ea14` |
+
+## Verification
+
+Run after step 10, on `ba8ea14`.
+
+| Command | Result |
+| --- | --- |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow` | 2232 passed |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest` | 3078 passed, 1 skipped, 64 deselected |
+| `uv run ruff check .` | passed |
+| `jq . .claude-plugin/marketplace.json` | passed |
+| `claude plugin validate .` | passed |
+
+Not run: the manual acceptance step (one `/ticket GH-<n>` and one `/ticket-flow label:<name> --dry-run` in a sandbox repository). Nothing was written to GitHub.
+
+## Deviations from the plan
+
+None in approach or files.
+
+- The version check of step 10 (`git diff origin/main -- '*.json' | grep '"version"'`) does print lines, because `origin/main` got newer releases after the branch point. Against the merge base no `version` line is added or removed: this branch changes no version.
+- The README leaves out the point about private organisation membership and `author_association`: a search of the GitHub documentation did not confirm it (still unverified either way).
+- Two README headings were reworded to cover both trackers: "With a tracker" and "Files by default, a tracker optional".
+
+For the delivery: `origin/main` moved after the branch point. A dry-run merge (`git merge-tree`, nothing changed) reports conflicts in `.claude-plugin/marketplace.json`, `CLAUDE.md`, and under `plugins/gated-dev-simple-workflow/` in `.claude-plugin/plugin.json`, `README.md`, `scripts/gated_dev/launch/ticket_project.py`, `skills/ticket-flow/SKILL.md`, `skills/ticket/SKILL.md` and `skills/ticket/references/config.md`. The verification above does not cover a merged result.
+
+## Guidance applied
+
+None
