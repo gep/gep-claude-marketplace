@@ -110,6 +110,41 @@ unexpected heading, text outside a rule, unknown file name, unreadable file.
 one comment line that shows the rule format, and prints
 `{"created": "<workflowDir>/guidance/<role>.md"}` for each. It never changes
 an existing file. A freshly created file passes `check` and holds no rules.
+When it created a file, it also prints the next step on stderr.
+
+### From init to the base branch
+
+The files `init` creates are ordinary uncommitted files of the checkout it ran
+in. A ticket reads the copy in its own worktree, which starts from the base
+branch, so guidance counts only once it is on the base branch. Bring it there
+on a branch of its own, outside a ticket run. In the main checkout, with
+`<base>` the base branch (`baseBranch`, by default the default branch of
+`origin`):
+
+```bash
+git fetch origin <base>
+git switch --no-track -c docs/guidance-files origin/<base>
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" init
+git add -- <workflowDir>/guidance
+git commit -m "docs: add the guidance files of the stage agents" -- <workflowDir>/guidance
+git push -u origin docs/guidance-files
+gh pr create --base <base> --fill
+```
+
+- When `init` already ran, the new files move to the branch with `git switch`,
+  and running `init` again changes nothing. Other uncommitted changes stay
+  uncommitted.
+- Rules can be written before the commit (origin `(manual)`); run `check`
+  first. Files without rules may be merged too and filled later by hand or by a
+  retrospective.
+- `git switch -` returns to the earlier branch. Tickets started after the merge
+  use the files; a running ticket does not.
+- Do not do this in a ticket worktree: there a change in `guidance/` is a
+  critical review finding ([below](#stage-agents-never-write-guidance)).
+- A later change by hand takes the same way, without `init`.
+- To have the first rules proposed from the repository instead of writing them,
+  use `/ticket-init`, which opens its own PR
+  ([below](#the-bootstrap-writes-guidance)).
 
 ## How the orchestrator uses it
 
@@ -177,7 +212,8 @@ ticket's deliverable may go anywhere else, also directly under `<workflowDir>` (
 `docs/workflow/<name>.md`); it is reviewed like any other file and needs no H5
 accept.
 
-Change guidance by hand on the base branch, outside a ticket run; inside a
+Change guidance by hand outside a ticket run, on a branch of its own
+([From init to the base branch](#from-init-to-the-base-branch)); inside a
 run such a change is a critical finding like any other (H5 lets the developer
 accept it).
 
