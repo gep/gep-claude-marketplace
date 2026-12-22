@@ -584,6 +584,45 @@ def test_corpus_of_bootstrap_is_a_usage_error_that_says_why(h):
     assert (code, docs[0]["outcome"], docs[0]["message"]) == (2, "usage", "corpus: the bootstrap kind has no ticket window")
 
 
+# --- merged-prs -------------------------------------------------------------------------
+
+
+def test_merged_prs_prints_one_document_for_the_base_branch_with_the_configured_limit(h):
+    h.config({"bootstrap": {"prs": 5}})
+    calls = []
+
+    def gh(cmd, args, *, cwd=None):
+        calls.append(args)
+        if args[0] == "api":
+            return ""
+        return json.dumps([{"number": 7, "title": "feat: x", "url": PR, "mergedAt": "2026-11-01T10:00:00Z", "body": "", "reviews": [], "comments": []}])
+
+    h.gh = gh
+    code, docs, out = h.run("merged-prs", "--cwd", str(h.repo.root))
+    assert (code, len(out)) == (0, 1), docs
+    assert docs[0] == {
+        "command": "merged-prs",
+        "available": True,
+        "baseRef": "origin/main",
+        "limit": 5,
+        "prs": [{"number": 7, "title": "feat: x", "url": PR, "mergedAt": "2026-11-01T10:00:00Z", "body": "", "comments": []}],
+    }
+    assert calls[0][4:8] == ["--base", "main", "--limit", "5"]
+    assert h.err == []
+
+
+def test_merged_prs_without_a_working_gh_exits_0_with_one_warning_and_writes_nothing(h):
+    before = h.repo.git("status", "--porcelain")
+    code, docs, out = h.run("merged-prs", "--cwd", str(h.repo.root))  # the fake gh fails
+    assert (code, len(out)) == (0, 1)
+    assert (docs[0]["available"], docs[0]["prs"], docs[0]["limit"]) == (False, [], 30)
+    assert len(h.err) == 1
+    assert h.err[0].startswith("warning: ")
+    assert not (h.repo.root / ".claude").exists()
+    assert not (h.repo.root / ".git" / "gated-dev").exists()
+    assert h.repo.git("status", "--porcelain") == before
+
+
 # --- usage ---------------------------------------------------------------------------
 
 REPORT = ["--report", "retro/retro-1.md"]
@@ -633,6 +672,8 @@ REPORT = ["--report", "retro/retro-1.md"]
         ["record", "--kind", "bootstrap", "--report", "r.md", "--changed", "CLAUDE.md"],
         ["record", "--kind", "bootstrap", "--report", "r.md", "--report-only"],
         ["record", "--kind", "bootstrap", "--report", "r.md", "--n", "1"],
+        ["merged-prs", "--kind", "bootstrap"],
+        ["merged-prs", "--limit", "5"],
     ],
 )
 def test_usage_errors_exit_2(h, argv):

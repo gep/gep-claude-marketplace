@@ -7,10 +7,12 @@
     maint.py pr --kind K --url URL
     maint.py status
     maint.py check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
+    maint.py merged-prs
 
 Every command prints JSON on stdout (diagnostics go to stderr): `due` and `status` one line per kind, the others one
 document. Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}` and exit 1.
 `check-claude-md` exits 1 with `{"outcome": "rejected"}` when the review's change breaks a rule; it writes nothing.
+`merged-prs` writes nothing and exits 0 also when `gh` cannot answer.
 """
 
 import json
@@ -35,6 +37,7 @@ from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.maint_kinds import MaintKinds
 from gated_dev.maint.maint_log import MaintLog
 from gated_dev.maint.maint_state import MaintState
+from gated_dev.maint.merged_prs import MergedPrs
 from gated_dev.maint.ticket_corpus import TicketCorpus
 from gated_dev.process_runner import ProcessRunner
 from gated_dev.watch.pr_client import PrClient
@@ -43,7 +46,7 @@ from gated_dev.watch.pr_client import PrClient
 class MaintCli:
     """Parses the arguments and runs one maintenance command."""
 
-    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md")
+    COMMANDS = ("due", "corpus", "record", "finish", "pr", "status", "check-claude-md", "merged-prs")
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
         "--kind": "kind",
         "--from": "from",
@@ -68,6 +71,7 @@ class MaintCli:
         "pr": frozenset(("kind", "url", "cwd")),
         "status": frozenset(("cwd",)),
         "check-claude-md": frozenset(("report", "budget", "baseCommit", "cwd")),
+        "merged-prs": frozenset(("cwd",)),
     }
     REQUIRED: ClassVar[dict[str, tuple[str, ...]]] = {
         "corpus": ("kind",),
@@ -100,6 +104,8 @@ class MaintCli:
     check-claude-md [--report PATH] [--budget N] [--base-commit SHA]
                                              check the CLAUDE.md review's change in this worktree against the merge
                                              base with origin/<base> (or --base-commit); exit 1 when rejected
+    merged-prs                               the last bootstrap.prs pull requests merged into <base>, with their review
+                                             comments; without a working gh: available false, one warning, exit 0
 
       --kind K          retro, claude-md or bootstrap
       --fetch           (due) run git fetch origin <base> first; a failure only warns on stderr
@@ -230,6 +236,8 @@ class MaintCli:
         base = BaseBranch(self.root, self.run, project.resolve_base(ticket={}, config=config))
         if command == "check-claude-md":
             return self._check_claude_md(base, config, opts, cwd)
+        if command == "merged-prs":
+            return self._merged_prs(base, config)
         state = MaintState(directory=GitCommonDir(self.root, self.run, MaintError).join("gated-dev", "maint"), now=self.now, is_alive=self.is_alive)
         if command == "pr":
             return self._pr(state, opts)
@@ -356,6 +364,12 @@ class MaintCli:
             }
         )
         return 0 if result["outcome"] == "ok" else 1
+
+    def _merged_prs(self, base: BaseBranch, config: Mapping[str, Any]) -> int:
+        limit = config["bootstrap"]["prs"]
+        found = MergedPrs(self.root, self.gh_run, self.err).read(base.name, limit)
+        self._emit({"command": "merged-prs", "available": found["available"], "baseRef": base.ref, "limit": limit, "prs": found["prs"]})
+        return 0
 
     def _record(self, state: MaintState, base: BaseBranch, config: Mapping[str, Any], opts: Mapping[str, Any], cwd: str) -> int:
         kind = opts["kind"]
