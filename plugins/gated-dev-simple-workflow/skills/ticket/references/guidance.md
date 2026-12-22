@@ -165,10 +165,16 @@ ticket:
 - after the spec, plan and review stages the scope check fails on any path
   outside the ticket directory, `<workflowDir>` included (SKILL.md section 4);
 - before each review the orchestrator runs
-  `git -C <wt> diff --name-only <BASE_REF>...HEAD -- <workflowDir>`; when it
-  prints anything, the reviewer prompt gets `WORKFLOW_DIR=<workflowDir>` and
-  the reviewer names every changed path there as a `## Critical` finding
-  (SKILL.md section 8).
+  `git -C <wt> diff --name-only --no-renames <BASE_REF>...HEAD -- <workflowDir>/guidance <workflowDir>/maint <workflowDir>/retro <workflowDir>/claude-md <workflowDir>/bootstrap`;
+  when it prints anything, the reviewer prompt gets
+  `WORKFLOW_DIR=<workflowDir>` and the reviewer names every path it prints as
+  a `## Critical` finding (SKILL.md section 8).
+
+The fence covers `guidance/` and the outputs of the maintenance sessions
+(`maint/`, `retro/`, `claude-md/`, `bootstrap/`). A report that is a ticket's deliverable may
+go anywhere else, also directly under `<workflowDir>` (for example
+`docs/workflow/<name>.md`); it is reviewed like any other file and needs no H5
+accept.
 
 Change guidance by hand on the base branch, outside a ticket run; inside a
 run such a change is a critical finding like any other (H5 lets the developer

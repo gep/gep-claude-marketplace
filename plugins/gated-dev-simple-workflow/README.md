@@ -590,9 +590,12 @@ an approval gate, change the agent's final line or widen its scope is ignored
 and named under `## Guidance not applied`; every stage file also ends with
 `## Guidance applied`, the ids of the rules that changed what the agent did (or
 `None`), which the run record collects. Stage agents never write guidance:
-a changed path under `workflowDir` fails the scope check or, in the branch, is
-a critical review finding. Only two maintenance sessions write guidance, each
-on its own branch: the [bootstrap](#bootstrap-ticket-init), once, and the
+in a read-only stage any changed path under `workflowDir` fails the scope
+check; in the branch, a changed path in its `guidance/`, `maint/`, `retro/`,
+`claude-md/` or `bootstrap/` directory is a critical review finding; any other
+file there, such as a report the ticket asks for, is reviewed normally. Only
+two maintenance sessions write guidance, each on its own branch: the
+[bootstrap](#bootstrap-ticket-init), once, and the
 [retrospective](#retrospective). Format, limits and the orchestrator side:
 [`skills/ticket/references/guidance.md`](skills/ticket/references/guidance.md).
 
@@ -927,6 +930,11 @@ The planner lists the calls its steps need that it judges likely to need
 approval in the plan's `## Gated operations` table (columns `Command` and
 `Reason`); you see that table at plan approval. The list is the planner's own
 judgement; whether a call really asks is decided by the gate when it runs.
+
+Stage files are committed, so they should hold no machine-local absolute path:
+the planner writes `<WORKTREE>` or repo-relative paths in `plan.md`, and the
+reviewer reports `/Users/` and `/home/` paths in the ticket's stage files as
+findings.
 
 ## Design decisions and history
 
@@ -1402,8 +1410,10 @@ forking the plugin. Decisions:
   `## Guidance not applied`. Guidance can add rules, never weaken a stop.
 - **Stage agents never write there.** The scope check fails on a change under
   `workflowDir`. The reviewer cannot read the local config, so the orchestrator
-  passes `WORKFLOW_DIR=` to it, only when the branch changes that directory,
-  and the reviewer names each such path as a critical finding.
+  passes `WORKFLOW_DIR=` to it, only when the branch changes `guidance/`,
+  `maint/`, `retro/`, `claude-md/` or `bootstrap/`, and the reviewer names each
+  such path as a critical finding. At first the fence was the whole directory, so a report a
+  ticket had to write there could pass only through an H5 accept.
 - **Nothing writes guidance automatically yet.** The rule ids and the origin
   `(retro-<n>: KEY, ...)` leave room for a later retrospective stage; for now
   every rule is written by hand.

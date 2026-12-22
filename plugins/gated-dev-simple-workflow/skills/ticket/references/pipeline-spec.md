@@ -147,8 +147,9 @@ file is not used in the run. Every stage prompt then carries
 `PROJECT_GUIDANCE=<abs path>` when the file of the stage's role (`spec`,
 `design`, `plan`, `dev` for every dev tier and mode, `review`) is usable; otherwise the
 line is absent. The reviewer prompt carries `WORKFLOW_DIR=<workflowDir>` when
-the branch changes files there, and the reviewer names each such path as a
-critical finding.
+the branch changes files in its `guidance/`, `maint/`, `retro/`,
+`claude-md/` or `bootstrap/` directory, and the reviewer names each such path as a critical
+finding.
 
 First-use hint: at the start of a new run (not for `--resume`, `--status` or
 `--address-review`), when the worktree has no guidance directory, the

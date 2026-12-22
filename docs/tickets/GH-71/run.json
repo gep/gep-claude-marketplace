@@ -1,0 +1,87 @@
+{
+  "version": 2,
+  "ticket": "GH-71",
+  "title": "A committed plan holds machine-local absolute paths and nothing stops that in a public repo",
+  "baseBranch": "main",
+  "startedAt": "2026-12-21T22:30:02Z",
+  "completedAt": "2026-12-21T23:17:17Z",
+  "mode": "medium",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "pawn",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "pawn"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 1,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 0,
+      "minor": 3,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 1,
+    "byStage": {
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-21T22:30:02Z",
+      "finishedAt": "2026-12-21T22:34:03Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-21T22:34:12Z",
+      "finishedAt": "2026-12-21T23:04:29Z",
+      "model": "haiku",
+      "tier": "pawn",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-21T23:04:40Z",
+      "finishedAt": "2026-12-21T23:05:55Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "d7727e4294a6030d8db0931d07f186af14f29513",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.9.0"
+}

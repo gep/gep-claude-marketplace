@@ -210,10 +210,10 @@ The steps only edit files in the worktree, commit locally and run local tests an
 ## Verification
 
 ```bash
-cd /Users/gep/orca/workspaces/gep-claude-marketplace/ad-3-richer-run-record-stage-timing-cost-rule && jq . .claude-plugin/marketplace.json
-cd /Users/gep/orca/workspaces/gep-claude-marketplace/ad-3-richer-run-record-stage-timing-cost-rule && claude plugin validate .
-cd /Users/gep/orca/workspaces/gep-claude-marketplace/ad-3-richer-run-record-stage-timing-cost-rule && env -u TYPESAFE_API_KEY uv run pytest
-cd /Users/gep/orca/workspaces/gep-claude-marketplace/ad-3-richer-run-record-stage-timing-cost-rule && uv run ruff check .
+cd <WORKTREE> && jq . .claude-plugin/marketplace.json
+cd <WORKTREE> && claude plugin validate .
+cd <WORKTREE> && env -u TYPESAFE_API_KEY uv run pytest
+cd <WORKTREE> && uv run ruff check .
 ```
 
 ## Risks
