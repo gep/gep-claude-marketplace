@@ -7,7 +7,7 @@ import pytest
 
 from gated_dev.maint.config_proposal import ConfigProposal
 from gated_dev.maint.maint_log import MaintLog
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 
 REPO = GD.parents[1]
 REFERENCES = GD / "skills" / "ticket" / "references"
@@ -207,8 +207,8 @@ def test_the_readme_config_and_maintenance_paragraphs_cover_three_kinds():
     assert "`retro.firstAfter`" in _flat(_section(README, "### Retrospective"))
 
 
-def test_the_readme_history_entry_names_a_month_and_the_decisions():
-    history = _flat(_section(README, "### Cold-start bootstrap (December 2026)"))
+def test_the_history_entry_names_a_month_and_the_decisions():
+    history = _flat(_section(HISTORY.read_text(encoding="utf-8"), "### Cold-start bootstrap (December 2026)"))
     for needle in ("`retro.firstAfter`", "PR", "`(bootstrap: ", "committed"):
         assert needle in history, needle
 

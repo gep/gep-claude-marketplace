@@ -3,7 +3,7 @@
 import json
 import re
 
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 
 REFERENCES = GD / "skills" / "ticket" / "references"
 ROOT = GD.parents[1]
@@ -132,7 +132,7 @@ def test_modes_say_conflict_resolution_is_the_same_in_every_mode():
     assert "light mode resolves without asking" in section
 
 
-# The plugin README, CLAUDE.md, the root README and the descriptions
+# The plugin README and its history, CLAUDE.md, the root README and the descriptions
 
 
 def test_readme_component_table():
@@ -177,8 +177,8 @@ def test_readme_state_and_configuration_name_the_field_and_both_keys():
         assert needle in configuration, needle
 
 
-def test_readme_records_the_decisions():
-    section = Doc(README).section("PR conflict resolution (December 2026)", level=3)
+def test_history_records_the_decisions():
+    section = Doc(HISTORY).section("PR conflict resolution (December 2026)", level=3)
     words = " ".join(section.split())
     for needle in (
         "On by default",

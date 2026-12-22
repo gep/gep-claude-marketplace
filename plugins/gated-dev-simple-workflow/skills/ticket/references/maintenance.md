@@ -9,7 +9,8 @@ window, a committed **log** and a local **state** of past runs, the
 and, in [The CLAUDE.md review](#the-claudemd-review), what the `claude-md` kind
 does, in [the retrospective session](#retrospective-session) what the
 `retro` kind does, and in [the bootstrap session](#bootstrap-session) what the
-`bootstrap` kind does. Nothing here runs by
+`bootstrap` kind does. [The audit](#the-audit) says which
+steps of the pipeline changed something lately. Nothing here runs by
 itself: [Scheduling](#scheduling) says what starts a session. The
 deterministic part is `scripts/maint.py` and `scripts/gated_dev/maint/`; the
 launch is `launch.py --maint KIND`. The stage agents never read this file.
@@ -160,7 +161,8 @@ usage error.
 
 Started as `bash scripts/run.sh scripts/maint.py <command> [options]` (plugin
 root), from any directory inside the repository (`--cwd DIR` picks one). JSON
-lines on stdout, diagnostics on stderr. Exit 0; exit 1 with
+lines on stdout (`audit` prints a Markdown table instead), diagnostics on
+stderr. Exit 0; exit 1 with
 `{"outcome": "error", "message": ...}` (invalid log, unknown commit, busy
 lock, git failure); exit 2 with `{"outcome": "usage", "message": ...}` (no or
 unknown command, unknown kind, missing or inapplicable option, bad value).
@@ -174,15 +176,74 @@ unknown command, unknown kind, missing or inapplicable option, bad value).
 | `pr --kind K --url URL` | Remembers the PR of the current run (the entry must be committed before the PR exists, so `record` cannot take the URL). | `command`, `kind`, `prUrl`. |
 | `check-claude-md [--report PATH] [--budget N] [--base-commit SHA]` | The deterministic check of a CLAUDE.md review, see [The CLAUDE.md review](#the-claudemd-review). Exit 0 for `ok`, 1 for `rejected` or an error. | One document: `outcome` (`ok`, `rejected`), `baseRef`, `baseCommit`, `budget`, `targets`, `missingTargets`, `changed`, `changedTargets`, `problems` (`file`, `reason`, `detail`), `report` (`path`, `missingSections`) and `prBody`. |
 | `status` | One line per kind. | `kind`, `enabled`, `log` (last entry), `state` (`launch`, `finished`, `covered`, `prUrl`), `running`, `staleLaunch`, `prOpen`. |
+| `audit [--window N]` | What each stage, mode and tier of the finished tickets changed, see [The audit](#the-audit). `N` is a positive integer (default 10). | A Markdown table, not JSON. Errors are JSON as for every command. |
 | `merged-prs` | The last `bootstrap.prs` (30) merged pull requests of `<base>` with their review comments, for the bootstrap; there is no flag for the number. It asks `gh pr list` (which picks the most recently created ones) and then, per PR, the inline comments. Empty comments and the pipeline's own replies are dropped, each text is cut at 2000 characters with a marker, and no author name is taken, only the association with the repository. It never fails because of `gh`: without a working `gh` it prints `available: false` with `prs: []` and one `warning:` line; when only the inline comments fail it keeps the PRs, stops asking and prints one `warning:` line. It writes nothing. | One document: `available`, `baseRef`, `limit`, `prs` (newest merge first; `number`, `title`, `url`, `mergedAt`, `body`, `comments` of `kind`, `state`, `association`, `path`, `body`). |
 | `config-proposal [--proposal FILE [--apply KEY,KEY]]` | The keys a bootstrap may propose (`setupCommand`, `formatCommand`, `riskPaths`, `modeRules`, `design.paths`) next to the values `FILE` proposes (`{"<key>": {"value", "evidence"}}`). A list proposal only adds to the current list. The two commands must be one printable line with a repository path as evidence and no pull request. `--apply` writes the named keys that differ into the config of the main checkout and keeps every other value; without it, when no named key differs, or on any error, the file is not touched (an invalid proposal, an unknown key or a key that is not proposed is exit 1). | One document: `config` (the file), `keys` (`key`, `current`, `proposed`, `added`, `evidence`, `changed`), `applied`. |
 | `telemetry --kind K --outcome delivered\|no-change\|failed [--delivery pr\|merge] --corpus FILE --base-commit SHA` | Sends the anonymous event of the closing session, once, to the collector of the `telemetry` config ([config.md](config.md#telemetry)); does nothing while telemetry is off. `delivered` needs `--delivery`. A failed send is one `warning:` line and exit 0. Exit 1 outside a `maint/<kind>-*` worktree or for an unknown commit. | `command`, `kind`, `outcome` (`sent`, `skipped`, `failed`), `reason`. |
 
-`due`, `corpus`, `status`, `check-claude-md` and `merged-prs` write nothing, not even the config file,
+`due`, `corpus`, `status`, `audit`, `check-claude-md` and `merged-prs` write nothing, not even the config file,
 and neither does `config-proposal` without `--apply`;
 `record`, `finish` and `pr` first complete the config like the launcher does.
 `telemetry` never touches the config; while telemetry is on it writes only its
 sent mark and, at the first send, the install id.
+
+## The audit
+
+`maint.py audit [--window N]` says which steps of the pipeline changed nothing
+lately. It reads the `run.json` of every finished ticket on `origin/<base>`
+(and `design.md` for a ticket whose design stage ran), never the working tree,
+and writes nothing: no log, no state, no config. It switches nothing off. A
+record it cannot read is skipped with one `warning:` line on stderr.
+
+It prints one row per stage, mode and tier that any ticket used:
+
+| Column | Holds |
+| --- | --- |
+| Step | `stage <name>`, `mode <name>` or `tier <name>` |
+| Runs | stage runs; for a mode, the tickets that were in it; for a tier, the dev-stage runs on it |
+| Time | the sum of the stage run times, `<h>h <mm>m` |
+| Tokens in / out | the sum of the recorded tokens |
+| Changed | what the step changed, `-` when not measured |
+| Result | see below |
+
+The time and tokens of a raised ticket count for the mode it ended in; an
+earlier mode gets 0.
+
+**The window.** Per step, the audit takes the newest tickets that ran it until
+they hold `N` runs, and the row covers those tickets only. So a step that
+stopped changing anything is found, even if it did something long ago.
+`no-effect` needs at least `N` runs.
+
+**What counts as a change:**
+
+| Step | Changed | Counted |
+| --- | --- | --- |
+| `stage spec` | `decisions` | decisions raised in the spec stage |
+| `stage design` | `other concept`, `revisions` | a chosen concept other than the recommendation in `design.md`; Revise rounds |
+| `stage review` | `critical`, `important`, `minor`, `rounds` | findings by severity over all rounds; `rounds` is printed and never counts as a change |
+| `stage plan`, `dev`, `fix-review`, `fix-pr` | `-` | not measured |
+| `mode <m>` | `raised from`, `raised to` | raises out of and into the mode |
+| `tier <t>` | `promoted from`, `promoted to`, `demoted from`, `demoted to` | tier moves, with `pawn` below `workhorse` below `godzilla` |
+
+**Results**, the first that applies:
+
+| Result | Means |
+| --- | --- |
+| `not measured` | the step has no measure |
+| `changed` | something above 0 |
+| `unknown` | a record in the window does not say: a version 1 record, a review file that could not be read, or a design without a readable recommendation |
+| `too few runs` | fewer than `N` runs |
+| `no-effect` | at least `N` runs and nothing changed |
+
+For a mode or tier, `no-effect` means it was never raised or promoted (or
+demoted): the choice was never corrected. It does not say that the mode or tier
+is useless.
+
+**Version 1 records** (and records without stage runs) do not say how often a
+stage or tier ran or what it cost. Their decisions, findings, raises and tier
+moves count; runs, time and tokens print `unknown` (or `<number> + unknown`
+next to known ones), and a step whose window holds such a record is never
+`no-effect`. Missing data never counts as zero.
 
 ## Launch
 
@@ -464,18 +525,24 @@ The session:
    <KEY>` (reverted, follow-up fixes and CI after the merge, for
    `retro.outcomeDays` days) and saves the lines as `outcomes.json` in the
    scratchpad; a ticket that fails gives one warning and `null`, never a stop.
+   It also saves the table of `maint.py audit` ([The audit](#the-audit)) as
+   `audit.md` in the scratchpad; a failed audit is one warning, never a stop.
    The agent also gets `PROPOSALS`, the file
    `<workflowDir>/config-proposals.json` of the worktree, and `CONFIG`, the
    config of the main checkout (read only, for the keys a proposal may name).
 2. **Agent.** `ticket-retrospective` (model `models.retro`) reads the window
    from git (the stage times, tokens and `guidance.applied` of version 2 run
-   records, and `outcomes.json` as `OUTCOMES`), writes
-   `<workflowDir>/retro/retro-<n>.md` (sections `Window`, `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Config proposals`, `Notes for the
+   records, `outcomes.json` as `OUTCOMES` and `audit.md` as `AUDIT`), writes
+   `<workflowDir>/retro/retro-<n>.md` (sections `Window`, `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Scaffolding`, `Config proposals`, `Notes for the
    CLAUDE.md review`, `Not changed`) and edits only the files in
    `<workflowDir>/guidance/` and `<workflowDir>/config-proposals.json`, never
    the config. `(manual)` rules are never edited; changes to them are proposals
    in the report. Settings that only the developer may change go to
    `## Config proposals` and the file ([config.md](config.md#config-proposals)).
+   `## Scaffolding` lists the audit's `no-effect` rows with a proposal for each
+   (`_None._` without one). Nothing is switched off; a config change goes only
+   through the config proposals, and a suggestion they refuse (lowering a mode,
+   dropping a stage or tier) stays in that section.
 3. **Check.** `guidance.py check --retro --corpus FILE --report PATH` compares
    the worktree with its merge base on `origin/<base>` and fails on a change
    outside the report, the log, the guidance files and
@@ -498,8 +565,8 @@ The session:
    back to a PR without a question; any other push failure asks **Open a PR
    instead** or **Abort**. `false`: a PR (`maint.py pr` remembers it, so the next
    due check waits for it); no PR watch. The PR body includes the report's
-   `## Config proposals`. Delivery applies no proposal: each clone answers for
-   itself.
+   `## Scaffolding` and `## Config proposals`. Delivery applies no proposal: each
+   clone answers for itself.
 6. **Close.** A notification, then `maint.py telemetry` once (also for an empty
    window and an aborted session; nothing is sent while telemetry is off, and a
    failure is one warning), then the worktree is removed when clean (the branch

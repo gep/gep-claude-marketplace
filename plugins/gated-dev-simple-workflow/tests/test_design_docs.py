@@ -1,9 +1,9 @@
-"""The design stage in the reference docs, the README, CLAUDE.md and the version files."""
+"""The design stage in the reference docs, the README, the design history, CLAUDE.md and the version files."""
 
 import json
 import re
 
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 from gd_testkit.release_notes import ReleaseNotes
 
 REFERENCES = GD / "skills" / "ticket" / "references"
@@ -143,7 +143,7 @@ def _state_diagram() -> str:
 
 
 def _design_notes() -> str:
-    text = _text(README)
+    text = _text(HISTORY)
     heading = ReleaseNotes(text, _manifest()["version"]).heading("Design stage")
     return text.split(heading, 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
 
@@ -201,7 +201,7 @@ def test_readme_configuration_and_modes_mention_the_design_key_and_r6():
     assert "R6" in modes
 
 
-def test_readme_design_notes_cover_scope_rule_order_fallback_guard_and_h8():
+def test_design_notes_cover_scope_rule_order_fallback_guard_and_h8():
     notes = _design_notes()
     assert "D1" in notes and "UI/UX" in notes
     assert "front matter" in notes and "design.when" in notes
@@ -237,8 +237,8 @@ def test_description_names_the_design_stage():
     assert "design" in _manifest()["description"].lower()
 
 
-def test_readme_design_stage_heading_names_a_version_the_plugin_has_reached():
-    heading = re.search(r"^### Design stage \((\d+)\.(\d+)\.(\d+),", _text(README), re.MULTILINE)
+def test_design_stage_heading_names_a_version_the_plugin_has_reached():
+    heading = re.search(r"^### Design stage \((\d+)\.(\d+)\.(\d+),", _text(HISTORY), re.MULTILINE)
     assert heading
     introduced = tuple(int(part) for part in heading.groups())
     current = tuple(int(part) for part in _manifest()["version"].split("."))
