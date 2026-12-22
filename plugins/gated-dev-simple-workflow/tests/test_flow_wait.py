@@ -36,7 +36,7 @@ def keys(result):
 def test_constants():
     assert FlowWaiter.MAX_FAILURES == 5
     assert FlowWaiter.RELAUNCH_CAP == 3
-    assert FlowCli.EXIT == {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "error": 1}
+    assert FlowCli.EXIT == {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "idle": 0, "error": 1}
 
 
 @pytest.mark.parametrize("change", ["done", "merged", "aborted", "gone"])
@@ -131,8 +131,7 @@ def test_merged_with_a_live_watch_is_left_to_the_ticket_session(repo):
     repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(1))
     repo.prs[PR] = "MERGED"
     repo.launched(state, "PROJ-1")
-    with pytest.raises(FlowWaitStop):
-        repo.wait(state)
+    assert repo.wait(state)["outcome"] == "idle"
     assert repo.saved().tickets["PROJ-1"]["status"] == "merged"
 
 
@@ -163,8 +162,7 @@ def test_auto_merged_run_gone_frees_its_slot_and_is_never_relaunched(repo):
     assert (first["outcome"], keys(first)) == ("slot-free", ["PROJ-1"])
     saved = repo.saved().tickets["PROJ-1"]
     assert (saved["status"], saved.get("orphan")) == ("merged", False)
-    with pytest.raises(FlowWaitStop):
-        repo.waiter().wait(state=repo.saved(), config=CONFIG)
+    assert repo.waiter().wait(state=repo.saved(), config=CONFIG)["outcome"] == "idle"
     assert repo.saved().tickets["PROJ-1"]["relaunches"] == 0
 
 
@@ -174,8 +172,7 @@ def test_merged_pr_whose_run_is_gone_had_its_cleanup_and_is_not_an_orphan(repo):
     repo.launched(state, "PROJ-1")
     repo.prs[PR] = "MERGED"
     repo.remove_run("PROJ-1")
-    with pytest.raises(FlowWaitStop):
-        repo.wait(state)
+    assert repo.wait(state)["outcome"] == "idle"
     saved = repo.saved().tickets["PROJ-1"]
     assert (saved["status"], saved.get("orphan"), saved["relaunches"]) == ("merged", False, 0)
 

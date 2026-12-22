@@ -6,14 +6,17 @@
     flow.py skip   --parent P KEY [--reason TEXT]
     flow.py retry  --parent P KEY
     flow.py pass   --parent P KEY... [--reason TEXT]
-    flow.py wait   --parent P [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
+    flow.py wait   --parent P [--watch] [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
 
 P names the set: a Jira parent; with a GitHub tracker GH-<n> (the sub-issues of an issue), milestone:<title> or
 label:<name>; without a tracker the `parent:` of the ticket files, or `all`.
 
 Every command prints JSON lines on stdout (progress and diagnostics go to stderr). `wait` prints one
-line with an `outcome` (slot-free, lost-watch, merged-orphan, stale: exit 0; error: exit 1);
-usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}`
+line with an `outcome`, the first that applies of slot-free, lost-watch, merged-orphan, stale,
+new-ready (idle-check in a Jira flow) and idle (exit 0), or error (exit 1). With `--watch`, or
+`flow.watchNew` in the config, it goes on after `idle` has been returned once, also for a flow that
+has launched nothing yet.
+Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}`
 and exit 1.
 """
 
@@ -68,9 +71,9 @@ class FlowCli:
         "skip": frozenset(("parent", "reason", "cwd")),
         "retry": frozenset(("parent", "cwd")),
         "pass": frozenset(("parent", "reason", "cwd")),
-        "wait": frozenset(("parent", "max", "pollSeconds", "staleHours", "lostWatchMinutes", "cwd")),
+        "wait": frozenset(("parent", "max", "pollSeconds", "staleHours", "lostWatchMinutes", "watch", "cwd")),
     }
-    EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "error": 1}
+    EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "idle": 0, "error": 1}
 
     USAGE = """Usage: flow.py <command> --parent PARENT [options]
 
@@ -85,8 +88,10 @@ class FlowCli:
     retry   KEY                              forget a skipped, aborted or passed-over KEY
     pass    KEY... [--reason TEXT]           record ready KEYs as passed over: they wake no wait, the next pick
                                              still considers them
-    wait    [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
-                                             poll until slot-free, lost-watch, merged-orphan, stale or error
+    wait    [--watch] [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
+                                             poll until slot-free, lost-watch, merged-orphan, stale, new-ready (new
+                                             ready tickets; idle-check in a Jira flow), idle (nothing runs or is in
+                                             review) or error; --watch (or flow.watchNew) keeps waiting when idle
 
       --parent PARENT   the Jira parent of the flow; with a GitHub tracker GH-<n> (the sub-issues of an issue),
                         milestone:<title> or label:<name>; without a tracker the `parent:` of the ticket files,
@@ -97,7 +102,7 @@ class FlowCli:
     @classmethod
     def parse_args(cls, argv: Sequence[str]) -> dict:
         """Raises LaunchError with a usage message."""
-        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "remoteControl": None}
+        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "watch": False, "remoteControl": None}
         seen: set[str] = set()
         i = 0
         while i < len(argv):
@@ -107,6 +112,9 @@ class FlowCli:
             elif a in ("--dry-run", "-n"):
                 opts["dryRun"] = True
                 seen.add("dryRun")
+            elif a == "--watch":
+                opts["watch"] = True
+                seen.add("watch")
             elif a in ("--remote-control", "--no-remote-control"):
                 opts["remoteControl"] = a == "--remote-control"
                 seen.add("remoteControl")
@@ -305,7 +313,8 @@ class FlowCli:
     def _wait(
         self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping, settings: Mapping, opts: Mapping
     ) -> int:
-        if not state.exists():
+        watch_new = opts["watch"] or bool((config.get("flow") or {}).get("watchNew"))
+        if not watch_new and not state.exists():
             raise FlowError(f"no flow state for {state.parent}; run status or launch first")
         if "max" in opts:
             with state.transaction():
@@ -318,6 +327,7 @@ class FlowCli:
             poll_seconds=settings["pollSeconds"],
             stale_hours=settings["staleHours"],
             lost_watch_minutes=settings["lostWatchMinutes"],
+            watch_new=watch_new,
         )
         self._emit(result)
         return self.EXIT[result["outcome"]]
