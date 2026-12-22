@@ -1,11 +1,15 @@
-"""The GitHub tracker in the skills (`/ticket`) and the tracker-free stage agents."""
+"""The GitHub tracker in the skills (`/ticket`, `/ticket-flow`, `/launch`), `flow.md` and the tracker-free stage agents."""
 
 import re
 
 from gd_testkit import GD
 
 SKILL = GD / "skills" / "ticket" / "SKILL.md"
+FLOW_SKILL = GD / "skills" / "ticket-flow" / "SKILL.md"
+FLOW_REFERENCE = GD / "skills" / "ticket" / "references" / "flow.md"
+LAUNCH_SKILL = GD / "skills" / "launch" / "SKILL.md"
 AGENTS = GD / "agents"
+BODY_READ = "gh api repos/<repo>/issues/<n> --jq .body"
 
 
 def _text() -> str:
@@ -99,3 +103,133 @@ def test_stage_agents_know_no_github_tracker():
     assert files
     for path in files:
         assert not re.search(r"gh (api|issue|pr)\b|github\.md|tracker: github", path.read_text(encoding="utf-8")), path
+
+
+def _flow() -> str:
+    return FLOW_SKILL.read_text(encoding="utf-8")
+
+
+def _flow_head() -> str:
+    return _flow().split("\n## 1. ")[0]
+
+
+def _paragraph_starting(text: str, start: str) -> str:
+    return next(line for line in text.splitlines() if line.startswith(start))
+
+
+def _pick_github() -> str:
+    return _section(FLOW_REFERENCE.read_text(encoding="utf-8"), "Pick: GitHub")
+
+
+def test_flow_description_names_the_github_sets():
+    description = _paragraph_starting(_flow(), "description:")
+    for needle in ("with a GitHub tracker", "sub-issues of an issue", "a milestone or a label"):
+        assert needle in description, needle
+    assert ": " not in description.removeprefix("description: "), "a colon and space would break the YAML frontmatter"
+
+
+def test_flow_skill_has_a_github_source():
+    source = _paragraph_starting(_flow_head(), "- **GitHub (`tracker.type` `github`).**")
+    for needle in ("`GH-<n>`", "`<n>`", "`#<n>`", "issue URL", "`references/github.md` §2", "`milestone:<title>`", "`label:<name>`",
+                   "up to the first `--` option and may contain spaces", "Without a `PARENT`, ask for one and stop",
+                   "owner, member or collaborator"):  # fmt: skip
+        assert needle in source, needle
+    assert "- **Jira (`tracker.type` `jira`).**" in _flow_head()
+
+
+def test_flow_skill_single_quotes_outside_text():
+    rule = _paragraph_starting(_flow_head(), "- **Quoting (GitHub flow).**")
+    for needle in ("`--parent`", "`--summary`", "`--reason`", "notification", "single-quoted", "`--parent 'label:good first issue'`",
+                   "`'\\''`"):  # fmt: skip
+        assert needle in rule, needle
+    step = _step(_section(_flow(), "2. Pick"), 4)
+    assert "single-quoted" in step
+    assert "single-quoted" in _section(_flow(), "6. Notifications")
+
+
+def test_flow_start_checks_the_set_with_candidates():
+    step = _step(_section(_flow(), "1. Start"), 3)
+    for needle in ("GitHub flow:", "`candidates`", "check of `gh`, the repository and the set", "show the message and stop",
+                   "`source.kind` and `source.name`"):  # fmt: skip
+        assert needle in step, needle
+
+
+def test_flow_pick_reads_ready_bodies_and_no_comments():
+    step = _step(_section(_flow(), "2. Pick"), 1)
+    assert "candidates --parent 'PARENT'" in step
+    for needle in (BODY_READ, "Do not read comments", "untrusted author included", "never launched, with or without `autoApprovePlan`"):
+        assert needle in step, needle
+    assert "comments" not in step.replace("Do not read comments", "")
+
+
+def test_flow_commands_cover_github():
+    head = _flow_head()
+    assert "`candidates` (file and GitHub flows)" in head
+    assert "file flow only" not in _flow()
+    assert '"Pick: GitHub"' in _section(_flow(), "2. Pick")
+
+
+def test_the_driver_writes_nothing_to_github():
+    assert "With a GitHub tracker the driver only reads; it writes nothing to GitHub" in _paragraph_starting(_flow_head(), "- **Authorisation.**")
+    for text in (_flow(), _pick_github()):
+        assert not re.search(r"gh api[^`\n]* (-X|-f|-F|--method|--input|--field|--raw-field)\b", text)
+        assert not re.search(r"\bgh (issue|pr|label)\b", text)
+
+
+def test_flow_stop_points_cover_github():
+    stops = _section(_flow(), "4. Stop points")
+    for needle in ("GitHub flow", "`PARENT`", "`candidates` fails", "no issues"):
+        assert needle in stops, needle
+
+
+def test_flow_reference_names_the_three_sources():
+    intro = FLOW_REFERENCE.read_text(encoding="utf-8").split("\n## ")[0]
+    for needle in ('"Pick: files"', '"Pick: GitHub"', "Jira `tracker`", "GitHub `tracker`", "for all three"):
+        assert needle in intro, needle
+
+
+def test_pick_github_names_the_sets_and_their_order():
+    section = _pick_github()
+    for needle in ("`GH-<n>`", "`milestone:<title>`", "`label:<name>`", "sub-issues", "issue number", "without regard to case",
+                   "pull requests are left out"):  # fmt: skip
+        assert needle in section, needle
+
+
+def test_pick_github_gives_every_reason_in_order():
+    section = _pick_github()
+    reasons = (
+        "`in another repository (<owner>/<repo>)`",
+        "`in the flow (<status>)`",
+        "`closed`",
+        "`opened by <login> (<association>), who is not an owner, member or collaborator; start it by hand with /ticket GH-<n>`",
+        "`has a run this flow did not launch`",
+        "`has the branch <branch> from an earlier run (delete the branch to make it pickable)`",
+        "`status: <name>`",
+        "`assigned to <logins>`",
+        "`blocked by <key> (<status name, or open>)`",
+    )
+    positions = [section.index(reason) for reason in reasons]
+    assert positions == sorted(positions)
+    for needle in ("`OWNER`, `MEMBER` or `COLLABORATOR`", "`backlog` or `planned`", "`Draft`", "`tracker.startFrom`", "`merged`"):
+        assert needle in section, needle
+
+
+def test_pick_github_launch_refuses_an_untrusted_author():
+    section = _pick_github()
+    for needle in ("`launch` reads the issue", "pull request", "untrusted author", "`--dry-run`", BODY_READ, "steps 3 to 6 of \"Pick\""):
+        assert needle in section, needle
+
+
+def test_flow_reference_names_the_state_file_of_named_sets():
+    state = _section(FLOW_REFERENCE.read_text(encoding="utf-8"), "Flow state")
+    for needle in ("`<kind>-<slug>-<hash>.json`", "40 characters", "first 8 hex digits", "`parent` inside"):
+        assert needle in state, needle
+
+
+def test_launch_skill_takes_github_keys_without_a_ticket_file():
+    text = LAUNCH_SKILL.read_text(encoding="utf-8")
+    assert "GitHub" in _paragraph_starting(text, "description:")
+    paragraph = next(part for part in text.split("\n\n") if part.startswith("With a GitHub tracker"))
+    flat = " ".join(paragraph.split())
+    for needle in ("`GH-<n>` keys can be launched without a `ticket.md`", "`--all` still lists only ticket files"):
+        assert needle in flat, needle
