@@ -1,6 +1,11 @@
 """The GitHub tracker reference (`references/github.md`): its sections, commands and rules."""
 
+import json
 import re
+import shutil
+import subprocess
+
+import pytest
 
 from gd_testkit import GD
 
@@ -93,6 +98,65 @@ def test_intake_reads_only_native_relations():
         assert needle in text, needle
 
 
+def _relation_filter(endpoint: str) -> str:
+    """The `--jq` program of the intake read of `endpoint`, for the repository `acme/web`."""
+    commands = [line.strip() for line in _section(3).splitlines() if f"issues/<n>/{endpoint}" in line]
+    assert len(commands) == 1, commands
+    match = re.fullmatch(rf"gh api --hostname <host> repos/<repo>/issues/<n>/{endpoint} --jq '([^']+)'", commands[0])
+    assert match, commands[0]
+    return match.group(1).replace("<repo>", "acme/web")
+
+
+def _related(**changes) -> dict:
+    return {
+        "number": 7, "title": "Reports", "body": "SECRET", "state": "open", "author_association": "MEMBER",
+        "repository_url": "https://api.github.com/repos/Acme/web", "status": {"id": 1, "name": "In progress"},
+    } | changes  # fmt: skip
+
+
+@pytest.mark.parametrize("endpoint", ["parent", "dependencies/blocked_by"])
+def test_intake_filters_related_issues_inside_the_command(endpoint):
+    program = _relation_filter(endpoint)
+    assert '["OWNER","MEMBER","COLLABORATOR"] | index($a)' in program
+    assert "else .title = null end" in program
+    assert "body" not in program
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+@pytest.mark.parametrize("endpoint", ["parent", "dependencies/blocked_by"])
+@pytest.mark.parametrize(
+    ("changes", "title"),
+    [
+        ({}, "Reports"),
+        ({"author_association": "OWNER", "status": None}, "Reports"),
+        ({"author_association": "COLLABORATOR"}, "Reports"),
+        ({"author_association": "CONTRIBUTOR"}, None),
+        ({"author_association": "NONE"}, None),
+        ({"author_association": None}, None),
+        ({"repository_url": "https://api.github.com/repos/other/web"}, None),
+    ],
+)
+def test_the_filter_keeps_only_trusted_titles_and_never_a_body(endpoint, changes, title):
+    issue = _related(**changes)
+    payload = issue if endpoint == "parent" else [issue]
+    done = subprocess.run(["jq", "-c", _relation_filter(endpoint)], input=json.dumps(payload), capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == {
+        "number": 7,
+        "repo": "/".join(issue["repository_url"].split("/")[-2:]),
+        "state": "open",
+        "status": issue["status"] and "In progress",
+        "association": issue["author_association"],
+        "title": title,
+    }
+
+
+def test_a_related_issue_without_a_trusted_title_is_written_without_one():
+    text = _flat(3)
+    for needle in ("Never read the parent or a blocker without this filter", "never look up a title that is null",
+                   "`GH-7 (In progress)`", "`- is blocked by GH-2 (Done)`"):  # fmt: skip
+        assert needle in text, needle
+
+
 def test_intake_filters_comments_inside_the_command():
     command = next(line.strip() for line in _section(3).splitlines() if "issues/<n>/comments" in line and "--paginate" in line)
     assert command.startswith('gh api --hostname <host> "repos/<repo>/issues/<n>/comments?per_page=100" --paginate --jq ')
@@ -128,7 +192,7 @@ def test_rewrite_resume_and_base_rules():
 
 def test_a_ticket_started_by_hand_has_no_author_check():
     text = _flat(3)
-    assert "No author check here" in text
+    assert "No author check on the ticket itself" in text
     assert "`/ticket GH-<n>` started by hand runs an issue by any author" in text
     assert "only `/ticket-flow` checks the author" in text
 

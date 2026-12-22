@@ -146,6 +146,7 @@ def test_readme_github_section_states_the_limits_of_native_statuses():
 def test_readme_github_section_says_whose_text_reaches_the_agents():
     section = README.flat(README.section("GitHub issues"))
     assert "Only comments of repository owners, members and collaborators are copied" in section
+    assert "named with their title only when such a person of this repository opened them" in section
     assert "runs an issue by any author" in section
 
 
@@ -163,8 +164,8 @@ def test_readme_design_history_records_the_github_tracker_without_a_version():
     found = re.search(r"^### GitHub tracker \(December 2026\)\n(.*?)(?=^### |^## |\Z)", README.text, re.DOTALL | re.MULTILINE)
     assert found
     notes = README.flat(found.group(1))
-    for needle in ("Native status only", "Native relations only", "Three flow sets", "Trusted comments", "Trusted authors",
-                   "are code", "manual acceptance"):  # fmt: skip
+    for needle in ("Native status only", "Native relations only", "Three flow sets", "Trusted comments",
+                   "Trusted titles of related issues", "Trusted authors", "are code", "manual acceptance"):  # fmt: skip
         assert needle in notes, needle
 
 

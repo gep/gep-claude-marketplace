@@ -718,8 +718,10 @@ Minimal config in `.claude/gated-dev-simple-workflow/config.json`:
 The run fetches the issue (title, body, type, labels, status, parent, "blocked
 by" issues, recent comments) into `ticket.md`. Relations are GitHub's sub-issues
 and issue dependencies; task lists and body text are not parsed. Only comments
-of repository owners, members and collaborators are copied. There is no such
-check on the title and body: a ticket you start by hand runs an issue by any
+of repository owners, members and collaborators are copied. The parent and the
+blockers are named with their title only when such a person of this repository
+opened them, otherwise by key and status. There is no such check on the title
+and body of the issue itself: a ticket you start by hand runs an issue by any
 author, so read it first. `/ticket-flow` is
 [stricter](#running-a-whole-parent).
 
@@ -2084,6 +2086,10 @@ orchestrator reads and writes them with `gh api`
 - **Trusted comments.** Only comments of owners, members and collaborators are
   copied into `ticket.md`; the filter is part of the `gh` command, so other
   text never reaches the session.
+- **Trusted titles of related issues.** The parent and the blockers are read
+  without their body, and `ticket.md` names one without its title when its
+  author is not an owner, member or collaborator or it is in another
+  repository: such a title can change after a maintainer linked the issue.
 - **Trusted authors in the flow.** `/ticket-flow` picks only issues opened by
   an owner, member or collaborator. `/ticket GH-<n>` started by hand runs any
   issue, because a person chose it.
