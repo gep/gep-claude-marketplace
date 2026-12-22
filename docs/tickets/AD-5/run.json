@@ -4,7 +4,7 @@
   "title": "Opt-in anonymous telemetry across installs",
   "baseBranch": "main",
   "startedAt": "2026-12-22T11:01:48Z",
-  "completedAt": "2026-12-22T12:45:07Z",
+  "completedAt": "2026-12-22T13:50:58Z",
   "mode": "heavy",
   "modeHistory": [],
   "planAutoApproved": true,
@@ -57,7 +57,7 @@
     }
   },
   "warnings": [],
-  "prFeedbackRounds": 0,
+  "prFeedbackRounds": 1,
   "stages": [
     {
       "stage": "spec",
