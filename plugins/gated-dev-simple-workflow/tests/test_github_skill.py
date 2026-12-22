@@ -83,7 +83,8 @@ def test_kickoff_uses_the_tracker_reference():
 def test_pr_body_closes_the_github_issue():
     step = _step(_section(_text(), "9a. Complete"), 4)
     row = next(line for line in step.splitlines() if "`## Spec & plan`" in line)
-    for needle in ("the issue link from **Tracker `pr-body`**", "with a GitHub tracker the PR body contains the line `Closes #<n>`"):
+    for needle in ("the issue link from **Tracker `pr-body`**", "with a GitHub tracker the PR body contains the line `Closes #<n>`",
+                   "`Closes <repo>#<n>` when the PR goes to another repository than `state.tracker.repo`"):  # fmt: skip
         assert needle in row, needle
 
 

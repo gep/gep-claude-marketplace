@@ -173,7 +173,9 @@ authenticated; no GitHub MCP server); behaviour is described in
   not stick is a `tracker` warning, not a stop. No status labels, no GitHub
   Projects.
 - A merged PR, or an auto-merge, sets Done and closes the issue when it is
-  still open. The PR body carries `Closes #<n>`.
+  still open. The PR body carries `Closes #<n>`
+  (`Closes <owner>/<repo>#<n>` when the PR goes to another repository, for
+  example the upstream of a fork).
 - `orchestratorRules` may not have a `## intake` section, as with Jira.
 - `/ticket-flow` takes one of three sets: `GH-<n>` (the sub-issues of an issue),
   `milestone:<title>` or `label:<name>`

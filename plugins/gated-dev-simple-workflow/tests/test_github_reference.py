@@ -270,6 +270,13 @@ def test_pr_body_closes_the_issue():
     assert "`Closes #<n>`" in text
 
 
+def test_pr_body_names_the_repository_when_the_pr_goes_elsewhere():
+    text = _flat(5)
+    for needle in ("`upstream` remote", "`gh repo view --json nameWithOwner --jq .nameWithOwner` in the worktree", "without regard to case",
+                   "or the read fails, the line is `Closes <repo>#<n>`"):  # fmt: skip
+        assert needle in text, needle
+
+
 def test_failures_are_warnings_and_comments_queue():
     text = _flat(6)
     for needle in ('{stage: "tracker", command: "<operation>", reason, at}', "`state.warnings`", "`state.tracker.pending`",

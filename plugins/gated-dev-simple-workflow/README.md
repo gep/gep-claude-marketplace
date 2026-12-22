@@ -662,7 +662,8 @@ labels and does not use GitHub Projects.
 
 What else lands on the issue: it is assigned to you at kickoff, and a short
 `Pipeline:` comment is posted at each stage transition (set `assign` or
-`comments` to `false` to turn either off). The PR body carries `Closes #<n>`.
+`comments` to `false` to turn either off). The PR body carries `Closes #<n>`,
+with the repository in front of `#` when the PR goes to another one (a fork).
 
 The stage agents never call GitHub and read only `ticket.md`. Other status names
 (`statuses`), `startFrom`, `baseFromParent` and every other key:

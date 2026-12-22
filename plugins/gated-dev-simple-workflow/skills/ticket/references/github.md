@@ -227,7 +227,12 @@ host name or worktree path, also not inside a quoted error or abort reason.
 - Before posting a comment, post every queued `state.tracker.pending` comment,
   oldest first.
 
-**PR body** (`pr-body`): the line `Closes #<n>` and the issue link.
+**PR body** (`pr-body`): the line `Closes #<n>` and the issue link. `#<n>` means
+an issue of the repository the PR is opened in, and in a clone with an `upstream`
+remote `gh pr create` can open it there. So first read where the PR goes, with
+`gh repo view --json nameWithOwner --jq .nameWithOwner` in the worktree. When the
+answer is not `<repo>` (compared without regard to case), or the read fails, the
+line is `Closes <repo>#<n>`.
 
 ## 6. Failures
 
