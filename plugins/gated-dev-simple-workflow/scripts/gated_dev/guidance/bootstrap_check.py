@@ -1,5 +1,6 @@
 """What a bootstrap session wrote, compared with its base branch."""
 
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from gated_dev.guidance.forbidden_phrases import ForbiddenPhrases
@@ -21,7 +22,8 @@ class BootstrapCheck:
     false), `## Sources` must say so. `(manual)` and `retro-<n>` rules of the base keep their id, text and origin (they may
     move to another tier section). Each new or changed rule carries a `(bootstrap: <evidence>)` origin whose paths are in
     the tree of the base and whose pull request numbers are in `prs`, and no forbidden phrase. Unchanged earlier bootstrap
-    rules are left alone.
+    rules are left alone. The free text before the first rule stays as it is in the base, because the stage agents read it
+    too and it carries no evidence: a new role file holds its title and rules only.
 
     With `files` (the dry run) the guidance files and the report are read below that directory, the base is the head of
     `base_ref` instead of the merge base, and the changed paths of the checkout are not looked at.
@@ -60,7 +62,7 @@ class BootstrapCheck:
         return f"{self.workflow_dir}/{GuidanceRoles.DIRECTORY}"
 
     def problems(self) -> list[GuidanceProblem]:
-        """Paths outside the allowed set first, then the report problems, then the rule problems of each role file."""
+        """Paths outside the allowed set first, then the report problems, then the free text and rule problems of each role file."""
         found: list[GuidanceProblem] = []
         if self.dry_run:
             base = self.diff.head()
@@ -70,7 +72,10 @@ class BootstrapCheck:
             found = self.diff.outside(self.diff.changes(base), free=role_files, kept={self.report, f"{self.workflow_dir}/{self.LOG}"})
         found.extend(self._report_problems())
         for role in sorted(GuidanceRoles.ROLES):
-            found.extend(self._rule_problems(role, base))
+            path = f"{self.guidance}/{role}.md"
+            old, new = self.diff.old_text(base, path), self.proposed.new_text(path)
+            found.extend(self._free_text_problems(role, path, old, new))
+            found.extend(self._rule_problems(role, path, base, old, new))
         return found
 
     def _report_problems(self) -> list[GuidanceProblem]:
@@ -101,10 +106,21 @@ class BootstrapCheck:
                 body.append(line)
         return sections
 
-    def _rule_problems(self, role: str, base: str) -> list[GuidanceProblem]:
-        path = f"{self.guidance}/{role}.md"
-        old = {rule.id: rule for rule in self._rules(role, path, self.diff.old_text(base, path))}
-        new = self._rules(role, path, self.proposed.new_text(path))
+    def _free_text_problems(self, role: str, path: str, old_text: str | None, new_text: str | None) -> list[GuidanceProblem]:
+        """Every free text line that is not the same in the base; a changed line is a removed and an added one."""
+        old = GuidanceFile(path, role, old_text or "").free_text()
+        new = GuidanceFile(path, role, new_text or "").free_text()
+        found: list[GuidanceProblem] = []
+        matcher = SequenceMatcher(None, [line for _, line in old], [line for _, line in new], autojunk=False)
+        for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+            if tag != "equal":
+                found.extend(GuidanceProblem(path, f"free text removed: {line.strip()}") for _, line in old[old_start:old_end])
+                found.extend(GuidanceProblem(path, f"free text added: {line.strip()}", number) for number, line in new[new_start:new_end])
+        return found
+
+    def _rule_problems(self, role: str, path: str, base: str, old_text: str | None, new_text: str | None) -> list[GuidanceProblem]:
+        old = {rule.id: rule for rule in self._rules(role, path, old_text)}
+        new = self._rules(role, path, new_text)
         new_ids = {rule.id for rule in new}
         found = [
             GuidanceProblem(path, f"{kind} rule removed: {rule.id}")

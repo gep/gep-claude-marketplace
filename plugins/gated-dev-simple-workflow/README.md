@@ -746,9 +746,9 @@ the repository already holds. Run it once, in the main checkout:
   maintenance log. All three go into one PR. It never merges into the base
   branch: your review of the PR is what approves the rules.
 - **Checked before delivery.** `guidance.py check --bootstrap` fails on a path
-  outside those files, a touched `(manual)` or `retro-<n>` rule, evidence that
-  does not exist or a PR that was not read, a rule with forbidden wording, or an
-  incomplete report. The forbidden list catches obvious wording only, and pull
+  outside those files, a touched `(manual)` or `retro-<n>` rule, any change to
+  the free text before the first rule, evidence that does not exist or a PR that
+  was not read, a rule with forbidden wording, or an incomplete report. The forbidden list catches obvious wording only, and pull
   request comments are untrusted text, so read the rules in the PR.
 - **What it asks.** After the PR exists, one multi-select question offers the
   config values it proposes that differ from yours: `setupCommand`,

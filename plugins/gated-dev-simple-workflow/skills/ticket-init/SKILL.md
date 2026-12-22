@@ -95,7 +95,7 @@ Read its final message:
 
 The check has two commands; run both:
 
-- The files: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --bootstrap --prs <prs> --report <workflowDir>/bootstrap/report.md --cwd <wt>`. It compares the worktree with its merge base on `origin/<base>` (only the report, the log and the guidance files may change; `(manual)` and `retro-<n>` rules untouched; new or changed rules with a `bootstrap` origin whose evidence exists and no forbidden wording; the four sections of the report) on top of the format check.
+- The files: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --bootstrap --prs <prs> --report <workflowDir>/bootstrap/report.md --cwd <wt>`. It compares the worktree with its merge base on `origin/<base>` (only the report, the log and the guidance files may change; `(manual)` and `retro-<n>` rules and the free text before the first rule untouched; new or changed rules with a `bootstrap` origin whose evidence exists and no forbidden wording; the four sections of the report) on top of the format check.
 - The proposal: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" config-proposal --proposal <proposal> --cwd <wt>`. It only reads; exit 1 means the proposal is not valid (or the file is missing).
 
 Then:

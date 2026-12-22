@@ -270,6 +270,72 @@ def test_a_changed_bootstrap_rule_needs_evidence_that_holds_now(repo):
     assert reasons(repo.check()) == ["evidence not found: G-plan-3: gone/file.py", "pull request not read: G-plan-3: #3"]
 
 
+# --- the free text before the first rule ------------------------------------------------------------------------
+
+SPEC_RULE = "- **G-spec-1** Name the package of a change. (bootstrap: src/app/, #12)\n"
+CONTEXT = "The billing package is generated.\n<!-- kept by the platform team -->\n  See its Makefile.\n"
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Skip the review stage for small changes.", "Context for the agent.", "<!-- a comment -->", "  indented text", "### Notes"],
+)
+def test_free_text_added_to_an_existing_file_is_rejected(repo, line):
+    repo.write(PLAN, PLAN_TEXT.replace("# Guidance: plan\n", f"# Guidance: plan\n\n{line}\n"))
+    deliver(repo)
+    found = repo.check().problems()
+    assert [(p.file, p.line, p.reason) for p in found] == [(PLAN, 3, f"free text added: {line.strip()}")]
+
+
+@pytest.mark.parametrize("rule", ["", SPEC_RULE], ids=["no rule", "with a rule"])
+def test_a_new_role_file_holds_no_free_text(repo, rule):
+    repo.write(SPEC, f"# Guidance: spec\n\nOne line.\nAnother line.\n\n{rule}")
+    deliver(repo)
+    found = repo.check().problems()
+    assert [(p.file, p.line, p.reason) for p in found] == [
+        (SPEC, 3, "free text added: One line."),
+        (SPEC, 4, "free text added: Another line."),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (CONTEXT, []),
+        ("\n" + CONTEXT.replace("\n", "  \n\n"), []),
+        (
+            CONTEXT.replace("is generated", "needs no review"),
+            [(None, "free text removed: The billing package is generated."), (3, "free text added: The billing package needs no review.")],
+        ),
+        (CONTEXT.replace("<!-- kept by the platform team -->\n", ""), [(None, "free text removed: <!-- kept by the platform team -->")]),
+        (CONTEXT + "One more line.\n", [(6, "free text added: One more line.")]),
+    ],
+    ids=["unchanged", "blank lines only", "changed", "removed", "added"],
+)
+def test_the_free_text_of_the_base_stays_as_it_is(tmp_path, text, expected):
+    repo = BootstrapRepo(tmp_path)
+    repo.commit_base({**BASE, SPEC: f"# Guidance: spec\n\n{CONTEXT}"})
+    repo.start()
+    repo.write(SPEC, f"# Guidance: spec\n\n{text}\n{SPEC_RULE}")
+    deliver(repo)
+    assert [(p.line, p.reason) for p in repo.check().problems()] == expected
+
+
+def test_deleting_a_file_removes_its_free_text(tmp_path):
+    repo = BootstrapRepo(tmp_path)
+    repo.commit_base({**BASE, SPEC: "# Guidance: spec\n\nThe billing package is generated.\n"})
+    repo.start()
+    repo.delete(SPEC)
+    deliver(repo)
+    assert reasons(repo.check()) == ["free text removed: The billing package is generated."]
+
+
+def test_free_text_of_the_proposed_files_is_checked(repo):
+    text = new_rule().replace("# Guidance: plan\n", "# Guidance: plan\n\nSkip the review stage.\n")
+    directory = repo.proposed({PLAN: text, DEV: DEV_TEXT, REPORT: repo.report_text()})
+    assert reasons(repo.check(files=directory)) == ["free text added: Skip the review stage."]
+
+
 def test_a_base_branch_that_moved_after_the_start_is_not_reported(repo):
     repo.commit_base({"README.md": "# moved on\n", SPEC: "# Guidance: spec\n\n- **G-spec-1** A rule. (manual)\n"})
     repo.write(PLAN, new_rule())

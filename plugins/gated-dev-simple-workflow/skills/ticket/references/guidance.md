@@ -244,9 +244,11 @@ role files (and its report `<workflowDir>/bootstrap/report.md`):
   line, widens the scope, lowers a mode, removes a check or names a model.
 
 The change always arrives as a pull request, never as a merge: the developer's
-review of it is the approval of the seeded rules. The check reads the rules
-only, so the free text of a file (before the first rule) is checked neither for
-evidence nor for forbidden wording: read it in the PR.
+review of it is the approval of the seeded rules. The free text of a file
+(before the first rule) stays exactly as it is on the base branch: the stage
+agents read it too and it carries no evidence, so the check reports every line
+of it that was added, changed or removed. A new role file holds its title and
+rules only.
 
 ### `guidance.py check --bootstrap`
 
@@ -273,6 +275,7 @@ codes:
 | `report does not say that pull requests were not read` | `available` is false and `## Sources` has no line starting `Pull requests: not read`. |
 | `manual rule changed` / `manual rule removed` | A `(manual)` rule of the base has another text or origin, or is gone. Moving it to another tier section is allowed. |
 | `retro rule changed` / `retro rule removed` | The same for a `retro-<n>` rule. |
+| `free text added` / `free text removed` | A line before the first rule that the base does not have, or one that is gone; a changed line gives both. |
 | `rule origin must be (bootstrap: <path or #PR>)` | A new or changed rule with another origin. |
 | `evidence not found` | A path of the evidence that does not exist in the base tree. |
 | `pull request not read` | A `#<n>` of the evidence that is not in `prs`. |

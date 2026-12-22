@@ -1,5 +1,7 @@
 """The rules of a guidance file (GuidanceFile.rules, GuidanceRule)."""
 
+import pytest
+
 from gated_dev.guidance.guidance_file import GuidanceFile
 
 
@@ -80,3 +82,13 @@ def test_other_and_malformed_origins_have_no_evidence():
         f"- **G-plan-{n}** Rule. {origin}\n" for n, origin in enumerate(["(manual)", "(retro-1: PROJ-1)", "(bootstrap:)", "(bootstrap: a b)"], 1)
     )
     assert [(r.bootstrap, r.evidence) for r in rules("plan", text)] == [(False, ())] * 4
+
+
+def test_free_text_is_every_line_between_the_title_and_the_first_rule_or_section():
+    text = "# Guidance: dev\n\nFree text.  \n  indented\n<!-- a comment -->\n\n## pawn\n\n- **G-dev-1** One\n  rule. (manual)\n"
+    assert GuidanceFile("dev.md", "dev", text).free_text() == [(3, "Free text."), (4, "  indented"), (5, "<!-- a comment -->")]
+
+
+@pytest.mark.parametrize("text", ["", " \n\n", "# Guidance: dev\n", "# Guidance: dev\n\n- **G-dev-1** One\n  rule. (manual)\n"])
+def test_a_file_without_free_text(text):
+    assert GuidanceFile("dev.md", "dev", text).free_text() == []

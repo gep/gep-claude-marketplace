@@ -54,13 +54,20 @@ class GuidanceFile:
             return []
         return self._walk(self.text.splitlines())[1]
 
+    def free_text(self) -> list[tuple[int, str]]:
+        """`(line number, line)` of every non-empty line between the title and the first rule or section, comments included."""
+        if self.empty:
+            return []
+        return self._walk(self.text.splitlines())[2]
+
     def _structure(self, lines: list[str]) -> list[GuidanceProblem]:
         return self._walk(lines)[0]
 
-    def _walk(self, lines: list[str]) -> tuple[list[GuidanceProblem], list[GuidanceRule]]:
-        """One pass over the file for both the format problems and the rules, so they never disagree."""
+    def _walk(self, lines: list[str]) -> tuple[list[GuidanceProblem], list[GuidanceRule], list[tuple[int, str]]]:
+        """One pass over the file for the format problems, the rules and the free text, so they never disagree."""
         found: list[GuidanceProblem] = []
         rules: list[GuidanceRule] = []
+        free: list[tuple[int, str]] = []
         title = f"# Guidance: {self.role}"
         first = next(n for n, line in enumerate(lines) if line.strip())
         if lines[first].rstrip() != title:
@@ -80,6 +87,8 @@ class GuidanceFile:
                     rule[1].append(line.strip())
                 elif in_rules:
                     found.append(self._problem("text outside a rule", n + 1))
+                else:
+                    free.append((n + 1, line.rstrip()))
                 continue
             found.extend(self._finish(rule))
             self._collect(rule, rule_section, rules)
@@ -98,9 +107,11 @@ class GuidanceFile:
                 in_rules = in_rules or line.startswith("## ")
             elif in_rules:
                 found.append(self._problem("text outside a rule", n + 1))
+            else:
+                free.append((n + 1, line.rstrip()))
         found.extend(self._finish(rule))
         self._collect(rule, rule_section, rules)
-        return found, rules
+        return found, rules, free
 
     def _collect(self, rule: tuple[int, list[str]] | None, section: str | None, rules: list[GuidanceRule]) -> None:
         """Add a finished list item to `rules` when it has a valid, not yet used id."""
