@@ -242,3 +242,45 @@ No follow-up fix was needed. Nothing was pushed.
 ## Guidance applied
 
 None
+
+## Review fixes round 3
+
+By the developer's decision this round fixes the important finding and all four minor ones. Paths are under `plugins/gated-dev-simple-workflow/`.
+
+| Finding (`review.md`) | Fix | Commit |
+| --- | --- | --- |
+| Important, `skills/ticket/SKILL.md:348`: the issue title enters shell commands in double quotes | New rule "Quoting" in "Rules that hold everywhere": text taken from a ticket, an issue, a comment or a PR enters a shell command only as one single-quoted argument, or through a file written with the Write tool. `gh pr create --title` and the merge of section 9e are written with single quotes. | `01eee7c` |
+| Minor, `skills/ticket/SKILL.md:131`: `host` missing | The `state.tracker` fields for GitHub are `host` and `repo`. | `d35cc4a` |
+| Minor, `skills/ticket/SKILL.md:348`: `Closes #<n>` in a fork | `github.md` section 5 reads where the PR goes with `gh repo view`. The line is `Closes <repo>#<n>` when that is another repository or the read fails. README and `config.md` say so too. | `30b1970` |
+| Minor, `skills/ticket-flow/SKILL.md:35`: `--status`, `--skip`, `--retry` need the set | A GitHub flow skips the `candidates` check for these three flags. | `b92d7da` |
+| Minor, `skills/ticket/references/github.md:156`: status reads load the whole issue | Every status read after kickoff has a `--jq` filter. | `e87be10` |
+
+Other places found for the quoting rule, fixed in `01eee7c`:
+
+- `/ticket`: the notification of section 9d, the commit that ends a conflict resolution, and the branch slug, which is now worked out without a shell command.
+- `/ticket-flow`: the rule covered only the GitHub flow. It now holds in every flow, because a Jira summary or the title of a ticket file is outside text too. `--parent`, `--summary`, `--reason` and the notification are written with single quotes, also in `flow.md`.
+- `/launch`, `/ticket-retro`, `/ticket-init` and `/claude-md-review` put no ticket text into a command. The launcher and the notifier already reduce, escape or pass it as an argument, so no code changed.
+
+Choices and limits:
+
+- The status filter also keeps `category`, which the finding did not list: the default `startFrom` is decided by it.
+- The writes of `github.md` section 4 (assign, set a status, close) print the whole issue as well, so they got a filter too.
+- `--resume` still reads the whole issue, because it compares the title and body with `ticket.md`.
+- The stage agents (`agents/`) were not changed. Their commit subjects are their own words, and the plan does not list these files.
+- The rules are text for the orchestrator. The tests check that text, run the status filter with `jq`, and check that the three flags of `flow.py` make no `gh` call. No live run with a hostile title was made.
+- Checked live, read-only, with `gh` 2.17.0: the status read on an issue of this repository, and `gh repo view` in a scratch clone, which names the `upstream` repository once that remote exists.
+- Three existing assertions follow the new text (the name of the quoting rule, the `host` field, the status read-back). None was loosened.
+
+Verification, on `e87be10`:
+
+| Command | Result |
+| --- | --- |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow` | 3537 passed |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest` | 4383 passed, 1 skipped, 64 deselected |
+| `uv run ruff check .` | passed |
+| `jq . .claude-plugin/marketplace.json` | passed |
+| `claude plugin validate .` | passed |
+
+## Guidance applied
+
+None
