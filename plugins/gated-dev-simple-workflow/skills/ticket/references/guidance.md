@@ -165,14 +165,15 @@ ticket:
 - after the spec, plan and review stages the scope check fails on any path
   outside the ticket directory, `<workflowDir>` included (SKILL.md section 4);
 - before each review the orchestrator runs
-  `git -C <wt> diff --name-only --no-renames <BASE_REF>...HEAD -- <workflowDir>/guidance <workflowDir>/maint <workflowDir>/retro <workflowDir>/claude-md <workflowDir>/bootstrap`;
+  `git -C <wt> diff --name-only --no-renames <BASE_REF>...HEAD -- <workflowDir>/guidance <workflowDir>/maint <workflowDir>/retro <workflowDir>/claude-md <workflowDir>/bootstrap <workflowDir>/config-proposals.json`;
   when it prints anything, the reviewer prompt gets
   `WORKFLOW_DIR=<workflowDir>` and the reviewer names every path it prints as
   a `## Critical` finding (SKILL.md section 8).
 
 The fence covers `guidance/` and the outputs of the maintenance sessions
-(`maint/`, `retro/`, `claude-md/`, `bootstrap/`). A report that is a ticket's deliverable may
-go anywhere else, also directly under `<workflowDir>` (for example
+(`maint/`, `retro/`, `claude-md/`, `bootstrap/` and the file
+`config-proposals.json`, which only a retrospective writes). A report that is a
+ticket's deliverable may go anywhere else, also directly under `<workflowDir>` (for example
 `docs/workflow/<name>.md`); it is reviewed like any other file and needs no H5
 accept.
 
@@ -187,7 +188,8 @@ The first of the two automatic writers is the retrospective session
 second is the bootstrap [below](#the-bootstrap-writes-guidance). Neither is a
 ticket run or one of the six stage agents above. The retrospective's agent
 (`ticket-retrospective`) may change only the files in `<workflowDir>/guidance/`
-(and write its report `<workflowDir>/retro/retro-<n>.md`):
+(and write its report `<workflowDir>/retro/retro-<n>.md` and the
+[config proposals](config.md#config-proposals)):
 
 - A rule it adds or changes has the origin `(retro-<n>: KEY, KEY)` with this
   run's `<n>` and at least two distinct keys of the tickets it read. A pattern
@@ -223,13 +225,37 @@ exit codes:
 
 | Reason starts with | Problem |
 | --- | --- |
-| `changed outside the allowed paths` | A path other than the five guidance role files, the report and `<workflowDir>/maint/log.json` (an earlier report included). |
+| `changed outside the allowed paths` | A path other than the five guidance role files, the report, `<workflowDir>/maint/log.json` and `<workflowDir>/config-proposals.json` (an earlier report included), or one of the last two deleted. |
 | `missing report` | The report does not exist. |
 | `manual rule changed` / `manual rule removed` | A `(manual)` rule of the merge base has another text or origin, or is gone. Moving it to another tier section is allowed. |
 | `rule origin must be` | A new or changed rule without this run's `(retro-<n>: ...)`, a `bootstrap` origin included. An unchanged `bootstrap` rule is no problem, and removing one is allowed. |
 | `too little evidence` | Fewer than two distinct ticket keys. |
 | `key not in the corpus` | A key that is not a ticket of the window. |
 | `forbidden rule` | The rule matches a forbidden case (skip, stop-point, gate, final-line, scope, mode, remove-check, model). The list catches obvious wording only; the precedence rules above still apply to everything else. |
+
+A changed `<workflowDir>/config-proposals.json`
+([config.md](config.md#config-proposals)) is checked too; these problems have no
+line. An entry that was already in the file at the merge base is not judged
+again: its tickets are of an earlier window. The reasons of the file as a whole:
+
+| Reason starts with | Problem |
+| --- | --- |
+| `not a readable UTF-8 file` / `not valid JSON` / `not a JSON object` | The file cannot be read as a JSON object. |
+| `unknown top-level key` / `version must be 1` / `proposals must be a list` | The file is not `{"version": 1, "proposals": [...]}`. |
+| `earlier proposal removed or changed` | A valid earlier entry is gone or differs. Only a newer proposal for the same scalar key takes its place. |
+
+The reasons of one entry start with `proposal <position> (<key>): `, then:
+
+| Reason starts with | Problem |
+| --- | --- |
+| `not a JSON object` / `missing field` / `unknown field` | The entry does not have exactly `key`, `current`, `proposed`, `evidence` and `reason`. |
+| `forbidden key` / `unknown key` | A key that is never proposed, or one outside the seven. |
+| `current must be` / `invalid proposed value` | A value of the wrong type, not a `devTier`, an empty command, a hidden or line-break character, a path that does not fit the limits. |
+| `changes nothing` / `drops an entry of current` | A list may only gain entries, and a proposal must change something. |
+| `forbidden wording` | An added `modeRules` or `design.rules` sentence matches a forbidden case. The list catches obvious wording only. A `modeRules` sentence may name `light` only as `never light` or `not light`. |
+| `evidence must be a list of ticket keys` / `too little evidence` / `key not in the corpus` | Fewer than two distinct keys of the window. |
+| `reason must be a non-blank string` / `reason holds` | No reason, or one with a hidden or line-break character. |
+| `replaced by a later proposal` | A later entry has the same scalar key or adds the same entries; remove the earlier one. |
 
 Without `--retro`, `check` and `init` behave as described above.
 

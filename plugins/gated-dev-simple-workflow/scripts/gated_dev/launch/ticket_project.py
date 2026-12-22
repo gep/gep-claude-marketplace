@@ -141,14 +141,15 @@ class TicketProject:
         fill = ConfigFill(json.loads(file.read_text(encoding="utf-8")), template)
         if not fill.added:
             return None
-        self.replace_file(file, fill.text())
+        self.write_config(fill.config)
         return f"added missing keys with their defaults to {file}: {', '.join(fill.added)}"
 
-    def replace_file(self, file: Path, text: str) -> None:
-        """Replaces the content of `file` (of its target, for a symlink) in one step: other sessions may be reading it."""
-        target = file.resolve()
+    def write_config(self, raw: Mapping[str, Any]) -> None:
+        """Makes `raw` the content of the config file at `CONFIG_PATH`, whose directory exists (`ensure_config`)."""
+        target = (Path(self.root) / TicketProject.CONFIG_PATH).resolve()
+        # Replaced in one step: other sessions may be reading the file.
         temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-        temporary.write_text(text, encoding="utf-8")
+        temporary.write_text(ConfigFill(raw, {}).text(), encoding="utf-8")
         temporary.replace(target)
 
     def _exclude(self, line: str) -> None:

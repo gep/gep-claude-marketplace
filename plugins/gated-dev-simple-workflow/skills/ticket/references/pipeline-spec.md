@@ -48,6 +48,11 @@ from the orchestrator, recommended option first, except H4.
 | H7 | Subagent failure (crash, empty result, missing file) after 1 automatic retry, or a scope-check failure | Error summary | Retry · Abort |
 | H8 | **Design ready (optional design stage; skipped only by `design.autoApprove`, see SKILL.md §5a)** | The concepts with a one-line summary each, the recommendation and why, open questions, paths of `design.md` and the mockups | The concepts (recommended first) · Abort; free text is Revise (the designer runs again with the text) |
 
+The question about the unanswered config proposals of the retrospective
+(SKILL.md §2a, [config.md](config.md#config-proposals)) is not an H-point: it
+comes before a new run starts, concerns the clone's config and not the run, and
+a run that approves its own plan skips it with one line. No stage asks it.
+
 Approving the plan also authorises the run's normal actions afterwards: local
 commits, pushing the ticket branch and opening the PR, or with auto-merge
 the one merge commit pushed to the base branch (and a fast-forward of the
@@ -147,9 +152,9 @@ file is not used in the run. Every stage prompt then carries
 `PROJECT_GUIDANCE=<abs path>` when the file of the stage's role (`spec`,
 `design`, `plan`, `dev` for every dev tier and mode, `review`) is usable; otherwise the
 line is absent. The reviewer prompt carries `WORKFLOW_DIR=<workflowDir>` when
-the branch changes files in its `guidance/`, `maint/`, `retro/`,
-`claude-md/` or `bootstrap/` directory, and the reviewer names each such path as a critical
-finding.
+the branch changes files in its `guidance/`, `maint/`, `retro/`, `claude-md/` or
+`bootstrap/` directory or its file `config-proposals.json`, and the reviewer
+names each such path as a critical finding.
 
 First-use hint: at the start of a new run (not for `--resume`, `--status` or
 `--address-review`), when the worktree has no guidance directory, the

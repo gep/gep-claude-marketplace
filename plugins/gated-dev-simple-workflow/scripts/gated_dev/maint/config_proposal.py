@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.maint.maint_error import MaintError
 
@@ -129,5 +128,5 @@ class ConfigProposal:
                 target[parent] = dict(target.get(parent) or {})
                 target = target[parent]
             target[name] = row["proposed"]
-        self.project.replace_file(file, ConfigFill(data, {}).text())
+        self.project.write_config(data)
         return file
