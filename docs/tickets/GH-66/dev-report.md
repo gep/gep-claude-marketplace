@@ -144,3 +144,33 @@ Verification (run at `c9f572d`):
 ## Guidance applied
 
 None
+
+## PR feedback round 2
+
+The developer chose "retrospective agent only" (`decisions.md`). It replaces the parts of `spec.md`, `plan.md` and round 1 that asked for anything removed here; the sections above describe the branch before this round. `e827234` is the `main` commit already merged into the branch.
+
+All four items are in commit `01199a3`.
+
+- Item `5017266483`: `ticket-dev-godzilla.md` restored to `e827234`.
+- Item `5017267606`: `ticket-dev-pawn.md` restored to `e827234`.
+- Item `5017269182`: `ticket-dev-workhorse.md` restored to `e827234`.
+- Item `5017282231`: the check and what describes it removed. `skills/ticket/SKILL.md`, `references/pipeline-spec.md`, the plugin `README.md`, `ticket-planner.md`, `ticket-reviewer.md`, `plugin.json` and `marketplace.json` restored to `e827234`; `test_claude_md_limit_text.py` reduced to one test. `ticket-retrospective.md` is unchanged.
+
+Against `e827234`, outside `docs/tickets`, exactly two files differ: `ticket-retrospective.md` and `test_claude_md_limit_text.py`.
+
+Consequences:
+
+- Nothing enforces the 200-line limit, so the acceptance criteria of `spec.md` about enforcing it are no longer met. This is the developer's choice.
+- The retrospective line says the CLAUDE.md review applies the notes only within the 200-line limit. The review has no such limit, so the sentence reaches it only as text at the top of those notes.
+
+Verification (run on the tree committed as `01199a3`):
+
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 2001 passed.
+- `uv run ruff check .`: all checks passed.
+- `claude plugin validate .`: passed.
+- `jq -e . .claude-plugin/marketplace.json`: exit 0.
+- The whole suite was not run here; the orchestrator runs it before the push.
+
+## Guidance applied
+
+None
