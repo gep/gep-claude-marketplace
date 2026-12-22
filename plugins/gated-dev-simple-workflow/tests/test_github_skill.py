@@ -181,6 +181,12 @@ def test_flow_start_checks_the_set_with_candidates():
         assert needle in step, needle
 
 
+def test_the_state_flags_skip_the_check_of_the_set():
+    step = _step(_section(_flow(), "1. Start"), 3).split("GitHub flow:")[1]
+    assert step.index("with `--status`, `--skip` or `--retry` go straight to step 4") < step.index("Otherwise run `candidates`")
+    assert "not with `--status`, `--skip` or `--retry`" in _section(_flow(), "4. Stop points")
+
+
 def test_flow_pick_reads_ready_bodies_and_no_comments():
     step = _step(_section(_flow(), "2. Pick"), 1)
     assert "candidates --parent 'PARENT'" in step

@@ -349,6 +349,15 @@ def test_the_commands_of_a_label_flow_share_one_state_file(repo, launches):
     assert flow_files(repo) == [f"{GithubFlowSet('label:good first issue').file_stem}.json"]
 
 
+def test_status_skip_and_retry_ask_github_nothing(repo):
+    assert repo.cli("candidates", "--parent", "label:bug")[0] == 1  # the set cannot be read
+    repo.gh_calls.clear()
+    assert repo.cli("skip", "--parent", "label:bug", "GH-6", "--reason", "later")[0] == 0
+    assert repo.cli("status", "--parent", "label:bug")[1]["tickets"]["GH-6"]["status"] == "skipped"
+    assert repo.cli("retry", "--parent", "label:bug", "GH-6")[0] == 0
+    assert repo.gh_calls == []
+
+
 @pytest.mark.parametrize(("parent", "passed"), [("GH-1", "GH-1"), ("label:bug", None), ("milestone:v2", None)])
 def test_only_a_parent_issue_can_give_the_base(repo, launches, parent, passed):
     repo.add("issues/5", repo.issue(5))
