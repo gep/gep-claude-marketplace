@@ -7,6 +7,7 @@ from typing import Any
 
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.orca_worktrees import OrcaWorktrees
+from gated_dev.launch.origin_tickets import OriginTickets
 from gated_dev.launch.terminal_commands import TerminalCommands
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch.tracker_config import TrackerConfig
@@ -93,6 +94,9 @@ class TicketLauncher:
     ) -> dict:
         """Plans and (unless `dry_run`) opens the session for one ticket.
 
+        Without a tracker a ticket whose `ticket.md` the main checkout lacks is read from `origin/<base>` as last fetched
+        (nothing is fetched for that read).
+
         `summary` titles the session when there is no `ticket.md` yet (a tracker ticket the session
         will fetch); with a `ticket.md` its title wins. On Orca, a tracker ticket with a `summary`
         gets its worktree before the session starts; `parent` (the tracker parent) resolves
@@ -114,7 +118,7 @@ class TicketLauncher:
         Returns `{key, mode, ticketMode, model, host, cwd, command, title, base, worktree, note,
         launched}` where `mode` is `resume`, `orca-worktree` or `main-checkout`, `ticketMode` the
         ticket mode (or None) and `model` the session model (or None). A dry run calls only read-only
-        commands (`git worktree list`, `git symbolic-ref`, `orca repo show`).
+        commands (`git worktree list`, `git symbolic-ref`, `git rev-parse`, `git show`, `orca repo show`).
         """
         env = os.environ if env is None else env
         root = str(root)
@@ -185,11 +189,14 @@ class TicketLauncher:
         if resume_only:
             raise LaunchError(f"{key} has no run to resume (no worktree on a {key}/* branch); nothing opened")
 
-        # Without a ticket.md, the session's intake writes it (from the tracker or from the project
+        # Without a ticket.md in the main checkout and without a tracker, the file on origin/<base> is the
+        # ticket. Where neither has it, the session's intake writes it (from the tracker or from the project
         # rules), and it decides title and base: start in the main checkout and let the session create
-        # the worktree. Without a tracker or rules, read_ticket raises the "no ticket file" error.
+        # the worktree. Without a tracker or rules that is the "no ticket file" error.
         ticket: dict | None = None
-        if not (Path(root) / config["ticketsDir"] / key / "ticket.md").exists():
+        file = Path(root) / config["ticketsDir"] / key / "ticket.md"
+        if not file.exists():
+            note = None
             if config["tracker"]:
                 note = f"no ticket.md yet; the session fetches it from {TrackerConfig.LABELS[config['tracker']['type']]}"
                 # The summary names the worktree and the branch; the session's intake writes
@@ -198,10 +205,16 @@ class TicketLauncher:
                     found = TicketProject(root, run).base_from_parent(parent=parent, config=config)
                     if found is not False:
                         ticket = {"file": None, "title": summary, "base": found}
-            elif config["orchestratorRules"]:
-                note = "no ticket.md yet; the session's intake rules write it"
             else:
-                note = None
+                project = TicketProject(root, run)
+                origin = OriginTickets(project, config)
+                text = origin.read(key)
+                if text is not None:
+                    ticket = {"file": None, "text": text, **project.parse_ticket(key=key, text=text)}
+                elif config["orchestratorRules"]:
+                    note = "no ticket.md yet; the session's intake rules write it"
+                else:
+                    raise LaunchError(f"{key}: no ticket file at {os.path.relpath(file, root)} (nor on {origin.ref} as last fetched)")
             if note and ticket is None:
                 return open_session({"mode": "main-checkout", "cwd": root, "args": [], "summary": summary, "note": note})
         if ticket is None:

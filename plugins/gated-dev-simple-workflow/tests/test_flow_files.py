@@ -217,3 +217,13 @@ def test_ready_keys_are_the_ready_tickets_in_pick_order(repo):
     config = project.read_config()
     candidates = FileCandidates(project, auto_merged=lambda key: False, origin=OriginTickets(project, config))
     assert candidates.ready_keys(parent="all", config=config, state=repo.state()) == ["T-2", "T-1"]
+
+
+def test_launch_dry_run_takes_the_title_of_a_ticket_only_on_origin(repo):
+    repo.origin_ticket("T-1", title="Merged on GitHub")
+    repo.cli("candidates", "--parent", "all")
+    code, result = repo.cli("launch", "--parent", "all", "T-1", "--dry-run")
+    assert code == 0, result
+    assert (result["plan"]["mode"], result["plan"]["title"]) == ("main-checkout", "T-1 \u00b7 Merged on GitHub")
+    assert not (repo.tmp / "docs" / "tickets" / "T-1").exists()
+    assert [c[0] for c in repo.calls].count("fetch") == 1  # the launcher reads what `candidates` fetched

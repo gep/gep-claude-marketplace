@@ -11,6 +11,7 @@ from gated_dev.launch.origin_tickets import OriginTickets
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
 from gd_testkit.git_repo import GitRepo
+from gd_testkit.second_clone import SecondClone
 
 
 @pytest.fixture(autouse=True)
@@ -22,19 +23,6 @@ def git_env(tmp_path, monkeypatch):
 @pytest.fixture
 def root(tmp_path):
     return GitRepo.init_repo(tmp_path / "repo", origin=tmp_path / "origin.git")
-
-
-def push(root, files: dict[str, str], *, branch: str = "main") -> None:
-    """Commits `files` in a second clone and pushes them to `branch` of origin."""
-    clone = root.parent / "clone"
-    if not clone.exists():
-        GitRepo.git(root.parent, "clone", "-q", str(root.parent / "origin.git"), str(clone))
-    for path, text in files.items():
-        (clone / path).parent.mkdir(parents=True, exist_ok=True)
-        (clone / path).write_text(text)
-    GitRepo.git(clone, "add", "-A")
-    GitRepo.git(clone, "commit", "-q", "-m", "tickets")
-    GitRepo.git(clone, "push", "-q", "origin", f"HEAD:{branch}")
 
 
 def origin_tickets(root, **config) -> OriginTickets:
@@ -52,7 +40,7 @@ def snapshot(root) -> tuple:
 
 
 def test_a_ticket_pushed_to_origin_is_seen_only_after_a_fetch(root):
-    push(root, {"docs/tickets/T-1/ticket.md": "# First\n"})
+    SecondClone(root.parent).push({"docs/tickets/T-1/ticket.md": "# First\n"})
     tickets = origin_tickets(root)
     before = snapshot(root)
     assert tickets.ref == "origin/main"
@@ -66,7 +54,7 @@ def test_a_ticket_pushed_to_origin_is_seen_only_after_a_fetch(root):
 
 
 def test_config_base_branch_is_the_branch_that_is_read(root):
-    push(root, {"docs/tickets/T-1/ticket.md": "# On dev\n"}, branch="dev")
+    SecondClone(root.parent).push({"docs/tickets/T-1/ticket.md": "# On dev\n"}, branch="dev")
     tickets = origin_tickets(root, baseBranch="dev")
     tickets.fetch()
     assert (tickets.ref, tickets.keys(), tickets.read("T-1")) == ("origin/dev", ["T-1"], "# On dev\n")
@@ -77,7 +65,7 @@ def test_config_base_branch_is_the_branch_that_is_read(root):
 
 @pytest.mark.parametrize("written", ["docs/tickets/", "./docs/tickets"])
 def test_tickets_dir_is_normalised_before_it_is_a_git_path(root, written):
-    push(root, {"docs/tickets/T-1/ticket.md": "# T\n"})
+    SecondClone(root.parent).push({"docs/tickets/T-1/ticket.md": "# T\n"})
     tickets = origin_tickets(root, ticketsDir=written)
     tickets.fetch()
     assert tickets.keys() == ["T-1"]
@@ -86,8 +74,7 @@ def test_tickets_dir_is_normalised_before_it_is_a_git_path(root, written):
 
 
 def test_only_ticket_files_of_safe_matching_keys_are_listed(root):
-    push(
-        root,
+    SecondClone(root.parent).push(
         {
             "docs/tickets/PROJ-10/ticket.md": "# T\n",
             "docs/tickets/PROJ-2/ticket.md": "# T\n",
