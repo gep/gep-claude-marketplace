@@ -211,7 +211,7 @@ exit codes:
 
 | Reason starts with | Problem |
 | --- | --- |
-| `changed outside the allowed paths` | A path other than the four guidance files, the report and `<workflowDir>/maint/log.json` (an earlier report included). |
+| `changed outside the allowed paths` | A path other than the five guidance role files, the report and `<workflowDir>/maint/log.json` (an earlier report included). |
 | `missing report` | The report does not exist. |
 | `manual rule changed` / `manual rule removed` | A `(manual)` rule of the merge base has another text or origin, or is gone. Moving it to another tier section is allowed. |
 | `rule origin must be` | A new or changed rule without this run's `(retro-<n>: ...)`. |

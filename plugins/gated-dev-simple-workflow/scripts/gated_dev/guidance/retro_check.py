@@ -16,7 +16,7 @@ class RetroCheck:
     """The problems of the retrospective worktree at `top` against `git merge-base HEAD <base_ref>`.
 
     The working tree counts as it is: committed, uncommitted and untracked (not ignored) files. A base branch that moved
-    after the worktree was created does not show its own commits as changes. Allowed are the four guidance role files
+    after the worktree was created does not show its own commits as changes. Allowed are the five guidance role files
     (any change), the report of this run and `<workflow_dir>/maint/log.json` (added or modified); the report must exist.
     `(manual)` rules keep their id and text (they may move); each new or changed rule carries the origin
     `(retro-<n>: KEY, KEY)` of this run with at least two distinct keys of the corpus, and no forbidden phrase.
