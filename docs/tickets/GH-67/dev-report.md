@@ -52,3 +52,40 @@ Deviations from the plan: none in the approach. Two small choices:
 ## Guidance applied
 
 None
+
+## Task T4
+
+Skills, reference and README.
+
+- Step 8, `6f2f517`: the `/ticket-flow` skill documents `--watch`, origin-only tickets, `new-ready`, `idle-check`, `idle`, the outcome order, the idle notifications and `--retry` of a passed-over key; `/ticket` section 3 reads a missing `ticket.md` from `origin/<base>` and writes it into the worktree.
+- Step 9, `a13ab2b`: `flow.md`, the plugin README, `docs/history.md`, both descriptions and `CLAUDE.md`.
+
+## Steps done
+
+- Step 1, `1b4bccc`
+- Step 2, `083cec9`
+- Step 3, `4aa604e`
+- Step 4, `8ccbfca`
+- Step 5, `611479a`
+- Step 6, `e2eb753`
+- Step 7, `d231c78`
+- Step 8, `6f2f517`
+- Step 9, `a13ab2b`
+
+## Verification
+
+Run on `a13ab2b`.
+
+- `uv run ruff check .`: passed.
+- `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`: 3689 passed (8 min 49 s).
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `git diff origin/main -- plugins/gated-dev-simple-workflow/.claude-plugin/plugin.json .claude-plugin/marketplace.json`: the two descriptions only, no version.
+
+## Deviations from the plan
+
+None in the approach. The small choices of each task are listed in its section above; the one file outside the plan's lists is the test helper `tests/gd_testkit/second_clone.py` (task T1). In task T4 the README's launcher table also got a row for a ticket that is only on `origin/<base>`.
+
+## Guidance applied
+
+None
