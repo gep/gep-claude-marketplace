@@ -188,6 +188,9 @@ def test_a_bad_report_path_is_an_error(repo, report):
         ["check", "--retro", "--corpus"],
         ["check", "--retro", "--corpus", "c.json", "--report"],
         ["check", "--retro", "--corpus", "--report", "r.md"],
+        ["check", "--retro", "--corpus", "c.json", "--report", "r.md", "--prs", "p.json"],
+        ["check", "--retro", "--corpus", "c.json", "--report", "r.md", "--files", "d"],
+        ["check", "--retro", "--bootstrap", "--corpus", "c.json", "--report", "r.md"],
     ],
 )
 def test_usage_errors_exit_2_with_a_usage_outcome(argv):
