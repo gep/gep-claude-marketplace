@@ -47,3 +47,28 @@ Deviations from the plan: none in approach or files. Choices where the plan was 
 ## Guidance applied
 
 None
+
+## Task T3
+
+`github.md` and the `/ticket` skill.
+
+- Step 6, reference `skills/ticket/references/github.md` (with `tests/test_github_reference.py`): `a02d6e5`
+- Step 7, `SKILL.md` uses the tracker reference of the configured type (with `tests/test_github_skill.py`): `4162d51`
+
+Checks:
+
+- Step 6: `uv run pytest` on `test_github_reference.py`, `test_no_named_mcp.py`: 26 passed. `uv run ruff check .`: passed.
+- Step 7: `uv run pytest` on `test_github_skill.py`, `test_design_skill.py`, `test_run_record_skill.py`, `test_retro_triggers.py`, `test_no_named_mcp.py`, `test_github_reference.py`: 104 passed. `uv run ruff check .`: passed.
+- After both steps: every test file of the plugin that reads the skills or references: 837 passed. The plan's `## Verification` runs after the last task.
+- The write commands of `github.md` (assign, status, close, comment) were not run against GitHub; they are part of the manual acceptance step.
+
+Deviations from the plan: none in approach or files. Choices where the plan was open:
+
+- The kickoff reads are the issue, parent, blockers and comments, as Jira's one issue read covers them: a failure of any (other than the parent's 404) stops kickoff.
+- An issue GitHub answers from another repository (it was transferred) stops kickoff, as `flow.py launch` already refuses it.
+- A parent or blocker of another repository is named `<owner>/<repo>#<n>`; such a parent gets no `parent` front matter, so `baseFromParent` does not use it.
+- As the plan says, the merge comment is skipped only when a trusted author's one exists. A `gh` user whose association is not `OWNER`, `MEMBER` or `COLLABORATOR` would post it again when the merge step is re-run.
+
+## Guidance applied
+
+None
