@@ -31,6 +31,7 @@ from gated_dev.flow.github_candidates import GithubCandidates
 from gated_dev.flow.github_flow_set import GithubFlowSet
 from gated_dev.flow.github_issues import GithubIssues
 from gated_dev.flow_error import FlowError
+from gated_dev.launch.origin_tickets import OriginTickets
 from gated_dev.launch.ticket_launcher import TicketLauncher
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
@@ -329,11 +330,16 @@ class FlowCli:
         return 0
 
     def _candidates(self, state: FlowState, project: TicketProject, observer: FlowObserver, config: Mapping) -> int:
-        """File-based flow only: reads the ticket files and the flow state, writes nothing."""
+        """File-based flow only: fetches the base, reads the ticket files and the flow state, writes no flow state."""
         if config["tracker"]:
             raise FlowError("candidates lists ticket files or GitHub issues; with a jira tracker the driver runs flow.jql instead")
         state.load()
-        tickets = FileCandidates(project, auto_merged=observer.auto_merged).list(parent=state.parent, config=config, state=state)
+        origin = OriginTickets(project, config)
+        try:
+            origin.fetch()
+        except LaunchError as error:
+            self.err(f"warning: git fetch origin {origin.base.name} failed ({' '.join(str(error).split())}); using the last fetched {origin.ref}")
+        tickets = FileCandidates(project, auto_merged=observer.auto_merged, origin=origin).list(parent=state.parent, config=config, state=state)
         self._emit(
             {
                 "command": "candidates",
