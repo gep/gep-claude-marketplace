@@ -6,8 +6,9 @@
 `check` prints one JSON object per problem of the files under `<workflowDir>/guidance/` (`file`, `line`, `reason`) and exits 1;
 without problems, or without the directory, it prints nothing and exits 0. With `--retro` (the check of a retrospective
 worktree) it also compares the checkout with `git merge-base HEAD origin/<base>` (`RetroCheck`): `--corpus` is the document
-`maint.py corpus --kind retro` printed (its ticket keys are the evidence a rule may cite), `--report` the repo-relative
-`<workflowDir>/retro/retro-<n>.md` of this run. Format problems are printed first. `init` creates the missing files and prints
+`maint.py corpus --kind retro` printed (its ticket keys are the evidence a rule or a config proposal may cite), `--report` the
+repo-relative `<workflowDir>/retro/retro-<n>.md` of this run; a changed `<workflowDir>/config-proposals.json` is checked too
+(its problems have no line). Format problems are printed first. `init` creates the missing files and prints
 `{"created": "<file>"}` for each. Usage errors print `{"outcome": "usage"}` and exit 2; other failures (not a git repository,
 an invalid config, an invalid corpus or report path, a missing base branch) print `{"outcome": "error"}` and exit 2.
 """
@@ -42,8 +43,10 @@ class GuidanceCli:
       --cwd DIR       a directory inside the checkout whose guidance files to read or write (default: current);
                       the settings (workflowDir) come from the main checkout of the repository
       --retro         check only: also compare the checkout with its merge base on origin/<base> (a retrospective
-                      may change only the guidance files, its report and the maintenance log, never a (manual) rule;
-                      each new or changed rule needs this run's origin, two ticket keys of the corpus, no forbidden phrase)
+                      may change only the guidance files, its report, the maintenance log and
+                      <workflowDir>/config-proposals.json, never a (manual) rule; each new or changed rule needs this
+                      run's origin, two ticket keys of the corpus, no forbidden phrase; each new proposal needs an
+                      allowed key, a valid value and two ticket keys of the corpus, and earlier proposals stay)
       --corpus FILE   with --retro: the JSON document maint.py corpus --kind retro printed
       --report PATH   with --retro: the report of this run, <workflowDir>/retro/retro-<n>.md"""
 
