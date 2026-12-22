@@ -28,3 +28,36 @@
 ## Guidance applied
 
 None
+
+## Task T2
+
+### Steps done
+
+- Step 4 (guidance rule counts at a commit): `1e70d2a`
+- Step 5 (the allow-list event and the finished-run event): `ce648c4`
+- Step 6 (the maintenance event): `5e6edc5`
+
+### Checks
+
+- Step 4 check (`test_guidance_snapshot.py`, with `test_one_class_per_file.py`): 10 passed.
+- Step 5 check (`test_telemetry_events.py`, with `test_one_class_per_file.py`): 92 passed.
+- Step 6 check (`test_telemetry_maint_event.py`, with `test_one_class_per_file.py`): 29 passed.
+- `uv run pytest plugins/gated-dev-simple-workflow` after step 6: 2197 passed.
+- `uv run ruff check .`: passed.
+
+### Deviations from the plan
+
+- `TelemetryEvent.body()` is stricter than the plan's "an empty list or object has no path": an empty list, an empty object or null passes only at a listed field or where listed fields begin (`raises`, `stages.tokens`). Otherwise the name of an extra, empty property would leave the machine. A key that is no string or holds a dot is refused too.
+- `GuidanceSnapshot` lists the files with `git ls-tree` before `git show`, so an unknown commit raises `LaunchError` instead of reading as "no rules".
+- `TelemetryValues` also has `counts(values, names)`, used by both events for the numbers per role.
+
+### Notes for later tasks
+
+- The stage of a raise or a promotion is restricted to `RunEvent.KNOWN_STAGES` (`STOP_STAGES` without `other`).
+- `TelemetryValues.seconds` takes ISO texts or `datetime` objects; a time without a zone gives null.
+- A role missing in `rules` is sent as null, not 0; `GuidanceSnapshot.counts()` always has all five roles.
+- `FIELDS` has the leaf paths only: `stages.tokens.input` and `stages.tokens.output`, no `stages.tokens`.
+
+## Guidance applied
+
+None
