@@ -204,3 +204,41 @@ Verification, on `5999fed`:
 ## Guidance applied
 
 None
+
+## Second merge of origin/main
+
+Merge commit `793d238` brings in release 1.15.0: PR #88 (AD-6, scaffolding audit and the README's design history moved to `plugins/gated-dev-simple-workflow/docs/history.md`) and commit `916120b` (new rule in `CLAUDE.md`). Paths below without a directory are under `plugins/gated-dev-simple-workflow/`.
+
+Conflicts, in 4 files:
+
+| Path | Resolution |
+| --- | --- |
+| `.claude-plugin/marketplace.json` (repository root), `.claude-plugin/plugin.json` | Main's version 1.15.0. This branch's description plus main's sentence on `maint.py audit`; both files hold the same text. |
+| `CLAUDE.md` (repository root) | This branch's `/ticket-flow` line, main's maintenance line with the `audit` command. |
+| `README.md` | Main's shorter text and its pointer to `docs/history.md`. The GitHub documentation stays, shortened the same way. |
+
+Changes git did not ask for:
+
+- `docs/history.md`: the section "GitHub tracker (December 2026)" is now its last section, and the decision "Files by default" names the second tracker, as this branch had it in the README.
+- `README.md`: main had left the history section "Cold-start bootstrap (December 2026)" there, identical to the one in `docs/history.md`. It is dropped, because main's own `test_doc_links.py` allows no history section in the README.
+- `README.md`, facts cut from the GitHub parts and where they are: the list of reasons an issue is not ready and the second author check of `launch` (`flow.md`); task lists not parsed, relative paths in comments, and closing when the PR does not target the default branch (`github.md`); `inReview: null`, `{parent}` and no `site` key (`config.md`).
+- `skills/ticket/references/github.md`: `/ticket <KEY> --status` lists the warnings, as main added to `jira.md`.
+- `tests/test_github_docs.py`: the check of the design history reads `docs/history.md`, with the same assertions. No check was loosened.
+
+`git diff origin/main -- '*.json'` changes no version. Main's new audit code and documents do not depend on the tracker and needed no change.
+
+Verification, on `793d238`:
+
+| Command | Result |
+| --- | --- |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow` | 3528 passed |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest` | 4374 passed, 1 skipped, 64 deselected |
+| `uv run ruff check .` | passed |
+| `jq . .claude-plugin/marketplace.json` | passed |
+| `claude plugin validate .` | passed |
+
+No follow-up fix was needed. Nothing was pushed.
+
+## Guidance applied
+
+None
