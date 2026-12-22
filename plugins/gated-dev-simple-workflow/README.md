@@ -800,10 +800,10 @@ that the pipeline runs; they are shown in full. A run that approves its own plan
 ```bash
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals --dry-run        # list the unanswered ones
 bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals                  # on a terminal: accept, decline or later, one by one
-bash <plugin>/scripts/run.sh <plugin>/scripts/launch.py --apply-proposals --accept <id>    # or --decline <id>, repeatable
 ```
 
-The file format, the limits on a value, the answers file and how to undo an
+Without a terminal, answer with `--accept <id>` and `--decline <id>` (both
+repeatable) on the same command; the ids are in the list. The file format, the limits on a value, the answers file and how to undo an
 accepted proposal are in `skills/ticket/references/config.md` (Config
 proposals).
 
