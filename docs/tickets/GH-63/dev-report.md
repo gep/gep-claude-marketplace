@@ -176,3 +176,31 @@ Verification, on `1280cdf`:
 ## Guidance applied
 
 None
+
+## Review fixes round 2
+
+| Finding (`review.md`, Important) | Fix | Commit |
+| --- | --- | --- |
+| `skills/ticket/references/github.md:58`: the parent and blocker reads have no filter | Both reads have a `--jq` filter inside the command. It keeps number, repository, state, status name and author association, never the body, and the title only for an issue of `<repo>` by an `OWNER`, `MEMBER` or `COLLABORATOR`. Without a title, `ticket.md` gets `GH-7 (In progress)`. The README says so too. | `5999fed` |
+
+Choices and limits:
+
+- The new reference tests check the command text and also run both filters with `jq` on sample issues (trusted, untrusted, missing association, other repository, no status). The runs with `jq` are skipped where `jq` is not installed.
+- One existing assertion follows a reworded sentence: "No author check here" is now "No author check on the ticket itself". The rule is unchanged.
+- Checked live, read-only, with `gh` 2.17.0: the filter on the parent and the blockers of an issue of this repository. The untrusted cases were simulated by changing the payload inside the `--jq` program.
+- The status name of a related issue is kept for every author and repository, as the finding asks.
+- The three minor findings were left alone.
+
+Verification, on `5999fed`:
+
+| Command | Result |
+| --- | --- |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow` | 3385 passed |
+| `env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest` | 4231 passed, 1 skipped, 64 deselected |
+| `uv run ruff check .` | passed |
+| `jq . .claude-plugin/marketplace.json` | passed |
+| `claude plugin validate .` | passed |
+
+## Guidance applied
+
+None
