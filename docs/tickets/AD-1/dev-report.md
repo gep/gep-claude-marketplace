@@ -55,3 +55,33 @@ Note for later tasks and the review: every check of a guidance file (this one an
 ## Guidance applied
 
 None
+
+## Task T3
+
+Merged PRs and config proposal.
+
+Steps done:
+
+- Step 6 (`maint.py merged-prs`): 2ff35d4
+- Step 7 (`maint.py config-proposal`): 2c4ab3d
+
+Checks:
+
+- Plugin test suite before the first change of this task: 2142 passed.
+- Step 6 check (`test_merged_prs.py`, `test_maint_cli.py`, `test_retro_skill.py`): 162 passed.
+- Step 7 check (`env -u TICKET_FLOW_KEY -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`): 2220 passed.
+- `uv run ruff check .`: passed.
+- Read-only run of `maint.py merged-prs` in this repository: `available: true`, 30 pull requests, newest merge first, inline comments read.
+
+Deviations from the plan (choices inside step 7):
+
+- The two commands must be printable text (`str.isprintable`), which is stricter than "single line": control and bidirectional characters that could hide part of a command from the developer are refused too.
+- A "repo path" as evidence of a command is one word that is not absolute, not a URL and has no `..` part; any `#<digit>` anywhere in the evidence of a command refuses the proposal. Existence is not checked (the plan does not ask).
+- A proposal entry has exactly `value` and `evidence`; other fields are an error.
+- `ensure_config` runs only with `--apply` and only when a named key differs from its current value, so applying an unchanged key never rewrites the file.
+
+Note for later tasks and the review: `gh pr list` orders by creation date, so `merged-prs` holds the most recently created merged pull requests (sorted by merge date), not strictly the most recently merged ones. The command is the one the plan gives.
+
+## Guidance applied
+
+None
