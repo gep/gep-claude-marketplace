@@ -44,3 +44,24 @@ For T3: exit code 1 also means that some of the given ids were not pending while
 ## Guidance applied
 
 None
+
+## Task T3
+
+Skills and agent.
+
+- Step 5 (retrospective agent and session): 1221f48. Check: `-k "retro"`, 292 passed; `uv run ruff check .` clean.
+- Step 6 (the question in `/ticket` and `/ticket-flow`): cd2b468. Check: `-k "skill or triggers or first_use or no_named_mcp"`, 216 passed; `uv run ruff check .` clean. Every test file that reads a skill or the retrospective agent, plus `test_run_sh.py`: 890 passed.
+
+The plan's `## Verification` commands were not run: T3 is not the last task.
+
+Deviations from the plan: none. Choices where the plan leaves it open:
+
+- The agent's report names a proposal left out because of a secret by its key only.
+- A config proposal is not evidenced by `ABORTED:` directories, as for guidance rules.
+- The question says that unselected proposals are declined and not asked again; with more proposals than one `AskUserQuestion` call holds, further calls are used.
+- `--accept` and `--decline` are left out of the answer command when empty; without any answer no command runs.
+- The `/ticket-flow` paragraph repeats the rules of `/ticket` section 2a in short (question form, auto-approval line, skip line), so the flow can follow them and the text tests can assert them.
+
+## Guidance applied
+
+None
