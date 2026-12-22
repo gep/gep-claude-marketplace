@@ -77,45 +77,6 @@ def test_agent_rules_for_edits():
         assert needle in rules, needle
 
 
-def test_agent_never_ends_a_claude_md_above_the_line_limit():
-    rules = _section(_text(AGENT), "Rules for edits")
-    for needle in (
-        "A target named `CLAUDE.md` never ends above 200 lines, whatever the evidence, a retrospective note or an `ANSWER:` says",
-        "on top of `BUDGET`",
-        "first condensed to 200 lines or fewer, before anything is added",
-        "Only text that is not protected is condensed or removed; the evidence is the limit",
-        "Condense first (the same facts in fewer lines)",
-        "under `## Changes` what was condensed or removed",
-    ):
-        assert needle in rules, needle
-
-
-def test_agent_names_the_limit_as_the_one_exception_to_two_rules():
-    lines = _section(_text(AGENT), "Rules for edits").splitlines()
-    for start in ("- Remove a line only with proof that it is stale.", "- Keep each file's language"):
-        rule = next(line for line in lines if line.startswith(start))
-        assert "one exception" in rule and "line limit" in rule, rule
-
-
-def test_agent_moves_no_overflow_and_leaves_protected_text():
-    rules = _section(_text(AGENT), "Rules for edits")
-    for needle in (
-        "never moves into another always-loaded file (a second `CLAUDE.md`, `CLAUDE.local.md`, an `@import`ed file)",
-        "goes under `## Proposed, not applied`",
-        "a normal doc the CLAUDE.md would link to (you do not create that doc)",
-        "When protected text alone keeps a target above 200 lines, leave that target unchanged",
-        "name the file, its line count and that the developer has to resolve it by hand",
-    ):
-        assert needle in rules, needle
-
-
-def test_agent_knows_the_over_limit_finding():
-    text = _text(AGENT)
-    assert "- **Over the limit:**" in _section(text, "What to look for")
-    assert "Contradiction | Over the limit>**" in _section(text, "Report")
-    assert "cut an `over-limit` target to 200 lines or fewer" in _section(text, "Rules for edits")
-
-
 def test_agent_report_layout_has_the_five_sections_in_order():
     report = _section(_text(AGENT), "Report")
     positions = [report.index(f"\n{heading}\n") for heading in REPORT_HEADINGS]
@@ -236,37 +197,6 @@ def test_second_failure_delivers_the_report_only():
     assert "`changedTargets`, not the agent's `CHANGED:` line, decides the delivery" in _section(_text(SKILL), "7. Review")
     delivery = _section(_text(SKILL), "8. Delivery")
     assert 'record --kind claude-md --report <rel report> --report-only' in delivery
-
-
-OVER_LIMIT_LINE = "`<file>` has <n> lines (limit 200) and the review could not bring it under the limit; the developer has to resolve it by hand."
-ONLY_OVER_LIMIT = "`rejected` with an empty `changedTargets` and only `over-limit` problems"
-
-
-def test_first_check_goes_on_when_every_problem_is_over_limit():
-    inputs = _paragraph(_section(_text(SKILL), "7. Review"), "1. **Inputs.**")
-    assert 'This first check may exit 1 with `"outcome": "rejected"` when a target is already over the line limit.' in inputs
-    assert "When every problem is `over-limit`, that is expected: use its inputs and go on." in inputs
-    assert '`"outcome": "error"`, or any other problem: section 9.' in inputs
-
-
-def test_report_only_accepts_the_remaining_over_limit_problems_and_names_the_files():
-    check = _paragraph(_section(_text(SKILL), "7. Review"), "4. **Check.**")
-    second = check[check.index("the second time: **report only**") :]
-    assert f"it must now say `ok` with no `changedTargets`, or {ONLY_OVER_LIMIT}" in second
-    assert "already over the limit at `<baseCommit>`" in second
-    assert "Anything else: section 9." in second
-    assert f"For each remaining `over-limit` problem append one more line to `## Proposed, not applied`: `` {OVER_LIMIT_LINE} ``" in second
-    assert "skip this command when `changedTargets` is empty" in second
-    assert "the lines section 7 step 4 appends" in _section(_text(SKILL), "1. Rules that hold everywhere")
-
-
-def test_report_only_delivery_keeps_the_exception_and_names_the_files_in_the_pr():
-    delivery = _section(_text(SKILL), "8. Delivery")
-    again = next(line for line in delivery.splitlines() if line.startswith("2. Run the check of section 7 step 4 once more"))
-    assert f"or for report only {ONLY_OVER_LIMIT}" in again
-    body = next(line for line in delivery.splitlines() if line.startswith("2. Write the PR body"))
-    assert f"`` {OVER_LIMIT_LINE} ``" in body
-    assert "for each remaining `over-limit` problem" in body
 
 
 def test_merge_names_the_trailer_and_falls_back_to_a_pr():
@@ -409,7 +339,7 @@ def test_maintenance_reference_documents_the_review():
     assert '"report": "docs/workflow/claude-md/2026-11-22.md"' in text
     assert "## The CLAUDE.md review" in text
     section = _section(text, "The CLAUDE.md review")
-    for reason in ("not-a-target", "deleted-target", "keep-block-changed", "binding-section-changed", "over-budget", "over-limit", "report-missing", "report-sections"):
+    for reason in ("not-a-target", "deleted-target", "keep-block-changed", "binding-section-changed", "over-budget", "report-missing", "report-sections"):
         assert f"`{reason}`" in section, reason
     for needle in ("--report-only", "Setext", "/claude-md-review --force", "Maint-Merge: claude-md-<id>", "`--dry-run`", "Headless runs"):
         assert needle in section, needle

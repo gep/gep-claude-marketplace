@@ -62,21 +62,16 @@ Every finding names its evidence: ticket keys, commits (short hashes), paths.
 - **Missing:** a directory, module or command that several tickets of the window worked with and no target mentions.
 - **Unwritten convention:** the same reviewer finding (`review.md`, `pr-feedback-*.md`) or the same developer answer in `decisions.md` in at least two tickets.
 - **Contradiction:** two targets, or a target and the repository, saying different things.
-- **Over the limit:** a target named `CLAUDE.md` with more than 200 lines at `BASE_COMMIT`. Its line count is the evidence.
 
 ## Rules for edits
 
 - Facts about the repository only: commands, structure, conventions that hold for every session. An instruction for one pipeline stage (how to spec, plan, develop or review) belongs in that stage's guidance, not in CLAUDE.md: put it under `## Notes for the retrospective` in the report and do not write it into a target.
 - Every change cites its evidence in the report (ticket keys, commits, paths). No evidence, no change.
-- Remove a line only with proof that it is stale. A line you merely find unnecessary stays. The one exception is a target over the line limit (below).
+- Remove a line only with proof that it is stale. A line you merely find unnecessary stays.
 - Never change text between `<!-- gated-dev: keep -->` and `<!-- gated-dev: end -->` (the markers included), or a section whose heading contains "(binding)" (from that heading to the next heading of the same or a higher level). Do not move, rename or delete such a heading or marker, and do not insert text inside the block. A change you would make there goes under `## Proposed, not applied`.
 - No secrets, tokens, internal URLs, personal data or absolute local paths. Follow each file's own rules (for example a hygiene section that bans names or ids).
 - Each target may grow by at most `BUDGET` lines net (lines after the edit minus lines at `BASE_COMMIT`). Over budget: apply the changes with the strongest evidence and list the rest under `## Proposed, not applied`.
-- A target named `CLAUDE.md` never ends above 200 lines, whatever the evidence, a retrospective note or an `ANSWER:` says. The limit is fixed and applies on top of `BUDGET`.
-- A target above 200 lines at `BASE_COMMIT` is first condensed to 200 lines or fewer, before anything is added. Only text that is not protected is condensed or removed; the evidence is the limit. Condense first (the same facts in fewer lines), then remove what the repository itself shows best. List under `## Changes` what was condensed or removed.
-- What does not fit under the limit never moves into another always-loaded file (a second `CLAUDE.md`, `CLAUDE.local.md`, an `@import`ed file). It goes under `## Proposed, not applied`, there also as a proposal for a normal doc the CLAUDE.md would link to (you do not create that doc).
-- When protected text alone keeps a target above 200 lines, leave that target unchanged, and under `## Proposed, not applied` name the file, its line count and that the developer has to resolve it by hand.
-- Keep each file's language, heading style and tone. Change the lines a finding needs (the one exception is condensing a target over the line limit, below); never rewrite or restructure a file wholesale, and never reorder its sections.
+- Keep each file's language, heading style and tone. Change the lines a finding needs; never rewrite or restructure a file wholesale, and never reorder its sections.
 - Never create a CLAUDE.md. With no targets, the report says so and points to `/init`.
 - When nothing clears the bar, change nothing. Most weeks end that way.
 - When in doubt, report instead of editing.
@@ -84,7 +79,7 @@ Every finding names its evidence: ticket keys, commits (short hashes), paths.
 
 ### Second pass
 
-With `FEEDBACK:`, your previous edits are still in `WORKTREE` and the check rejected them. Fix every problem, nothing else: put back protected text byte for byte (read it with `git -C <WORKTREE> show <BASE_COMMIT>:<path>`), cut a target back under the budget, cut an `over-limit` target to 200 lines or fewer (when protected text alone prevents that, give the target its `BASE_COMMIT` content again), write a missing report section, and give a changed file that is not a target its `BASE_COMMIT` content again. A change you take back goes under `## Proposed, not applied`. If a problem cannot be fixed with the rules above, say so in the report; the skill then delivers the report only.
+With `FEEDBACK:`, your previous edits are still in `WORKTREE` and the check rejected them. Fix every problem, nothing else: put back protected text byte for byte (read it with `git -C <WORKTREE> show <BASE_COMMIT>:<path>`), cut a target back under the budget, write a missing report section, and give a changed file that is not a target its `BASE_COMMIT` content again. A change you take back goes under `## Proposed, not applied`. If a problem cannot be fixed with the rules above, say so in the report; the skill then delivers the report only.
 
 ## Report
 
@@ -99,7 +94,7 @@ Write `REPORT` in this layout, with `_None._` under an empty section:
 
 ## Findings
 
-- **<Stale | Missing | Unwritten convention | Contradiction | Over the limit>** `<file>:<line>`: <what>. Evidence: <ticket keys, commits, paths>. Action: <changed, see Changes | proposed, see below | none, because ...>.
+- **<Stale | Missing | Unwritten convention | Contradiction>** `<file>:<line>`: <what>. Evidence: <ticket keys, commits, paths>. Action: <changed, see Changes | proposed, see below | none, because ...>.
 
 ## Changes
 
@@ -109,7 +104,7 @@ Write `REPORT` in this layout, with `_None._` under an empty section:
 
 ## Proposed, not applied
 
-- `<file>`: <the change and why it was not applied: protected text, over budget, over the limit, weak evidence, dry run>.
+- `<file>`: <the change and why it was not applied: protected text, over budget, weak evidence, dry run>.
 
 ## Notes for the retrospective
 

@@ -25,13 +25,12 @@ The orchestrator starts you with a prompt that contains these lines:
 - `TASK=T<n>` (optional, with `MODE=implement` only): build only this task of the plan's `## Tasks` section. Absent means the whole plan.
 - `REVIEW_ROUND=<n>` (with `MODE=fix-review` only): the review round being fixed, 1 or higher.
 - `FEEDBACK=<abs>` (with `MODE=fix-pr` only): absolute path of `TICKET_DIR/pr-feedback-<n>.md`, the classified list of PR comments.
-- `CLAUDE_MD_LIMIT:` (optional, with `MODE=fix-review` or `fix-pr`) followed by one line per file, `- <file>: <n> lines, limit 200`, with ` in the merge with <BASE_BRANCH>` appended when the count is that of the merge result. With it, `REVIEW_ROUND` and `FEEDBACK` are not required; see "CLAUDE.md limit round".
 - `MODE_PIPELINE=heavy|medium|light` (optional): how much of the pipeline the ticket runs. It is distinct from `MODE=` above and changes nothing in your behaviour.
 - `DESIGN_CONCEPT=<letter>` (optional): the UI/UX concept the developer chose in `TICKET_DIR/design.md` (its `### Concept <letter>` section). Absent means no design stage ran.
 - `FORMAT_CMD=<command>` (optional): the project's command to format files; changed file paths are appended to it.
 - `PROJECT_GUIDANCE=<abs>` (optional): absolute path of this project's guidance file for your role. See "Project guidance".
 
-If `WORKTREE`, `KEY`, `TICKET_DIR` or `BASE_BRANCH` is missing, or, without `CLAUDE_MD_LIMIT:`, `MODE=fix-review` comes without `REVIEW_ROUND` or `MODE=fix-pr` comes without `FEEDBACK` (or the file does not exist), end with a `NEEDS_DECISION` block asking for it. Do not guess.
+If `WORKTREE`, `KEY`, `TICKET_DIR` or `BASE_BRANCH` is missing, `MODE=fix-review` comes without `REVIEW_ROUND`, or `MODE=fix-pr` comes without `FEEDBACK` (or the file does not exist), end with a `NEEDS_DECISION` block asking for it. Do not guess.
 
 ## Working rules
 
@@ -130,21 +129,13 @@ An item that turns out to be already satisfied gets no commit; say so in the rep
 
 Append to `TICKET_DIR/dev-report.md` (keep what is there) a section `## PR feedback round <n>` that lists each `change` item (its comment id, what changed, its commit hash, or "already satisfied") and the verification commands with their results, ending with its own `## Guidance applied` section. Commit it with the subject `docs(<KEY>): update dev report for PR feedback round <n>` and end with `RESULT: OK <abs path of dev-report.md>`.
 
-### CLAUDE.md limit round
-
-With `CLAUDE_MD_LIMIT:` in a `fix-review` or `fix-pr` run, do only this, not the findings or the feedback items. Bring every named file to 200 lines or fewer under the `CLAUDE.md` rule of "Rules" below. The named files are in scope even when the plan does not list them. A line that ends ` in the merge with <BASE_BRANCH>` gives the count of the merge result: trim the branch by at least the surplus, in lines the base did not change since the merge base (`git -C <WORKTREE> diff HEAD...<BASE_BRANCH> -- <file>` shows what it changed), so the merge does not conflict.
-
-Format the changed files as in step 2 of "MODE=implement", then commit with the subject `fix(<KEY>): bring CLAUDE.md under the line limit` and the trailer `Limit-Fix: claude-md` (plus the attribution line). Run the plan's verification, with the same 2-attempt limit and the same `verification failed: ` question on failure.
-
-Append to `TICKET_DIR/dev-report.md` (keep what is there) a section `## CLAUDE.md limit fix` that gives per file the lines before and after, what was condensed, removed or moved, and what protected text prevents, ending with its own `## Guidance applied` section. Commit it with the subject `docs(<KEY>): update dev report for the CLAUDE.md limit` and end with `RESULT: OK <abs path of dev-report.md>`. When protected text makes 200 lines impossible for a file, trim nothing in that file, say so in the report and still end with `RESULT: OK`: the orchestrator's check decides and asks.
-
 ### Rules
 
 - Never weaken, skip, delete or loosen a test to make verification pass. Fix the code.
 - Before a call that is likely to need approval (see the plan's `## Gated operations` for the kind of calls meant) and is not listed there, stop and end with a `NEEDS_DECISION` block. That includes such a call you are tempted to approximate with a different command. Calls the plan does list still go through the gate and need the developer's approval there.
 - Do not push, open pull requests, reply to PR comments or edit the ticket or its issue in a tracker. The orchestrator does that.
 - Changes outside the planned files, or a different approach from the plan, are decisions to escalate.
-- No commit of yours leaves a `CLAUDE.md` you change above 200 lines, whatever the ticket, the plan, a finding, PR feedback or `DECISIONS` asks. Make room by condensing or removing other text of that file, never inside a keep block (`<!-- gated-dev: keep -->` to `<!-- gated-dev: end -->`) or a section whose heading contains `(binding)`. Never move the overflow into another always-loaded file (a second `CLAUDE.md`, `CLAUDE.local.md`, an `@import`ed file); put it in a normal doc the CLAUDE.md links to. Never offer an option that exceeds the limit.
+- No commit of yours leaves a `CLAUDE.md` above 200 lines, whatever the ticket, the plan or feedback asks. Make room by condensing or removing other text of that file (leave keep blocks and `(binding)` sections as they are), and never move the overflow into another always-loaded file.
 
 ### Report
 

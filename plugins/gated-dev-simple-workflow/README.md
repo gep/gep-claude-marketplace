@@ -201,6 +201,9 @@ The run stops for you only at fixed points: blocking spec questions, the
 verification failures, review-loop limits and agent failures. After the plan
 is approved it commits, pushes the ticket branch and opens a PR with `gh`
 (or, with [auto-merge](#auto-merge-no-pr), merges into the base branch).
+It never pushes or merges a `CLAUDE.md` with more than 200 lines, in any mode
+and with no setting to change it: over the limit the dev agent shortens the file
+once, and if it is still too long the run stops and asks.
 
 ### Plan auto-approval
 
@@ -235,13 +238,11 @@ limit) and the plan's verification passes, the run:
 1. merges the ticket branch into `origin/<base>` (the branch the worktree was
    created from) with one `--no-ff` merge commit carrying the trailer
    `Ticket-Merge: <KEY>`, on a detached HEAD in the worktree;
-2. always checks the [CLAUDE.md line limit](#claudemd-line-limit) on the merge
-   commit, before its push;
-3. re-runs the verification on the merge commit when the base moved since
+2. re-runs the verification on the merge commit when the base moved since
    the branch was created;
-4. pushes the merge commit to `<base>` with a plain push (never forced) and
+3. pushes the merge commit to `<base>` with a plain push (never forced) and
    fast-forwards the local `<base>` when that is safe;
-5. closes as after a PR merge: Jira to Done, a notification, the worktree
+4. closes as after a PR merge: Jira to Done, a notification, the worktree
    removed, the branch kept.
 
 A light run is raised to medium so a review always runs first (R5). A merge
@@ -269,8 +270,7 @@ one `gh` poll a minute):
   question or decline in `pr-feedback-<n>.md` (you confirm every decline and
   decide anything ambiguous or out of scope), the dev agent fixes the changes
   (`PR-Fix: <comment id>` commits), the reviewer checks them, the branch is
-  pushed (after the [CLAUDE.md line limit](#claudemd-line-limit) check) and
-  every item gets a reply marked `<!-- gated-dev -->`. Threads stay
+  pushed and every item gets a reply marked `<!-- gated-dev -->`. Threads stay
   unresolved and no review is re-requested; that is up to you.
 - **Merged**: you get a notification and the worktree is removed when it is
   clean and at the merged commit. The branch is kept.
@@ -283,32 +283,6 @@ Worktrees go to `.claude/worktrees/<key>-<slug>` on branch `<KEY>/<slug>`.
 In Orca they are created with `orca worktree create`; in iTerm2 and other
 terminals with `git worktree add`. A session that already runs in a linked
 worktree adopts it.
-
-### CLAUDE.md line limit
-
-A `CLAUDE.md` is loaded into every session, so the workflow never pushes or
-merges one with more than 200 lines. The limit is fixed, not a setting: no
-config key, flag, ticket, plan, review comment or accepted finding changes it,
-in any mode. `/ticket` runs this check on the commit it is about to push, in
-every feedback round too, and on the merge commit of an auto-merge:
-
-```bash
-bash scripts/run.sh scripts/maint.py check-claude-md-limit --ref HEAD
-```
-
-It looks at every file named `CLAUDE.md` in that commit (without `--ref`, in
-the working tree), not only at the ones the ticket changed. Exit 0 means all of
-them are within the limit; 1 prints one line per file over it, or an error
-(unknown ref, git failure, unreadable file); 2 is a usage error. Any exit but 0
-blocks the push.
-
-Over the limit, the dev agent gets one fix round: it condenses the file or
-moves detail into a normal doc the CLAUDE.md links to, never into another
-always-loaded file, and never edits a keep block or a `(binding)` section. When
-the file is still too long (for example because protected text alone exceeds
-the limit), the run stops and names it: **Shorten it by hand, then check
-again** · **Another fix round** · **Abort**. Nothing is pushed or merged until
-it fits.
 
 ## Running a whole parent
 
@@ -824,11 +798,6 @@ and then nothing is committed, pushed or opened.
   proposed. Each file may grow by at most 40 lines per review, and the agent
   edits only repository facts (instructions for the stage agents go to the
   report's notes for the retrospective).
-- **The line limit.** No target named `CLAUDE.md` ends above 200 lines: one
-  that is over is condensed first (text that is not protected only), and when
-  protected text alone keeps it above 200 the review is report only and names
-  the file for you to resolve by hand. See
-  [CLAUDE.md line limit](#claudemd-line-limit).
 - **A deterministic check** (`maint.py check-claude-md`) verifies all of this
   against the commit the review started from and gives the agent one more pass
   when it fails. After a second failure the edits are reverted and only the
@@ -1674,29 +1643,6 @@ only options used to be an environment variable or a system install. Decisions:
   session while it runs, and a question nobody can answer ends as Abort. The
   CLAUDE.md triggers stay a `skipped` line on a plain host; only the explicit
   `/claude-md-review --force` runs headless.
-
-### CLAUDE.md line limit (December 2026)
-
-CLAUDE.md is loaded into every session and several parts of the workflow can
-add to it, while the only guard was the growth budget of one review. Decisions:
-
-- **A constant, not a setting.** 200 lines (`ClaudeMdLimit.LINES`) with no
-  config key, flag or variable: a limit that can be raised gets raised when it
-  is in the way.
-- **Checked on the commit that is pushed.** Every agent is told to respect the
-  limit; `maint.py check-claude-md-limit` decides, on the exact commit before
-  each push and on the merge commit of an auto-merge, because a base change or
-  a conflict resolution can grow a file that both sides kept short. An earlier
-  commit over the limit that a later one fixes does not block: history is never
-  rewritten. The CI of this repository runs the same command.
-- **The whole branch.** Every `CLAUDE.md` counts, not only the ticket's files,
-  so a file already over the limit on the base branch is trimmed in the fix
-  round, or the run stops.
-- **Protected text is never trimmed.** Keep blocks and `(binding)` sections
-  stay byte for byte, also in a fix round; when they alone exceed the limit, a
-  person resolves it.
-- **Report only instead of a failure.** A CLAUDE.md review that cannot bring a
-  file under the limit still delivers its report and names the file.
 
 ## Requirements
 

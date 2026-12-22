@@ -153,11 +153,9 @@ unknown command, unknown kind, missing or inapplicable option, bad value).
 | `finish --kind K --outcome no-change\|failed [--base-commit SHA]` | Ends a run in the local state only; the log is never touched. `delivered` is only set by `record`. | `command`, `kind`, `outcome`, `baseCommit`. |
 | `pr --kind K --url URL` | Remembers the PR of the current run (the entry must be committed before the PR exists, so `record` cannot take the URL). | `command`, `kind`, `prUrl`. |
 | `check-claude-md [--report PATH] [--budget N] [--base-commit SHA]` | The deterministic check of a CLAUDE.md review, see [The CLAUDE.md review](#the-claudemd-review). Exit 0 for `ok`, 1 for `rejected` or an error. | One document: `outcome` (`ok`, `rejected`), `baseRef`, `baseCommit`, `budget`, `targets`, `missingTargets`, `changed`, `changedTargets`, `problems` (`file`, `reason`, `detail`), `report` (`path`, `missingSections`) and `prBody`. |
-| `check-claude-md-limit [--ref REF]` | The fixed 200-line limit of a CLAUDE.md, for `/ticket` (SKILL.md §8a) and CI: every file named `CLAUDE.md` in the working tree (tracked, plus untracked ones git does not ignore), or with `--ref REF` in that commit. Reads no config. Exit 0 within the limit; 1 over it, or for an unknown ref, a git failure or an unreadable file; 2 for a usage error. | `{"command": "check-claude-md-limit", "outcome": "ok"}`, or one line per file over the limit: `command`, `outcome` (`over-limit`), `file`, `lines`, `limit`. An error is `{"outcome": "error", "message": ...}`. |
 | `status` | One line per kind. | `kind`, `enabled`, `log` (last entry), `state` (`launch`, `finished`, `covered`, `prUrl`), `running`, `staleLaunch`, `prOpen`. |
 
-`due`, `corpus`, `status`, `check-claude-md` and `check-claude-md-limit` write
-nothing, not even the config file;
+`due`, `corpus`, `status` and `check-claude-md` write nothing, not even the config file;
 `record`, `finish` and `pr` first complete the config like the launcher does.
 
 ## Launch
@@ -262,7 +260,6 @@ taken for the agent's edits. Only the targets, the report and
 | `keep-block-changed` | Text between the keep markers changed. |
 | `binding-section-changed` | A `(binding)` section changed. |
 | `over-budget` | A target grew by more than the budget (net added lines; 40 by default, `--budget N`). |
-| `over-limit` | A target named `CLAUDE.md` has more than 200 lines (detail `<n> lines, limit 200`), changed or not; independent of `--budget`. A target with another name (`claudeMd.files`) has no limit. |
 | `report-missing` | The report file does not exist. |
 | `report-sections` | The report lacks one of its five sections. |
 
@@ -278,19 +275,11 @@ instructions go to the notes.
 
 **Flow.** In the maintenance worktree the skill reads the corpus and
 `check-claude-md` (targets, base commit), runs the agent, and runs the check.
-A target already over the line limit makes the first check `rejected` with only
-`over-limit` problems, which is expected: the agent first condenses that target
-to 200 lines or fewer (text that is not protected only), before anything is
-added. A rejected check after the agent gives it one more pass with the problems
-as feedback; a second rejection is **report only**: every changed file is
-restored from the base commit, a line saying so goes to
-`## Proposed, not applied`, and the report is delivered alone
-(`record --report-only`, `changed: []`). The check after the restore may then
-still be `rejected` with no changed target and only `over-limit` problems
-(targets that were over the limit before the review): the delivery goes on, and
-the report and the PR body name each such file and say that the developer has to
-resolve it by hand. The check's `changedTargets`, not the agent's `CHANGED:`
-line, decides what is delivered.
+A rejected check gives the agent one more pass with the problems as feedback; a
+second rejection is **report only**: every changed file is restored from the
+base commit, a line saying so goes to `## Proposed, not applied`, and the report
+is delivered alone (`record --report-only`, `changed: []`). The check's
+`changedTargets`, not the agent's `CHANGED:` line, decides what is delivered.
 
 **Delivery.**
 

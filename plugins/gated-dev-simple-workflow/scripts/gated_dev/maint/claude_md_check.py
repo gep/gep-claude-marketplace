@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
-from gated_dev.maint.claude_md_limit import ClaudeMdLimit
 from gated_dev.maint.claude_md_report import ClaudeMdReport
 from gated_dev.maint.maint_error import MaintError
 from gated_dev.maint.protected_text import ProtectedText
@@ -18,9 +17,6 @@ class ClaudeMdCheck:
     untracked files that are not ignored. Only the targets, the maintenance log (`log_path`) and the report may change. A
     changed target must still exist, keep every protected block of its `base_commit` text byte-identical (`ProtectedText`) and
     grow by at most `budget` lines net. The report, when given, must exist and hold every section of `ClaudeMdReport`.
-
-    A target named `CLAUDE.md`, changed or not, must also stay within the line limit of `ClaudeMdLimit` in the working tree;
-    `budget` does not change that limit, and a target with another name is not limited.
 
     `worktree` is the top level of the review worktree; every path is repo-relative. Only read-only git commands run (`diff`,
     `ls-files`, `show`); nothing is written. Both texts of a target are read with newline translation (`git show` through
@@ -55,7 +51,6 @@ class ClaudeMdCheck:
         self.log_path = log_path
         self.report = report
         self.budget = budget
-        self.limit = ClaudeMdLimit(worktree, run)
 
     def run(self) -> dict[str, Any]:
         """`{outcome: ok|rejected, changed, changedTargets, problems: [{file, reason, detail}], report, prBody}`."""
@@ -66,7 +61,6 @@ class ClaudeMdCheck:
         problems = [self._problem(path, self.NOT_A_TARGET, "only the targets, the report and the maintenance log may change") for path in changed if path not in allowed]
         for path in changed_targets:
             problems.extend(self._target_problems(path))
-        problems.extend(self._limit_problems(targets))
         report, pr_body = self._report(problems)
         return {
             "outcome": "rejected" if problems else "ok",
@@ -100,14 +94,6 @@ class ClaudeMdCheck:
         if after > before + self.budget:
             problems.append(self._problem(path, self.OVER_BUDGET, f"{after - before} lines added ({before} -> {after}), budget {self.budget}"))
         return problems
-
-    def _limit_problems(self, targets: set[str]) -> list[dict[str, str]]:
-        """One `over-limit` problem per target that is too long; a deleted target is not in the working tree."""
-        return [
-            self._problem(found["file"], self.limit.REASON, self.limit.detail(found["lines"]))
-            for found in self.limit.working_tree()
-            if found["file"] in targets
-        ]
 
     def _report(self, problems: list[dict[str, str]]) -> tuple[dict[str, Any] | None, str | None]:
         """The `report` field and the PR body; adds the report's problems to `problems`."""

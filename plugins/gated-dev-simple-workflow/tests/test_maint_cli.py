@@ -425,106 +425,6 @@ def test_check_claude_md_without_the_origin_branch_names_the_fetch_command(h):
     assert "git fetch origin main" in docs[0]["message"]
 
 
-# --- check-claude-md-limit -----------------------------------------------------------
-
-LIMIT = "check-claude-md-limit"
-LIMIT_OK = {"command": LIMIT, "outcome": "ok"}
-
-
-def numbered(count: int) -> str:
-    return "".join(f"- line {number}.\n" for number in range(1, count + 1))
-
-
-def over(file: str, count: int) -> dict:
-    return {"command": LIMIT, "outcome": "over-limit", "file": file, "lines": count, "limit": 200}
-
-
-def commit_claude_md(h: Harness, count: int, path: str = "CLAUDE.md") -> None:
-    file = h.repo.root / path
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(numbered(count))
-    h.repo.git("add", path)
-    h.repo.git("commit", "-q", "-m", f"docs: {path}")
-
-
-def test_the_limit_check_accepts_files_within_the_limit(h):
-    commit_claude_md(h, 200)
-    for ref in ([], ["--ref", "HEAD"]):
-        code, docs, out = h.run(LIMIT, *ref, "--cwd", str(h.repo.root))
-        assert (code, docs, len(out)) == (0, [LIMIT_OK], 1)
-
-
-def test_the_limit_check_prints_one_line_per_file_over_the_limit_and_exits_1(h):
-    commit_claude_md(h, 201)
-    commit_claude_md(h, 230, "apps/web/CLAUDE.md")
-    expected = [over("CLAUDE.md", 201), over("apps/web/CLAUDE.md", 230)]
-    for ref in ([], ["--ref", "HEAD"]):
-        code, docs, out = h.run(LIMIT, *ref, "--cwd", str(h.repo.root))
-        assert (code, docs, len(out)) == (1, expected, 2)
-
-
-def test_the_limit_check_of_a_ref_reads_the_commit_not_the_working_tree(h):
-    commit_claude_md(h, 10)
-    (h.repo.root / "CLAUDE.md").write_text(numbered(201))
-    assert h.run(LIMIT, "--cwd", str(h.repo.root))[:2] == (1, [over("CLAUDE.md", 201)])
-    assert h.run(LIMIT, "--ref", "HEAD", "--cwd", str(h.repo.root))[:2] == (0, [LIMIT_OK])
-
-
-def test_the_limit_check_looks_at_the_whole_checkout_from_a_subdirectory(h):
-    commit_claude_md(h, 201)
-    commit_claude_md(h, 10, "apps/web/CLAUDE.md")
-    assert h.run(LIMIT, "--cwd", str(h.repo.root / "apps" / "web"))[:2] == (1, [over("CLAUDE.md", 201)])
-
-
-def test_the_limit_check_checks_the_worktree_of_cwd(h):
-    wt = h.worktree("feature")
-    (wt / "CLAUDE.md").write_text(numbered(201))
-    assert h.run(LIMIT, "--cwd", str(wt))[:2] == (1, [over("CLAUDE.md", 201)])
-    assert h.run(LIMIT, "--cwd", str(h.repo.root))[:2] == (0, [LIMIT_OK])
-
-
-@pytest.mark.parametrize("config", ["{not json", '{"claudeMd": {"files": []}}', '{"claudeMd": {"enabled": false, "files": ["AGENTS.md"]}}'])
-def test_no_config_changes_the_limit_check(h, config):
-    commit_claude_md(h, 201)
-    path = h.repo.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
-    path.parent.mkdir(parents=True)
-    path.write_text(config)
-    code, docs, _ = h.run(LIMIT, "--ref", "HEAD", "--cwd", str(h.repo.root))
-    assert (code, docs, h.err) == (1, [over("CLAUDE.md", 201)], [])
-    assert path.read_text() == config
-
-
-def test_the_limit_check_needs_no_origin_branch_and_writes_nothing(h):
-    commit_claude_md(h, 10)
-    h.repo.git("update-ref", "-d", "refs/remotes/origin/main")
-    before = h.repo.git("status", "--porcelain", "--ignored")
-    assert h.run(LIMIT, "--cwd", str(h.repo.root))[0] == 0
-    assert h.run(LIMIT, "--ref", "HEAD", "--cwd", str(h.repo.root))[0] == 0
-    assert not (h.repo.root / ".claude").exists()
-    assert not (h.repo.root / ".git" / "gated-dev").exists()
-    assert h.repo.git("status", "--porcelain", "--ignored") == before
-
-
-def test_the_limit_check_of_an_unknown_ref_is_an_error(h):
-    code, docs, out = h.run(LIMIT, "--ref", "no-such-ref", "--cwd", str(h.repo.root))
-    assert (code, len(out), docs[0]["outcome"]) == (1, 1, "error")
-    assert "unknown ref 'no-such-ref'" in docs[0]["message"]
-
-
-def test_the_limit_check_of_an_unreadable_file_is_an_error(h):
-    (h.repo.root / "CLAUDE.md").write_bytes(b"\xff\xfe\n")
-    code, docs, _ = h.run(LIMIT, "--cwd", str(h.repo.root))
-    assert (code, docs[0]["outcome"]) == (1, "error")
-    assert "CLAUDE.md" in docs[0]["message"]
-
-
-def test_the_limit_check_outside_a_repository_is_an_error(h):
-    plain = h.repo.tmp / "plain"
-    plain.mkdir()
-    code, docs, _ = h.run(LIMIT, "--cwd", str(plain))
-    assert (code, docs[0]["outcome"]) == (1, "error")
-
-
 # --- invalid log ---------------------------------------------------------------------
 
 
@@ -664,16 +564,6 @@ REPORT = ["--report", "retro/retro-1.md"]
         ["record", "--kind", "retro", "--tickets", "PROJ-1", *REPORT, "--report-only"],
         ["record", "--report", "r.md", "--report-only"],
         ["due", "--report-only"],
-        ["check-claude-md-limit", "--budget", "1"],
-        ["check-claude-md-limit", "--report", "r.md"],
-        ["check-claude-md-limit", "--base-commit", "abcdef1"],
-        ["check-claude-md-limit", "--kind", "claude-md"],
-        ["check-claude-md-limit", "--fetch"],
-        ["check-claude-md-limit", "--ref"],
-        ["check-claude-md-limit", "--ref", "-h"],
-        ["check-claude-md-limit", "--ref", "--all"],
-        ["check-claude-md", "--ref", "HEAD"],
-        ["due", "--ref", "HEAD"],
     ],
 )
 def test_usage_errors_exit_2(h, argv):
@@ -688,7 +578,6 @@ def test_help_prints_the_usage_and_exits_0(h):
     assert code == 0
     assert out[0].startswith("Usage: maint.py")
     assert "check-claude-md" in out[0]
-    assert "check-claude-md-limit [--ref REF]" in out[0]
     assert "--report-only" in out[0]
 
 
