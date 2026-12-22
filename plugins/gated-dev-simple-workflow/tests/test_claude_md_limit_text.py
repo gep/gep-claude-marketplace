@@ -40,6 +40,11 @@ def test_section_8a_offers_no_push_and_no_merge():
     assert "No option pushes or merges" in stop
 
 
+def test_an_auto_merged_fix_is_reviewed():
+    fix = next(line for line in _section("8a.").splitlines() if "Over 200" in line)
+    assert fix.index("With `autoMerge`") < fix.index("through section 8 ")
+
+
 @pytest.mark.parametrize(
     ("heading", "push"),
     [("9a.", "push -u origin"), ("9b.", "push with a plain"), ("9e.", "push origin HEAD:refs/heads/<baseBranch>")],
