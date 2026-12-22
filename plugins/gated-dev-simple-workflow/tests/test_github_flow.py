@@ -94,6 +94,26 @@ def test_one_issue(repo):
         repo.issues().issue(9)
 
 
+@pytest.mark.parametrize("url", ["https://github.example.com/acme/web.git", "https://git.example.com/acme/web.git"])
+def test_another_host_never_falls_back_to_github_com(repo, launches, url):
+    repo.parent(1, [repo.issue(3)])  # the repository of the same name on github.com
+    repo.add("issues/3", repo.issue(3))
+    repo.origin = url
+    for argv in (("candidates", "--parent", "GH-1"), ("launch", "--parent", "GH-1", "GH-3")):
+        code, result = repo.cli(*argv)
+        assert (code, result["outcome"]) == (1, "error")
+    assert launches == []
+    assert {args[2] for args in repo.gh_calls} == {url.split("/")[2]}
+
+
+def test_an_enterprise_origin_is_read_on_its_host(repo, monkeypatch):
+    monkeypatch.setattr(GithubFlowRepo, "HOST", "github.example.com")
+    repo.origin = "git@github.example.com:acme/web.git"
+    repo.parent(1, [repo.issue(3)])
+    code, result = repo.cli("candidates", "--parent", "GH-1")
+    assert (code, result["host"], result["repo"], result["ready"]) == (0, "github.example.com", "acme/web", ["GH-3"])
+
+
 def test_the_login_is_asked_once(repo):
     issues = repo.issues()
     assert (issues.login(), issues.login()) == ("me", "me")
@@ -275,6 +295,7 @@ def test_candidates_of_a_parent(repo):
     assert {k: v for k, v in result.items() if k != "tickets"} == {
         "command": "candidates",
         "parent": "GH-1",
+        "host": "github.com",
         "repo": "acme/web",
         "source": {"kind": "parent", "name": "The epic", "url": "https://github.com/acme/web/issues/1"},
         "ready": ["GH-3"],

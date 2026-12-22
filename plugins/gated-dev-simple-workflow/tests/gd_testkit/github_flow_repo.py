@@ -18,6 +18,7 @@ class GithubFlowRepo:
 
     CLOCK = datetime(2026, 12, 22, 9, 0, 0, tzinfo=UTC)
     REPO = "acme/web"
+    HOST = "github.com"
 
     def __init__(self, tmp_path, *, tracker=None, **config):
         self.tmp = tmp_path
@@ -26,6 +27,7 @@ class GithubFlowRepo:
         self.endpoints: dict[str, list | dict] = {"user": {"login": "me"}}
         self.merge_pages = False  # True: `gh` prints one array for all pages, as newer versions may
         self.gh_calls: list[list[str]] = []
+        self.origin = f"git@github.com:{self.REPO}.git"
         cfg = tmp_path / ".claude" / "gated-dev-simple-workflow"
         cfg.mkdir(parents=True)
         (cfg / "config.json").write_text(json.dumps({"tracker": {"type": "github", **(tracker or {})}, **config}))
@@ -73,8 +75,8 @@ class GithubFlowRepo:
             return self.git(cmd, args).stdout
         self.gh_calls.append(list(args))
         # The flow only reads: `gh api` sends a GET unless it gets a method, a field or an input.
-        assert args[0] == "api" and args[2:] in ([], ["--paginate"]), args
-        answer = self.endpoints.get(args[1])
+        assert args[:2] == ["api", "--hostname"] and args[4:] in ([], ["--paginate"]), args
+        answer = self.endpoints.get(args[3]) if args[2] == self.HOST else None
         if answer is None:
             raise RuntimeError(f"gh {' '.join(args)} failed: gh: Not Found (HTTP 404)")
         if isinstance(answer, dict | str):
@@ -86,7 +88,7 @@ class GithubFlowRepo:
 
     @property
     def asked(self):
-        return [args[1] for args in self.gh_calls]
+        return [args[3] for args in self.gh_calls]
 
     # --- git ------------------------------------------------------------------
 
@@ -94,7 +96,7 @@ class GithubFlowRepo:
         if argv[-1] == "--git-common-dir":
             return CompletedRun(f"{self.tmp / '.git'}\n", "")
         if "get-url" in argv:
-            return CompletedRun(f"git@github.com:{self.REPO}.git\n", "")
+            return CompletedRun(f"{self.origin}\n", "")
         if "for-each-ref" in argv:
             prefixes = [a for a in argv if a.startswith("refs/")]
             hits = [b for b in self.branches if any(f"refs/heads/{b}".startswith(p) or f"refs/remotes/{b}".startswith(p) for p in prefixes)]
@@ -108,7 +110,7 @@ class GithubFlowRepo:
     # --- what the tests run ---------------------------------------------------
 
     def issues(self):
-        return GithubIssues(self.REPO, run=self.gh, cwd=str(self.tmp))
+        return GithubIssues(self.REPO, host=self.HOST, run=self.gh, cwd=str(self.tmp))
 
     def state(self, name="GH-1"):
         flow_set = GithubFlowSet(name)

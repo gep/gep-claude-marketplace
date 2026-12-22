@@ -6,21 +6,23 @@ is read or written. `SKILL.md` refers to the sections below by number; they are
 numbered like those of `jira.md`. Stage agents never read this file and never
 call GitHub.
 
-In the commands, `<repo>` is `state.tracker.repo` (section 2) and `<n>` the
-number in `GH-<n>`.
+In the commands, `<host>` is `state.tracker.host`, `<repo>` is
+`state.tracker.repo` (both section 2) and `<n>` the number in `GH-<n>`. Every
+`gh api` call names `--hostname <host>`: without it `gh` asks its default host,
+where an unrelated repository can have the same name.
 
 ## 1. Tools
 
 The orchestrator uses only `gh`, no GitHub MCP server or connector. Check it at
 kickoff, before creating anything:
 
-1. `gh auth status`
-2. `gh api repos/<repo> --jq .full_name` (`<repo>` of section 2)
+1. `gh auth status --hostname <host>`
+2. `gh api --hostname <host> repos/<repo> --jq .full_name` (`<host>` and `<repo>` of section 2)
 
 If either fails, or `gh` is not installed, stop with:
 
 ```text
-tracker "github" is configured, but gh cannot read the repository of origin. Install gh and run gh auth login, or remove "tracker" from .claude/gated-dev-simple-workflow/config.json.
+tracker "github" is configured, but gh cannot read the repository of origin. Install gh and run gh auth login --hostname <host>, or remove "tracker" from .claude/gated-dev-simple-workflow/config.json.
 ```
 
 Native issue statuses (section 4) are a GitHub public preview.
@@ -29,26 +31,36 @@ Native issue statuses (section 4) are a GitHub public preview.
 
 `<repo>` is `owner/repo` from `git remote get-url origin`: the last two path
 segments of the URL, without `.git`. Never use the `{owner}/{repo}`
-placeholders of `gh`: in a fork they can resolve to an `upstream` remote. Store
-it in `state.tracker.repo`, so later calls do not derive it again.
+placeholders of `gh`: in a fork they can resolve to an `upstream` remote.
+
+`<host>` is the host of the same URL in lower case, without user and port. For
+an SSH URL (`ssh://...` or `git@<name>:...`) other than one of `github.com`, the
+name can be an alias of the SSH config: take the `hostname` line of
+`ssh -G <name>`. `ssh.github.com` and `www.github.com` are `github.com`. Never
+replace another host by `github.com`: a host `gh` cannot read stops the run
+(section 1).
+
+Store them in `state.tracker.host` and `state.tracker.repo`, so later calls do
+not derive them again.
 
 `12`, `#12`, `GH-12` and `https://<host>/<owner>/<repo>/issues/12` (a trailing
 `#...` or `?...` dropped) all become the key `GH-12`, leading zeros dropped.
-`<owner>/<repo>` in a URL must be `<repo>`, compared without regard to case: a
-URL of another repository stops the run.
+The host in a URL must be `<host>` and its `<owner>/<repo>` must be `<repo>`,
+compared without regard to case: a URL of another host or another repository
+stops the run.
 
 ## 3. Intake
 
 Kickoff always fetches the issue when a tracker is configured, with these
 reads:
 
-- The issue: `gh api repos/<repo>/issues/<n>`.
-- The parent: `gh api repos/<repo>/issues/<n>/parent` (HTTP 404 means none).
-- The blockers: `gh api repos/<repo>/issues/<n>/dependencies/blocked_by`.
+- The issue: `gh api --hostname <host> repos/<repo>/issues/<n>`.
+- The parent: `gh api --hostname <host> repos/<repo>/issues/<n>/parent` (HTTP 404 means none).
+- The blockers: `gh api --hostname <host> repos/<repo>/issues/<n>/dependencies/blocked_by`.
 - The comments:
 
   ```bash
-  gh api "repos/<repo>/issues/<n>/comments?per_page=100" --paginate --jq '.[] | select(.author_association as $a | ["OWNER","MEMBER","COLLABORATOR"] | index($a)) | select(.user.type != "Bot") | select(.body | startswith("Pipeline:") | not) | {author: .user.login, at: .created_at, body}'
+  gh api --hostname <host> "repos/<repo>/issues/<n>/comments?per_page=100" --paginate --jq '.[] | select(.author_association as $a | ["OWNER","MEMBER","COLLABORATOR"] | index($a)) | select(.user.type != "Bot") | select(.body | startswith("Pipeline:") | not) | {author: .user.login, at: .created_at, body}'
   ```
 
   Keep the last 5. The filter is part of the command, so that text of other
@@ -141,14 +153,14 @@ being in a `startFrom` status, also when `tracker.startFrom` is set. Status
 names are matched without regard to case.
 
 **Assign** (at kickoff, when `assign` is true, the default). The login is
-`gh api user --jq .login`. Write `{"assignees": ["<login>"]}` to a file in the
-scratchpad and run
-`gh api -X POST repos/<repo>/issues/<n>/assignees --input <file>`. The file
-avoids the `assignees[]=` field syntax, which older `gh` versions may not turn
-into an array.
+`gh api --hostname <host> user --jq .login`. Write
+`{"assignees": ["<login>"]}` to a file in the scratchpad and run
+`gh api --hostname <host> -X POST repos/<repo>/issues/<n>/assignees --input <file>`.
+The file avoids the `assignees[]=` field syntax, which older `gh` versions may
+not turn into an array.
 
 **Set a status.** Run
-`gh api -X PATCH repos/<repo>/issues/<n> -f status="<name>"`, then read the
+`gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f status="<name>"`, then read the
 issue again and compare `status.name`. GitHub silently ignores the value for an
 unknown name, a missing permission or where statuses are unavailable: when it
 did not stick, add a `tracker` warning (`status <X> did not stick (now <Y>)`)
@@ -156,7 +168,7 @@ and go on. Never add a status label, and never use GitHub Projects.
 
 **`merged`.** Read the issue; set `done` unless it is already; read it again;
 if it is still `open`, close it with
-`gh api -X PATCH repos/<repo>/issues/<n> -f state=closed -f state_reason=completed`.
+`gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f state=closed -f state_reason=completed`.
 `Closes #<n>` closes the issue only when the PR targets the default branch, and
 an auto-merge has no PR, so this step is needed.
 
@@ -179,7 +191,7 @@ Events: `started`, `spec-done`, `design-done` (only when a design ran),
 that changes scope. No remote link is added.
 
 Write the body to a file in the scratchpad and post it with
-`gh api -X POST repos/<repo>/issues/<n>/comments -F body=@<file>`. The issue may
+`gh api --hostname <host> -X POST repos/<repo>/issues/<n>/comments -F body=@<file>`. The issue may
 be public: a comment holds only repo-relative paths, never an absolute path,
 host name or worktree path, also not inside a quoted error or abort reason.
 
@@ -192,7 +204,7 @@ host name or worktree path, also not inside a quoted error or abort reason.
   step is safe. The comment exists when this prints a URL:
 
   ```bash
-  gh api "repos/<repo>/issues/<n>/comments?per_page=100" --paginate --jq '.[] | select(.author_association as $a | ["OWNER","MEMBER","COLLABORATOR"] | index($a)) | select(.body | startswith("Pipeline: PR merged") or startswith("Pipeline: merged into")) | .html_url'
+  gh api --hostname <host> "repos/<repo>/issues/<n>/comments?per_page=100" --paginate --jq '.[] | select(.author_association as $a | ["OWNER","MEMBER","COLLABORATOR"] | index($a)) | select(.body | startswith("Pipeline: PR merged") or startswith("Pipeline: merged into")) | .html_url'
   ```
 
 - Before posting a comment, post every queued `state.tracker.pending` comment,
@@ -219,6 +231,7 @@ continue. Retry nothing on the spot.
 | Field | Meaning |
 | --- | --- |
 | `type` | `github` |
+| `host` | Host of `origin`, for example `github.com` |
 | `repo` | `owner/repo` of `origin` |
 | `url` | Issue URL |
 | `status` | Last known status name; `null` where the issue has none |

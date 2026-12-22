@@ -10,7 +10,7 @@ from gated_dev.flow_error import FlowError
 
 
 class GithubIssues:
-    """The issues of `repo` (`owner/repo`). GET requests only; every failure is a `FlowError`.
+    """The issues of `repo` (`owner/repo`) on `host`. GET requests only; every failure is a `FlowError`.
 
     `run` is the CLI's `gh` runner (`run(cmd, args, cwd=...)`, `RuntimeError` on failure). Issues are the objects of the REST API.
     """
@@ -18,8 +18,9 @@ class GithubIssues:
     TRUSTED = frozenset(("OWNER", "MEMBER", "COLLABORATOR"))
     """Author associations whose issues the flow may pick. On a public repository anyone can open an issue."""
 
-    def __init__(self, repo: str, *, run: Callable[..., str], cwd: str) -> None:
+    def __init__(self, repo: str, *, host: str, run: Callable[..., str], cwd: str) -> None:
         self.repo = repo
+        self.host = host
         self.run = run
         self.cwd = cwd
         self._login: str | None = None
@@ -30,7 +31,7 @@ class GithubIssues:
     def _documents(self, endpoint: str, *options: str) -> list[Any]:
         """The JSON documents `gh` prints: one per page with `--paginate`, or a single merged one."""
         try:
-            text = str(self.run("gh", ["api", endpoint, *options], cwd=self.cwd)).strip()
+            text = str(self.run("gh", ["api", "--hostname", self.host, endpoint, *options], cwd=self.cwd)).strip()
         except RuntimeError as error:
             raise FlowError(str(error)) from error
         decoder, documents, rest = json.JSONDecoder(), [], text

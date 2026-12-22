@@ -162,8 +162,9 @@ authenticated; no GitHub MCP server); behaviour is described in
 | `comments` | `true` | Post the `Pipeline:` comments. Status changes happen either way. |
 | `baseFromParent` | unset | Branch glob containing `{parent}`, replaced by the parent issue's `GH-<n>`. Matching as for Jira. |
 
-- There is no `site` key: the repository is the one of `origin`. An unknown
-  sub-key or a wrong type stops the run with a message.
+- There is no `site` key: the repository is the one of `origin`, read on the
+  host of its URL (an SSH host alias is resolved), never on another host. An
+  unknown sub-key or a wrong type stops the run with a message.
 - `keyPattern` defaults to `^GH-\d+$`. `/ticket` also takes `12`, `#12` and the
   issue URL and turns them into `GH-12`.
 - The status is GitHub's native issue status, a public preview. GitHub silently

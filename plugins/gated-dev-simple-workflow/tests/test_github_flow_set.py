@@ -18,11 +18,16 @@ def flow_state(tmp_path, flow_set):
     return FlowState(directory=tmp_path, parent=flow_set.name, file_stem=flow_set.file_stem, now=lambda: CLOCK, is_alive=lambda pid: True)
 
 
-def origin(url):
+def origin(url, ssh_config=None):
+    """The repository of an `origin` with `url`; `ssh_config` is the output of `ssh -G`, None when ssh fails."""
     calls = []
 
     def run(file, argv):
         calls.append([file, *argv])
+        if file == "ssh":
+            if ssh_config is None:
+                raise LaunchError("ssh failed")
+            return CompletedRun(ssh_config, "")
         return CompletedRun(f"{url}\n", "")
 
     return OriginRepo("/repo", run), calls
@@ -122,6 +127,53 @@ def test_the_repository_of_origin(url):
 def test_an_origin_without_owner_and_repository_is_refused(url):
     with pytest.raises(LaunchError, match="origin"):
         origin(url)[0].slug()
+
+
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("https://github.com/acme/web", "github.com"),
+        ("https://GitHub.com/acme/web", "github.com"),
+        ("https://www.github.com/acme/web", "github.com"),
+        ("https://user:p@ss@github.com/acme/web", "github.com"),
+        ("git@github.com:acme/web.git", "github.com"),
+        ("ssh://git@ssh.github.com:443/acme/web.git", "github.com"),
+        ("https://github.example.com/acme/web", "github.example.com"),
+        ("https://user:secret@github.example.com:8443/acme/web", "github.example.com"),
+        ("https://git.example.com/group/acme/web", "git.example.com"),
+        ("https://github.com.example.com/acme/web", "github.com.example.com"),
+        ("https://git.example.com/github.com/web", "git.example.com"),
+    ],
+)
+def test_the_host_of_origin(url, host):
+    repo, calls = origin(url)
+    assert (repo.host(), repo.slug().split("/")[1]) == (host, "web")
+    assert calls == [["git", "-C", "/repo", "remote", "get-url", "origin"]]
+
+
+@pytest.mark.parametrize("url", ["git@Work:acme/web.git", "Work:acme/web.git", "ssh://git@Work/acme/web.git", "ssh://git@Work:22/acme/web.git"])
+@pytest.mark.parametrize(
+    ("ssh_config", "host"),
+    [
+        ("host Work\nuser git\nhostname github.com\nport 22\n", "github.com"),
+        ("hostname ssh.github.com\nport 443\n", "github.com"),
+        ("hostname GitHub.Example.com\n", "github.example.com"),
+        ("user git\n", "work"),
+        (None, "work"),
+    ],
+)
+def test_an_ssh_host_alias_is_resolved(url, ssh_config, host):
+    repo, calls = origin(url, ssh_config)
+    assert repo.host() == host
+    assert calls[1:] == [["ssh", "-G", "Work"]]
+
+
+@pytest.mark.parametrize("url", ["-oProxyCommand=x:acme/web", "git@-oProxyCommand:acme/web", "ssh://-oProxyCommand=x/acme/web"])
+def test_a_host_that_looks_like_an_option_is_refused(url):
+    repo, calls = origin(url)
+    with pytest.raises(LaunchError, match="origin"):
+        repo.host()
+    assert len(calls) == 1
 
 
 def test_the_error_does_not_print_credentials():

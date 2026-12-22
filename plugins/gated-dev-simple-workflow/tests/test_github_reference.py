@@ -49,11 +49,11 @@ def test_it_applies_only_to_a_github_tracker_and_never_to_stage_agents():
 
 def test_tools_are_gh_only_and_checked_before_anything_is_created():
     text = _flat(1)
-    for needle in ("only `gh`", "no GitHub MCP server", "`gh auth status`", "`gh api repos/<repo> --jq .full_name`",
+    for needle in ("only `gh`", "no GitHub MCP server", "`gh auth status --hostname <host>`", "`gh api --hostname <host> repos/<repo> --jq .full_name`",
                    "before creating anything", "public preview"):  # fmt: skip
         assert needle in text, needle
     message = next(line for line in _section(1).splitlines() if line.startswith('tracker "github"'))
-    for needle in ("gh", "gh auth login", '"tracker"', ".claude/gated-dev-simple-workflow/config.json"):
+    for needle in ("gh", "gh auth login --hostname <host>", '"tracker"', ".claude/gated-dev-simple-workflow/config.json"):
         assert needle in message, needle
 
 
@@ -63,18 +63,25 @@ def test_repository_is_the_one_of_origin():
         assert needle in text, needle
 
 
+def test_the_host_is_the_one_of_origin():
+    text = _flat(2)
+    for needle in ("without user and port", "`ssh -G <name>`", "`ssh.github.com`", "Never replace another host by `github.com`",
+                   "`state.tracker.host`", "The host in a URL must be `<host>`"):  # fmt: skip
+        assert needle in text, needle
+
+
 def test_every_ticket_form_resolves_to_the_same_key():
     text = _flat(2)
     for form in ("`12`", "`#12`", "`GH-12`", "`https://<host>/<owner>/<repo>/issues/12`"):
         assert form in text, form
     assert "all become the key `GH-12`" in text
     assert "leading zeros" in text
-    assert "another repository stops the run" in text
+    assert "another host or another repository stops the run" in text
 
 
 def test_intake_stops_on_an_issue_it_cannot_use():
     text = _flat(3)
-    assert "`gh api repos/<repo>/issues/<n>`" in text
+    assert "`gh api --hostname <host> repos/<repo>/issues/<n>`" in text
     assert "non-null `pull_request`" in text
     assert "kickoff stops and nothing is created" in text
 
@@ -88,7 +95,7 @@ def test_intake_reads_only_native_relations():
 
 def test_intake_filters_comments_inside_the_command():
     command = next(line.strip() for line in _section(3).splitlines() if "issues/<n>/comments" in line and "--paginate" in line)
-    assert command.startswith('gh api "repos/<repo>/issues/<n>/comments?per_page=100" --paginate --jq ')
+    assert command.startswith('gh api --hostname <host> "repos/<repo>/issues/<n>/comments?per_page=100" --paginate --jq ')
     assert '["OWNER","MEMBER","COLLABORATOR"] | index($a)' in command
     assert 'select(.user.type != "Bot")' in command
     assert 'select(.body | startswith("Pipeline:") | not)' in command
@@ -148,14 +155,14 @@ def test_default_start_statuses():
 
 def test_assignment_goes_through_a_json_file():
     text = _flat(4)
-    for needle in ("`gh api user --jq .login`", "gh api -X POST repos/<repo>/issues/<n>/assignees --input <file>",
+    for needle in ("`gh api --hostname <host> user --jq .login`", "gh api --hostname <host> -X POST repos/<repo>/issues/<n>/assignees --input <file>",
                    '{"assignees": ["<login>"]}', "`assignees[]=`"):  # fmt: skip
         assert needle in text, needle
 
 
 def test_every_status_write_is_read_back_and_no_label_is_added():
     text = _flat(4)
-    for needle in ('gh api -X PATCH repos/<repo>/issues/<n> -f status="<name>"', "read the issue again", "`status.name`",
+    for needle in ('gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f status="<name>"', "read the issue again", "`status.name`",
                    "status <X> did not stick (now <Y>)", "`tracker` warning", "Never add a status label",
                    "never use GitHub Projects"):  # fmt: skip
         assert needle in text, needle
@@ -163,7 +170,7 @@ def test_every_status_write_is_read_back_and_no_label_is_added():
 
 def test_merge_closes_the_issue_when_the_merge_did_not():
     text = _flat(4)
-    for needle in ("gh api -X PATCH repos/<repo>/issues/<n> -f state=closed -f state_reason=completed",
+    for needle in ("gh api --hostname <host> -X PATCH repos/<repo>/issues/<n> -f state=closed -f state_reason=completed",
                    "`Closes #<n>`", "default branch", "auto-merge has no PR"):  # fmt: skip
         assert needle in text, needle
 
@@ -171,7 +178,7 @@ def test_merge_closes_the_issue_when_the_merge_did_not():
 def test_comments_are_pipeline_comments_posted_from_a_file():
     text = _flat(5)
     for needle in ("Pipeline: <event> finished", "`started`", "`design-done`", "`pr-opened`", "`merged`", "`aborted`",
-                   "`tracker.comments` is `false`", "gh api -X POST repos/<repo>/issues/<n>/comments -F body=@<file>",
+                   "`tracker.comments` is `false`", "gh api --hostname <host> -X POST repos/<repo>/issues/<n>/comments -F body=@<file>",
                    "scratchpad", "No remote link"):  # fmt: skip
         assert needle in text, needle
 
@@ -208,7 +215,7 @@ def test_failures_are_warnings_and_comments_queue():
 
 def test_state_has_the_repository_and_no_site():
     fields = [row.split("|")[1].strip(" `") for row in _section(7).splitlines() if row.startswith("| `")]
-    assert fields == ["type", "repo", "url", "status", "statusAt", "pending"]
+    assert fields == ["type", "host", "repo", "url", "status", "statusAt", "pending"]
     assert "`github`" in _row(7, "| `type`")
 
 
@@ -220,6 +227,8 @@ def test_authorisation_lists_what_is_done_and_what_never():
     assert "`/ticket-flow` authorises only reading and launching `/ticket` sessions. It writes nothing to GitHub" in text
 
 
-def test_every_repository_endpoint_uses_the_repository_of_origin():
-    for endpoint in re.findall(r'gh api (?:-X [A-Z]+ )?"?(repos/[^\s"`]+)', _text()):
-        assert endpoint.startswith("repos/<repo>"), endpoint
+def test_every_call_uses_the_host_and_repository_of_origin():
+    calls = [" ".join(call.split()) for call in re.findall(r"gh\s+api\s+[^`]+", _text())]
+    assert len(calls) >= 11
+    for call in calls:
+        assert re.match(r'gh api --hostname <host> (-X [A-Z]+ )?"?(repos/<repo>[/ ]|user )', call), call

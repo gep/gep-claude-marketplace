@@ -700,9 +700,10 @@ the file format: `skills/ticket/references/config.md`; behaviour:
 Off by default. With a `github` tracker the ticket is an issue of the GitHub
 repository of `origin`, with the key `GH-<n>`.
 
-**Requirement:** `gh`, installed, authenticated (`gh auth login`) and able to
-read that repository. No GitHub MCP server or connector, and no API tokens of
-its own. Without it, kickoff stops before creating anything.
+**Requirement:** `gh`, installed, authenticated (`gh auth login`) for the host
+of `origin` and able to read that repository. No GitHub MCP server or
+connector, and no API tokens of its own. Without it, kickoff stops before
+creating anything.
 
 Minimal config in `.claude/gated-dev-simple-workflow/config.json`:
 
@@ -2092,7 +2093,9 @@ The set, its order, the hard filter and the author rule are code
 away from the agents must not depend on the driver following its instructions,
 so `flow.py launch` checks the author again. The repository is always the one of
 `origin`, because the `{owner}/{repo}` placeholders of `gh` can resolve to an
-`upstream` remote.
+`upstream` remote. Every call names the host of `origin` (`gh api --hostname`),
+because `gh` otherwise asks its default host, where another repository can have
+the same name.
 
 The automated tests never write to GitHub. A live run is a manual acceptance
 step in a sandbox repository: one `/ticket GH-<n>` and one

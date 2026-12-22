@@ -330,8 +330,8 @@ without `mode` counts as `heavy`. `merge.conflictsResolved` exists only when
 the auto-merge resolved conflicts.
 
 With a GitHub tracker, `tracker` is
-`{ "type": "github", "repo": "owner/repo", "url": "...", "status": "In review", "statusAt": "ISO-8601", "pending": [] }`:
-`repo` (the repository of `origin`) instead of `site`, and `status` is `null`
+`{ "type": "github", "host": "github.com", "repo": "owner/repo", "url": "...", "status": "In review", "statusAt": "ISO-8601", "pending": [] }`:
+`host` and `repo` (the repository of `origin`) instead of `site`, and `status` is `null`
 where the issue has no native status.
 
 `--resume` re-enters the recorded stage from its start, with the recorded

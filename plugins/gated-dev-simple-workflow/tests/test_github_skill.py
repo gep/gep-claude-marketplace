@@ -9,7 +9,7 @@ FLOW_SKILL = GD / "skills" / "ticket-flow" / "SKILL.md"
 FLOW_REFERENCE = GD / "skills" / "ticket" / "references" / "flow.md"
 LAUNCH_SKILL = GD / "skills" / "launch" / "SKILL.md"
 AGENTS = GD / "agents"
-BODY_READ = "gh api repos/<repo>/issues/<n> --jq .body"
+BODY_READ = "gh api --hostname <host> repos/<repo>/issues/<n> --jq .body"
 
 
 def _text() -> str:

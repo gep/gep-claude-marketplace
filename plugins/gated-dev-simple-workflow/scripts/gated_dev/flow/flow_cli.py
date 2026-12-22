@@ -233,7 +233,8 @@ class FlowCli:
 
     def _github(self, project: TicketProject) -> GithubCandidates:
         root = str(project.root)
-        return GithubCandidates(project, GithubIssues(OriginRepo(root, self.run).slug(), run=self.gh_run, cwd=root))
+        origin = OriginRepo(root, self.run)
+        return GithubCandidates(project, GithubIssues(origin.slug(), host=origin.host(), run=self.gh_run, cwd=root))
 
     def execute(self, opts: Mapping) -> int:
         command = opts["command"]
@@ -354,6 +355,7 @@ class FlowCli:
             {
                 "command": "candidates",
                 "parent": state.parent,
+                "host": github.issues.host,
                 "repo": github.issues.repo,
                 "source": source,
                 "tickets": tickets,

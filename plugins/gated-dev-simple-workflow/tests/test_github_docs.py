@@ -113,7 +113,7 @@ def test_pipeline_spec_tracker_table_and_state():
     text = PIPELINE.flat()
     assert "details in `jira.md` or `github.md`" in text
     assert "close" in PIPELINE.row("| `merged` | merge cleanup")
-    for needle in ('"type": "github"', '"repo": "owner/repo"'):
+    for needle in ('"type": "github"', '"host": "github.com"', '"repo": "owner/repo"'):
         assert needle in PIPELINE.text, needle
 
 
