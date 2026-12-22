@@ -1,0 +1,69 @@
+{
+  "version": 2,
+  "ticket": "GH-72",
+  "title": "Docs and docstring say \"the four guidance files\" but there are five roles",
+  "baseBranch": "main",
+  "startedAt": "2026-12-22T13:45:41Z",
+  "completedAt": "2026-12-22T13:56:59Z",
+  "mode": "light",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "pawn",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "pawn"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 0,
+  "findings": [],
+  "decisions": {
+    "count": 1,
+    "byStage": {
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-22T13:45:46Z",
+      "finishedAt": "2026-12-22T13:46:24Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-22T13:46:31Z",
+      "finishedAt": "2026-12-22T13:56:45Z",
+      "model": "haiku",
+      "tier": "pawn",
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "d7727e4294a6030d8db0931d07f186af14f29513",
+    "files": [
+      "dev.md",
+      "plan.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.9.0"
+}
