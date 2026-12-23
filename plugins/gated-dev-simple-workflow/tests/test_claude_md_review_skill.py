@@ -414,6 +414,7 @@ def test_maintenance_reference_documents_the_review():
         assert f"`{reason}`" in section, reason
     for needle in ("--report-only", "Setext", "/claude-md-review --force", "Maint-Merge: claude-md-<id>", "`--dry-run`", "Headless runs"):
         assert needle in section, needle
+    assert "as last fetched" in section
     assert "| `check-claude-md " in text
     scheduling = _section(text, "Scheduling")
     assert "section 3a" in scheduling
@@ -434,6 +435,7 @@ def test_readme_documents_the_review():
     section = _section(text.replace("### CLAUDE.md review\n", "## CLAUDE.md review\n", 1), "CLAUDE.md review")
     for needle in ("<!-- gated-dev: keep -->", "(binding)", "`--dry-run`", "`--status`", "`claudeMd.delivery: \"pr\"`", "cloud scheduled task", "CI\n  cron job", "report only"):
         assert needle in section, needle
+    assert "as last fetched" in section
     assert ReleaseNotes(_text(HISTORY), json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]).reached("CLAUDE.md review")
     assert "`gated-dev-simple-workflow:claude-md-steward`" in text
 
