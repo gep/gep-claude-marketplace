@@ -488,6 +488,12 @@ jobs:
           fi
 ```
 
+   In the headless session the skill asks for a foreground agent, which
+   `claude -p` allows. If the agent runs in the background all the same,
+   `claude -p` stops it after 10 minutes of idle waiting and the run ends
+   without its result; `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` raises that
+   limit (`0`: no limit).
+
    Nobody can answer a question in CI, so a stop point of the skill (for
    example a failed guidance check) ends as its Abort option and the job fails
    with it. Check the flags against `claude --help` of the version you install;
