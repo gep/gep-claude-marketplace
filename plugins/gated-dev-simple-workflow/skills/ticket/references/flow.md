@@ -117,7 +117,7 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
 ```
 
 - `status`: `launched`, `merged`, `aborted` or `skipped`. `stage`, `worktree` and `prUrl` are copied from the run on every observation (`flow.py status`, and every poll of `flow.py wait`).
-- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent 'PARENT' KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD).
+- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent 'PARENT' KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD, and so does a PR conflict resolution, SKILL.md of `/ticket` §9f).
 - `picks` keeps the last 50 decisions.
 - Writes are atomic (temp file and rename) and hold a lock file (`<PARENT>.lock`, with the pid) for the write; a lock whose pid is gone is stale.
 
@@ -128,7 +128,7 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
 | Outcome | When | Entries in `tickets` |
 | --- | --- | --- |
 | `slot-free` | a slot-holding run reached `done`, `merged` or `aborted` | `key`, `status`, `stage`, `prUrl` |
-| `lost-watch` | a `done` run, PR open, watch heartbeat older than `flow.lostWatchMinutes` | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
+| `lost-watch` | a `done` run, PR open, watch heartbeat and last change of its `state.json` both older than `flow.lostWatchMinutes` (a session that just ended a conflict resolution has written the file and is about to start its watch again); not while `prConflicts.current` of its `state.json` is `asking` or `manual` (it waits for a person), or `resolving` with an `at` at most `flow.staleHours` old | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
 | `merged-orphan` | PR merged, the run (its worktree) still exists in stage `done` or `addressing_review`, and its watch is gone; never a run that is gone or an auto-merge | as `lost-watch` |
 | `stale` | a slot-holding run unchanged for `flow.staleHours` (once per run; a run waiting for plan approval or for the design choice is never stale) | `key`, `stage`, `idleHours` |
 | `error` | `gh` or git failed 5 polls in a row, or the state is unreadable (exit 1) | none; the line has `message` |
@@ -141,5 +141,5 @@ The driver sends a desktop notification for a `stale` run, a failed launch, a ti
 
 - Run one driver session for each parent. The lock is held for each state write, not for a whole driver session, so it does not stop a second driver for the same parent from picking the same ticket.
 - A "nothing ready" pick is reported in chat with its reason, but the flow state does not record it. Only launch reasons are recorded.
-- A lost PR watch (its session was closed while the PR was open) is reopened with `launch.py --resume`, which resumes the run and restarts the watch, and refuses a ticket whose run is gone instead of starting it again. After 3 relaunches the ticket is left to you.
+- A lost PR watch (its session was closed while the PR was open) is reopened with `launch.py --resume`, which resumes the run and restarts the watch, and refuses a ticket whose run is gone instead of starting it again. After 3 relaunches the ticket is left to you. A run whose watch is off on purpose because of a PR merge conflict, or whose `state.json` changed within `flow.lostWatchMinutes`, is not reopened: see `lost-watch` under [Wait outcomes](#wait-outcomes).
 - Not decided yet: whether an open PR should hold a slot (today it frees one), whether the driver moves the parent issue, and the relaunch cap of 3 (a constant, not a setting).

@@ -927,6 +927,34 @@ The automated tests never write to GitHub. A live run is a manual acceptance
 step in a sandbox repository: one `/ticket GH-<n>` and one
 `/ticket-flow label:<name> --dry-run`.
 
+### PR conflict resolution (December 2026)
+
+An open PR that no longer merged into its base stayed that way until someone
+noticed, and `/ticket-flow` makes that common: several tickets run side by
+side. Decisions:
+
+- **On by default.** Only the ticket branch is pushed, and a person still
+  reviews the PR before the merge. Existing configs get the keys with their
+  defaults on the next run.
+- **Two keys.** `resolvePrConflicts` is separate from `autoResolveConflicts`,
+  which stays off by default: an auto-merge pushes straight to the base branch.
+- **A limit of 5 rounds per PR**, configurable (`maxConflictRounds`). A busy
+  base branch can start a round, with a full verification run, again and again.
+- **Light mode resolves too**, without asking: the plan's verification is the
+  only check, and no review stage runs over a resolution in any mode.
+- **Built on a detached HEAD**, as an auto-merge is: an unpushed merge is
+  dropped by switching back to the branch, so nothing needs a `reset`, and a
+  merge on the ticket branch itself is always the developer's.
+- **Once per base commit.** A conflict that ended in a question does not wake
+  the session again until the base moves.
+- **The flow leaves such a run alone.** `/ticket-flow` would report its watch
+  as lost and open a second session in the same worktree; it does not while the
+  session asks, after **Take over manually**, or while a resolution is at most
+  `flow.staleHours` old. Between the end of a resolution and the next watch, the
+  fresh `state.json` keeps it from doing so.
+- **Limits.** The resolution is instructions to the session, not code: tests
+  check that the skill states the rules, not that a resolution is right.
+
 ### Waiting for a background agent (December 2026)
 
 The skills asked for the foreground, but Claude Code starts subagents in the

@@ -6,7 +6,8 @@ A developer types `/ticket <KEY>` (or "start working on ticket <KEY>"). The
 ticket then runs through **kickoff → spec → (design) → plan → dev → review → complete**,
 each stage in its own subagent, in its own git worktree. After the PR is open
 the session watches it: new review feedback is addressed in a follow-up round
-(§5a), and a merge removes the worktree. With auto-merge (`autoMerge` or
+and merge conflicts with the base branch are resolved (§5a), and a merge
+removes the worktree. With auto-merge (`autoMerge` or
 `--auto-merge`, off by default) no PR is opened: after the review the ticket
 branch is merged into the base branch it was created from, the merge commit
 is pushed, and the run closes the same way (SKILL.md §9e). The pipeline works on
@@ -40,7 +41,7 @@ from the orchestrator, recommended option first, except H4.
 | # | When | Shown | Options |
 | --- | --- | --- | --- |
 | H1 | Spec stage finds a blocking question (heavy only; in medium and light the planner's `NEEDS_DECISION` with `stage: plan`, asked as H3, takes this role) | Question, context, recommendation | An option or free text |
-| H2 | **Plan ready (every mode; skipped only by auto-approval, see SKILL.md §6)** | Plan summary, path to `plan.md`, the gated operations table, open decisions, the mode and its reason (and a raise the planner made), the delivery (PR or auto-merge, and whether conflicts are resolved without asking) | Approve · Request changes (free text, then re-plan; the text may raise the mode, [modes.md §5](modes.md#5-raising-the-mode-d3)) · Abort |
+| H2 | **Plan ready (every mode; skipped only by auto-approval, see SKILL.md §6)** | Plan summary, path to `plan.md`, the gated operations table, open decisions, the mode and its reason (and a raise the planner made), the delivery (PR or auto-merge, and whether merge conflicts, of the PR or of the auto-merge, are resolved without asking) | Approve · Request changes (free text, then re-plan; the text may raise the mode, [modes.md §5](modes.md#5-raising-the-mode-d3)) · Abort |
 | H3 | Any stage raises `NEEDS_DECISION` (§4) | Question, options, trade-offs, recommendation | An option or free text |
 | H4 | A gated tool call | The permission prompt with the exact call and the gate's reason | Allow · Deny |
 | H5 | Review loop limit (no review stage in light mode unless raised) (2 fix rounds) with critical or important findings open | Remaining findings | Accept as is · One more round · Take over manually |
@@ -53,12 +54,25 @@ The question about the unanswered config proposals of the retrospective
 comes before a new run starts, concerns the clone's config and not the run, and
 a run that approves its own plan skips it with one line. No stage asks it.
 
+The question about a PR merge conflict that the session does not resolve
+(stage `done`, SKILL.md §9f) is a stop too and has no H number. It shows the
+reason, the conflicting paths and the rounds used, and offers
+**Take over manually (recommended)** · **Retry** ·
+**Leave the PR as it is**. Neither `--auto-approve` nor `autoApprovePlan`
+answers it. It is asked when the two sides contradict each other or the
+resolution needs a decision of §4, when verification fails on the merged
+result, when the worktree is in use or a git call of the resolution fails, and
+at the limit of `maxConflictRounds`.
+
 Approving the plan also authorises the run's normal actions afterwards: local
-commits, pushing the ticket branch and opening the PR, or with auto-merge
+commits, pushing the ticket branch and opening the PR (and, while that PR is
+open, with `resolvePrConflicts`, on by default, the merge commit that resolves
+a conflict with the base branch, its push to the ticket branch and the marked
+PR comment, SKILL.md §9f), or with auto-merge
 the one merge commit pushed to the base branch (and a fast-forward of the
 local base branch). Force pushes and other pushes to other branches are never
-done; a merge conflict, a failed verification of the merge or a rejected push
-asks Open a PR instead · Take over manually (or Retry) · Abort. With
+done; with auto-merge, a merge conflict, a failed verification of the merge
+or a rejected push asks Open a PR instead · Take over manually (or Retry) · Abort. With
 `autoResolveConflicts` (off by default) the orchestrator resolves a conflict
 itself and asks only when both intents cannot be kept or the resolution needs
 a decision of §4 (SKILL.md §9e). Rejecting the plan sends the feedback to the
@@ -129,7 +143,7 @@ The mode can be raised during the run, never lowered
 | dev | `ticket-dev-godzilla` / `-workhorse` / `-pawn` (all tools), one agent per task of the plan's `## Tasks`, in order, tier per task (§5b) | `plan.md`, `spec.md` (when it exists), `decisions.md` | one commit per step (`Plan-Step: N`), `dev-report.md` (a `## Task T<n>` section per task) | steps done, verification passes (2 fix attempts, then promotion or H6) |
 | review (heavy, medium) | reviewer (read-only) | diff vs base, `spec.md` (when it exists), `plan.md`, `dev-report.md` | `review.md`: critical / important / minor findings, `VERDICT: PASS|CHANGES_REQUIRED` | PASS, or H5 after 2 fix rounds |
 | complete | orchestrator | `plan.md`, `review.md` (every committed round), `state.json` | `run.json` (own commit, before the push or the auto-merge), push, PR; with auto-merge a `--no-ff` merge commit (`Ticket-Merge: <KEY>`) pushed to the base branch, no PR (conflicts: asked, or resolved in that commit with `autoResolveConflicts`) | PR open, stage `done`; auto-merge: stage `merged` |
-| done | orchestrator + `watch_pr.py` (background) | the PR | `watch` heartbeat in `state.json` | feedback → `addressing_review`, merged → `merged`, closed → stop |
+| done | orchestrator + `watch_pr.py` (background) | the PR | `watch` heartbeat in `state.json`; on a conflict `prConflicts`, a merge commit pushed to the ticket branch and a marked PR comment | feedback → `addressing_review`, merged → `merged`, closed → stop, conflict → resolved, back to the watch |
 | addressing_review | orchestrator, dev (`MODE=fix-pr`), reviewer (`REVIEW_SINCE`) | PR reviews and comments | `pr-feedback-<n>.md`, `PR-Fix: <id>` commits, updated `run.json`, push, replies | back to `done` |
 | merged | orchestrator | the PR, or the merge commit (auto-merge) | notification | worktree removed (branch kept) |
 
@@ -200,6 +214,23 @@ removes the worktree when it is clean and at the merged commit; the branch is
 kept. Closing the session stops the watch; `--resume` restarts it. With a
 `tracker` the issue stays In Review during feedback rounds; each round only
 posts its comment.
+
+**PR merge conflicts** (`resolvePrConflicts`, on by default; SKILL.md §9f).
+The watcher also ends with `conflict` when GitHub reports the open PR as
+`CONFLICTING` (`UNKNOWN` is not a conflict); in one poll the order is merged,
+closed, conflict, feedback. A conflict is reported once per base head (the
+commit at the tip of the base branch), so a base head that was handled,
+whatever the answer, does not wake the session again. The orchestrator
+resolves it itself, by the rules of §9e: a `--no-ff` merge of `origin/<base>`
+into the ticket branch (never a rebase), built on a detached HEAD, then the
+plan's verification, a plain push of the ticket branch, one marked PR comment
+and back to the watch. At most `maxConflictRounds` (default 5) resolved rounds
+per PR: the next conflict is not resolved but asked, as is one that cannot be
+resolved by the rules or fails verification (the question of §3); then
+nothing is pushed. It is the same in every mode: light mode resolves without asking
+too, with the verification as the only check (no review stage runs over a
+resolution). With `resolvePrConflicts: false` the watcher is started with
+`--no-conflicts` and reports none. A tracker gets nothing.
 
 ### 5b. Dev tiers
 
@@ -296,6 +327,11 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "autoMergeSource": "--auto-merge | config | null",
   "merge": { "commit": "sha", "branchHead": "sha", "base": "main", "at": "ISO-8601", "conflictsResolved": ["docs/index.md"] },
   "lastAddressedCommentAt": "ISO-8601 (newest PR feedback handled)",
+  "prConflicts": {
+    "handledBaseHead": "sha | null",
+    "rounds": [{ "base": "main", "baseHead": "sha", "commit": "sha", "paths": ["docs/index.md"], "at": "ISO-8601" }],
+    "current": { "status": "resolving | asking | manual", "baseHead": "sha", "commit": "sha, set just before the push", "at": "ISO-8601" }
+  },
   "watch": { "pid": 123, "startedAt": "ISO-8601", "heartbeatAt": "ISO-8601" },
   "tracker": { "type": "jira", "site": "...", "url": "...", "status": "In Review", "statusAt": "ISO-8601", "pending": [] },
   "updatedAt": "ISO-8601"
@@ -336,12 +372,21 @@ With a GitHub tracker, `tracker` is
 `host` and `repo` (the repository of `origin`) instead of `site`, and `status` is `null`
 where the issue has no native status.
 
+`prConflicts` is written only by the orchestrator (SKILL.md §9f); the watcher
+reads `handledBaseHead` and `/ticket-flow` reads `current`. Absent means
+nothing handled, no rounds and nothing open. The rounds used are the entries
+of `rounds`, and `current` is `null` when no conflict is open.
+
 `--resume` re-enters the recorded stage from its start, with the recorded
 mode (a `--mode` that differs is refused). Stages are safe to run
 again: they overwrite their own file, and dev skips steps whose `Plan-Step: N`
 commit already exists. In stage `done` it restarts the PR watch, in
 `addressing_review` the feedback round, in `merged` the cleanup. Only the
-watcher writes `watch`. Abort keeps the worktree and branch.
+watcher writes `watch`. Abort keeps the worktree and branch. With
+`prConflicts.current.status` `resolving`, stage `done` first drops the
+session's own unpushed merge and starts it again (or records the round when
+the push already happened), without a question. A merge in progress on the
+ticket branch itself is the developer's and is never aborted without asking.
 
 ### Run record (`run.json`)
 

@@ -30,6 +30,10 @@ def view(**extra):
     return {"state": "OPEN", "mergedAt": None, "createdAt": T0, "reviews": [], "comments": [], **extra}
 
 
+def conflicting(**extra):
+    return view(mergeable="CONFLICTING", baseRefName="main", **extra)
+
+
 def comment(created_at, **extra):
     return {"author": {"login": "alice"}, "body": "please change this", "createdAt": created_at, **extra}
 
@@ -213,15 +217,111 @@ def test_failed_heartbeat_write_is_logged_and_does_not_stop_the_watcher(tmp_path
     assert re.search(r"heartbeat", stderr)
 
 
+def base_head_calls(scenario: WatchScenario) -> list[list[str]]:
+    return [c["argv"] for c in scenario.fb.calls("gh") if c["argv"][0] == "api" and "/git/ref/" in c["argv"][1]]
+
+
+def test_conflicting_pr_is_reported_with_the_base_and_its_head(tmp_path):
+    s = WatchScenario(tmp_path)
+    status, res, _ = watch(s, [conflicting(base_head="aaa111")])
+    assert status == 0
+    assert res.pop("at")
+    assert res == {"outcome": "conflict", "prUrl": PR_URL, "baseRef": "main", "baseHead": "aaa111"}
+    assert base_head_calls(s) == [["api", "repos/o/r/git/ref/heads/main", "--jq", ".object.sha"]]
+    assert "mergeable,baseRefName" in s.view_calls()[0]["argv"][-1]
+
+
+@pytest.mark.parametrize("mergeable", ["UNKNOWN", "MERGEABLE", None])
+def test_other_mergeability_keeps_polling_without_a_base_head_lookup(tmp_path, mergeable):
+    s = WatchScenario(tmp_path)
+    _, res, _ = watch(s, [view(mergeable=mergeable, baseRefName="main"), view(), view(state="MERGED")])
+    assert res["outcome"] == "merged"
+    assert len(s.sleeps()) == 2
+    assert base_head_calls(s) == []
+
+
+def test_unknown_then_conflicting_reports_on_the_second_poll(tmp_path):
+    s = WatchScenario(tmp_path)
+    _, res, _ = watch(s, [view(mergeable="UNKNOWN", baseRefName="main"), conflicting(base_head="aaa111")])
+    assert (res["outcome"], len(s.sleeps())) == ("conflict", 1)
+
+
+@pytest.mark.parametrize(
+    ("after", "outcome_name"),
+    [
+        (conflicting(base_head="aaa111", comments=[comment(T1)]), "feedback"),
+        (conflicting(state="MERGED"), "merged"),
+        (conflicting(state="CLOSED"), "closed"),
+    ],
+    ids=["feedback", "merged", "closed"],
+)
+def test_a_handled_base_head_is_not_reported_again_and_hides_nothing_else(tmp_path, after, outcome_name):
+    s = WatchScenario(tmp_path, {"prConflicts": {"handledBaseHead": "aaa111"}})
+    _, res, _ = watch(s, [conflicting(base_head="aaa111"), after])
+    assert (res["outcome"], len(s.sleeps())) == (outcome_name, 1)
+
+
+def test_a_new_base_head_reports_the_conflict_again(tmp_path):
+    s = WatchScenario(tmp_path, {"prConflicts": {"handledBaseHead": "aaa111"}})
+    _, res, _ = watch(s, [conflicting(base_head="aaa111"), conflicting(base_head="bbb222")])
+    assert (res["outcome"], res["baseHead"], len(s.sleeps())) == ("conflict", "bbb222", 1)
+
+
+@pytest.mark.parametrize("state", ["MERGED", "CLOSED"])
+def test_merged_and_closed_win_over_a_conflict(tmp_path, state):
+    s = WatchScenario(tmp_path)
+    _, res, _ = watch(s, [conflicting(state=state)])
+    assert res["outcome"] == state.lower()
+    assert base_head_calls(s) == []
+
+
+def test_conflict_wins_over_feedback(tmp_path):
+    assert outcome(tmp_path, [conflicting(base_head="aaa111", comments=[comment(T1)])])["outcome"] == "conflict"
+
+
+@pytest.mark.parametrize("flag_first", [True, False], ids=["flag-first", "flag-last"])
+def test_no_conflicts_reports_feedback_and_never_looks_the_base_head_up(tmp_path, flag_first):
+    s = WatchScenario(tmp_path)
+    s.gh([conflicting(), conflicting(comments=[comment(T1)])])
+    args = ["--state", str(s.state_path)]
+    proc = run_watcher(s, *(["--no-conflicts", *args] if flag_first else [*args, "--no-conflicts"]))
+    assert proc.returncode == 0, proc.stdout
+    assert json.loads(proc.stdout)["outcome"] == "feedback"
+    assert base_head_calls(s) == []
+
+
+def test_heartbeats_keep_the_conflict_record(tmp_path):
+    record = {"handledBaseHead": "aaa111", "rounds": [{"commit": "c0ffee"}], "current": {"status": "asking"}}
+    s = WatchScenario(tmp_path, {"prConflicts": record})
+    watch(s, [conflicting(base_head="aaa111"), view(state="MERGED")])
+    assert s.snapshots()[1]["prConflicts"] == record
+    assert s.state()["prConflicts"] == record
+
+
+def test_a_base_branch_with_a_slash_keeps_it_in_the_ref_path(tmp_path):
+    s = WatchScenario(tmp_path)
+    _, res, _ = watch(s, [view(mergeable="CONFLICTING", baseRefName="release/1.0", base_head="aaa111")])
+    assert (res["outcome"], res["baseRef"]) == ("conflict", "release/1.0")
+    assert base_head_calls(s)[0][1] == "repos/o/r/git/ref/heads/release/1.0"
+
+
+def test_a_failed_base_head_lookup_is_a_failed_poll(tmp_path):
+    s = WatchScenario(tmp_path)
+    _, res, stderr = watch(s, [conflicting(base_head=GhFail("no such ref")), conflicting(base_head="aaa111")])
+    assert (res["outcome"], res["baseHead"], len(s.sleeps())) == ("conflict", "aaa111", 1)
+    assert re.search(r"poll failed \(1/5\).*no such ref", stderr)
+
+
 @pytest.mark.parametrize(
     ("polls", "outcome_name", "code"),
     [
         ([view(comments=[comment(T1)])], "feedback", 0),
+        ([conflicting(base_head="aaa111")], "conflict", 0),
         ([view(state="MERGED")], "merged", 0),
         ([view(state="CLOSED")], "closed", 0),
         ([GhFail("down")], "error", 1),
     ],
-    ids=["feedback", "merged", "closed", "error"],
+    ids=["feedback", "conflict", "merged", "closed", "error"],
 )
 def test_main_prints_one_json_line_and_exits_per_outcome(tmp_path, polls, outcome_name, code):
     s = WatchScenario(tmp_path)
@@ -243,8 +343,17 @@ def test_main_prints_one_json_line_and_exits_per_outcome(tmp_path, polls, outcom
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["--state"], ["--state", "docs/tickets/PROJ-9/state.json"], ["--bogus"]],
-    ids=["none", "no-value", "relative", "unknown"],
+    [
+        [],
+        ["--state"],
+        ["--state", "docs/tickets/PROJ-9/state.json"],
+        ["--bogus"],
+        ["--no-conflicts"],
+        ["--state", "--no-conflicts", "/x/state.json"],
+        ["--no-conflicts", "--state", "/x/state.json", "--no-conflicts"],
+        ["--state", "/x/state.json", "--conflicts"],
+    ],
+    ids=["none", "no-value", "relative", "unknown", "flag-alone", "flag-between", "flag-twice", "unknown-flag"],
 )
 def test_main_exits_2_with_a_usage_line_for_missing_or_relative_state(tmp_path, argv):
     s = WatchScenario(tmp_path)

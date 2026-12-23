@@ -29,21 +29,28 @@ class WatchScenario:
         self.sleep_log = base / "sleeps.log"
 
     def gh(self, polls: list):
-        """Script `gh`: a poll is a view dict (optional "inline" list and "write_state" dict), or GhFail.
+        """Script `gh`: a poll is a view dict (optional "inline" list, "write_state" dict and "base_head"), or GhFail.
 
         A successful poll is two calls (`pr view`, then `api .../comments`); a failed one only the first.
+        "base_head" (a sha, or GhFail) adds a third call, `api .../git/ref/heads/<branch>`: give it exactly when
+        the watcher looks the base head up (an open, conflicting PR with the conflict check on).
         """
         script: list[dict] = []
         for poll in polls:
             if isinstance(poll, GhFail):
                 script.append({"status": 1, "stderr": poll.message})
                 continue
-            rest = {k: v for k, v in poll.items() if k not in ("inline", "write_state")}
+            rest = {k: v for k, v in poll.items() if k not in ("inline", "write_state", "base_head")}
             script.append({"stdout": json.dumps(rest)})
             api: dict = {"stdout": "\n".join(json.dumps(c) for c in poll.get("inline", []))}
             if "write_state" in poll:
                 api["write"] = {str(self.state_path): json.dumps({**self.initial, **poll["write_state"]})}
             script.append(api)
+            head = poll.get("base_head")
+            if isinstance(head, GhFail):
+                script.append({"status": 1, "stderr": head.message})
+            elif head is not None:
+                script.append({"stdout": f"{head}\n"})
         self.fb.add("gh", script=script, snapshot=[str(self.state_path)])
 
     def state(self) -> dict:

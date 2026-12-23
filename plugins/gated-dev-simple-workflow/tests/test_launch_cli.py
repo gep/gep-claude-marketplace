@@ -115,6 +115,34 @@ def test_ensure_config_opens_nothing_and_reports_an_invalid_config(demo):
         assert p.launch("--ensure-config", extra).status == 2
 
 
+def test_ensure_config_adds_the_pr_conflict_keys_with_their_defaults(tmp_path):
+    p = LaunchProject(tmp_path, config={"mode": "light"})
+    r = p.launch("--ensure-config")
+    assert r.status == 0, r.stderr
+    assert re.search(r"added missing keys .*resolvePrConflicts, maxConflictRounds", r.stderr)
+    written = json.loads((p.root / ".claude" / "gated-dev-simple-workflow" / "config.json").read_text())
+    assert (written["resolvePrConflicts"], written["maxConflictRounds"]) == (True, 5)
+
+
+def test_ensure_config_keeps_set_pr_conflict_values(tmp_path):
+    p = LaunchProject(tmp_path, config={"resolvePrConflicts": False, "maxConflictRounds": 2})
+    r = p.launch("--ensure-config")
+    assert r.status == 0, r.stderr
+    written = json.loads((p.root / ".claude" / "gated-dev-simple-workflow" / "config.json").read_text())
+    assert (written["resolvePrConflicts"], written["maxConflictRounds"]) == (False, 2)
+
+
+@pytest.mark.parametrize("value", [0, -1, 1.5, "5", True])
+def test_ensure_config_rejects_an_invalid_round_limit_and_leaves_the_file(tmp_path, value):
+    p = LaunchProject(tmp_path, config={"maxConflictRounds": value})
+    config = p.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
+    before = config.read_text()
+    r = p.launch("--ensure-config")
+    assert r.status == 1
+    assert "maxConflictRounds must be a positive integer" in r.stderr
+    assert config.read_text() == before
+
+
 def python_lines(r) -> list[str]:
     return [line for line in r.stdout.splitlines() if line.startswith("python:")]
 
