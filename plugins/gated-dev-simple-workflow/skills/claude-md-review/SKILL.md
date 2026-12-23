@@ -59,14 +59,16 @@ Inside a maintenance worktree (the branch starts with `maint/claude-md-`), go st
 
 ## 6. Dry run
 
-`--dry-run`, wherever the session runs. It launches nothing, creates no worktree, runs no `git fetch` and changes nothing: no file of the repository, no log and no local state. It works on `<cwd>` as it is.
+`--dry-run`, wherever the session runs. It launches nothing, creates no worktree, runs no `git fetch` and changes nothing: no file of the repository, no log and no local state. It reviews `origin/<base>` as last fetched, at one commit `<to>`, as a real review would. The files of `<cwd>` may be older or hold local edits, so none of them is an input.
 
 1. Record `git -C <cwd> status --porcelain` (call it the before-list).
-2. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" corpus --kind claude-md --cwd <cwd>` into `<scratchpad>/claude-md-corpus.json`.
-3. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" check-claude-md --cwd <cwd>` for `targets`, `missingTargets`, `baseRef` and `baseCommit`. Exit 1 with `"outcome": "rejected"` is expected here (the checkout may hold other changes) and only its `targets` matter; `"outcome": "error"`: report it and stop.
-4. Spawn the agent as section 7 step 2 does, with `WORKTREE=<cwd>`, `DRY_RUN=1` and `REPORT=<scratchpad>/claude-md-<date>.md`. Wait for its result (**Wait for the agent**, section 7 step 2) before step 5: the comparison of step 6 means nothing while the agent still runs.
-5. Print the findings (the report's `## Findings` and `## Proposed, not applied`) and the report path.
-6. Run `git -C <cwd> status --porcelain` again: it must equal the before-list. Otherwise print a warning that names the files that differ; never undo them yourself.
+2. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" corpus --kind claude-md --cwd <cwd>` into `<scratchpad>/claude-md-corpus.json`; its `since` and `to` are the window, and `<to>` is the commit everything below is read at. `"outcome": "error"`: report it and stop.
+3. Before the agent starts, print one line: `Dry run of origin/<base> at <short to> (<date of to>), as last fetched; this checkout is <n> commits behind it, and its files are not read. For a newer base run git fetch origin <base> first.` `<n>` is `git -C <cwd> rev-list --count HEAD..<to>`, the date is `git -C <cwd> log -1 --format=%cs <to>`. Print it with `<n>` = 0 too.
+4. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" check-claude-md --base-commit <to> --cwd <cwd>` for `targets`, `missingTargets` and `baseRef`. Print `missingTargets` when there are any. Exit 1 with `"outcome": "rejected"` is expected here (the checkout may differ from `<to>`) and only the target fields matter; `"outcome": "error"`: report it and stop.
+5. Retrospective notes, as in section 7 step 1 but read at `<to>`: the log is `git -C <cwd> show <to>:<workflowDir>/maint/log.json`. Each `report` that exists at `<to>` (`git -C <cwd> cat-file -e <to>:<report>` succeeds) and has the notes heading is saved from `git -C <cwd> show <to>:<report>` as `<scratchpad>/claude-md-retro/<file name>`; those absolute paths go under `RETRO_NOTES`. No log, no entry or no such file: no notes, never an error.
+6. Spawn the agent as section 7 step 2 does, with `WORKTREE=<cwd>`, `BASE_COMMIT=<to>`, `WINDOW_TO=<to>`, the notes of step 5, `DRY_RUN=1` and `REPORT=<scratchpad>/claude-md-<date>.md`. Wait for its result (**Wait for the agent**, section 7 step 2) before step 7: the comparison of step 8 means nothing while the agent still runs.
+7. Print the findings (the report's `## Findings` and `## Proposed, not applied`) and the report path.
+8. Run `git -C <cwd> status --porcelain` again: it must equal the before-list. Otherwise print a warning that names the files that differ; never undo them yourself.
 
 The dry run never runs the `record`, `finish` or `pr` command of `maint.py`, never commits, never pushes and never calls `gh`. Stop.
 

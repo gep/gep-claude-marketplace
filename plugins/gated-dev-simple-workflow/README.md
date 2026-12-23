@@ -914,8 +914,9 @@ committed.
 - **Scheduling.** A cloud scheduled task or a CI
   cron job can run `/claude-md-review --force` weekly instead (with
   `claudeMd.enabled: false`).
-- **Looking first.** `--dry-run` writes the report to the scratchpad and
-  changes no file. `--status` shows the last run and whether one is due.
+- **Looking first.** `--dry-run` reviews the base branch as last fetched (not
+  the files of your checkout), writes the report to the scratchpad and changes no
+  file. `--status` shows the last run and whether one is due.
 
 The rules, the check and the report layout:
 [maintenance.md](skills/ticket/references/maintenance.md#the-claudemd-review);

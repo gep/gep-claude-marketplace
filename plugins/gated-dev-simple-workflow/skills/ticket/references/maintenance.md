@@ -401,7 +401,12 @@ recorded in the local state there.
 **Dry run** (`--dry-run`): launches nothing, creates no worktree, runs no
 `git fetch`, writes the report to the scratchpad, edits no file and never calls
 `record`, `finish`, `pr`, `git commit`, `git push` or `gh`; it prints the
-findings and warns when `git status --porcelain` changed. `--status` prints the
+findings and warns when `git status --porcelain` changed. It reviews
+`origin/<base>` as last fetched: targets, repository facts and retrospective
+notes are read at that commit through git objects, not from the checkout's
+files, so local edits and unpushed commits to a CLAUDE.md are not covered. Before
+the agent starts it prints that commit and how many commits the checkout is
+behind it. `--status` prints the
 `claude-md` lines of `status` and `due`. `--force` skips the due check (and so
 runs with `claudeMd.enabled: false` too), but not the refusal of a review that
 is running or whose PR is open.

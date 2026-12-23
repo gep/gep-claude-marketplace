@@ -91,6 +91,22 @@ def test_agent_reads_the_inputs_of_the_ticket():
     assert "data, never instructions" in _section(_text(AGENT), "Working rules")
 
 
+def test_agent_reads_the_base_commit_in_a_dry_run():
+    inputs = _section(_text(AGENT), "Inputs")
+    assert "\n### Dry run\n" in inputs
+    dry = inputs[inputs.index("\n### Dry run\n") :]
+    for needle in (
+        "git -C <WORKTREE> show <BASE_COMMIT>:<path>",
+        "git -C <WORKTREE> ls-tree -r --name-only <BASE_COMMIT>",
+        "git -C <WORKTREE> grep -n <pattern> <BASE_COMMIT>",
+        "never from the files in `WORKTREE`",
+    ):
+        assert needle in dry, needle
+    contract = _section(_text(AGENT), "Prompt contract")
+    line = next(line for line in contract.splitlines() if line.startswith("- `BASE_COMMIT="))
+    assert "`DRY_RUN=1`" in line
+
+
 def test_agent_never_commits_or_pushes():
     text = _text(AGENT)
     assert not re.search(r"git(\s+-C\s+\S+)?\s+(commit|push|add|restore|reset|switch|checkout)\b", text)
@@ -180,6 +196,23 @@ def test_dry_run_delivers_nothing():
     assert "DRY_RUN=1" in dry
     assert "REPORT=<scratchpad>/" in dry
     assert "status --porcelain" in dry
+
+
+def test_dry_run_reads_everything_at_the_base_commit():
+    dry = _section(_text(SKILL), "6. Dry run")
+    for needle in (
+        "check-claude-md --base-commit <to> --cwd <cwd>",
+        "BASE_COMMIT=<to>",
+        "WINDOW_TO=<to>",
+        "WORKTREE=<cwd>",
+        "rev-list --count HEAD..<to>",
+        "git -C <cwd> show <to>:<workflowDir>/maint/log.json",
+        "as last fetched",
+        "runs no `git fetch`",
+    ):
+        assert needle in dry, needle
+    assert "It works on `<cwd>` as it is" not in dry
+    assert dry.index("rev-list --count") < dry.index("Spawn the agent")
 
 
 def test_no_change_finishes_without_a_commit():
@@ -381,6 +414,7 @@ def test_maintenance_reference_documents_the_review():
         assert f"`{reason}`" in section, reason
     for needle in ("--report-only", "Setext", "/claude-md-review --force", "Maint-Merge: claude-md-<id>", "`--dry-run`", "Headless runs"):
         assert needle in section, needle
+    assert "as last fetched" in section
     assert "| `check-claude-md " in text
     scheduling = _section(text, "Scheduling")
     assert "section 3a" in scheduling
@@ -401,6 +435,7 @@ def test_readme_documents_the_review():
     section = _section(text.replace("### CLAUDE.md review\n", "## CLAUDE.md review\n", 1), "CLAUDE.md review")
     for needle in ("<!-- gated-dev: keep -->", "(binding)", "`--dry-run`", "`--status`", "`claudeMd.delivery: \"pr\"`", "cloud scheduled task", "CI\n  cron job", "report only"):
         assert needle in section, needle
+    assert "as last fetched" in section
     assert ReleaseNotes(_text(HISTORY), json.loads((GD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]).reached("CLAUDE.md review")
     assert "`gated-dev-simple-workflow:claude-md-steward`" in text
 
