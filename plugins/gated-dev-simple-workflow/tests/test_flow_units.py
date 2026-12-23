@@ -31,9 +31,14 @@ def test_round_trip(tmp_path):
     state.add_launched("PROJ-101", summary="Add export", reason="first", worktree="/wt")
     state.skip("PROJ-104", "needs a vendor contract")
     state.record_pick(key=None, reason="PROJ-103 blocked by PROJ-101")
+    state.mark_seen("PROJ-105", by="passed", reason="needs a decision")
     state.save()
     again = new_state(tmp_path)
     assert again.load() is True
+    assert again.seen == {"PROJ-105": {"at": "2026-11-22T09:00:00Z", "by": "passed", "reason": "needs a decision"}}
+    assert again.idle_reported is False
+    saved = json.loads(state.path.read_text())
+    assert (saved["version"], saved["seen"], saved["idleReported"]) == (1, again.seen, False)
     assert again.to_dict() == {**state.to_dict()}
     assert again.max == 3
     assert again.tickets["PROJ-101"]["status"] == "launched"
@@ -98,6 +103,64 @@ def test_skip_and_retry(tmp_path):
     assert state.tickets["PROJ-101"]["summary"] == "s"
     assert state.retry("PROJ-101") is True
     assert "PROJ-101" not in state.tickets
+    assert state.retry("PROJ-101") is False
+
+
+@pytest.mark.parametrize(("status", "idle_reported"), [(None, True), ("merged", True), ("aborted", True), ("skipped", True), ("launched", False)])
+def test_a_state_file_without_the_new_fields_loads(tmp_path, status, idle_reported):
+    (tmp_path / "flow").mkdir()
+    tickets = {"PROJ-101": {"status": status}} if status else {}
+    (tmp_path / "flow" / "PROJ-100.json").write_text(json.dumps({"version": 1, "parent": "PROJ-100", "tickets": tickets}))
+    state = new_state(tmp_path)
+    assert state.load() is True
+    assert (state.seen, state.idle_reported) == ({}, idle_reported)
+
+
+def test_idle_is_reported_for_a_new_flow_until_something_is_launched(tmp_path):
+    state = new_state(tmp_path)
+    assert (state.seen, state.idle_reported) == ({}, True)
+    state.skip("PROJ-104")
+    assert state.idle_reported is True
+    state.add_launched("PROJ-101", summary="s", reason="r")
+    assert state.idle_reported is False
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"seen": []}, {"seen": None}, {"seen": {"PROJ-1": "passed"}}, {"idleReported": "yes"}, {"idleReported": None}],
+)
+def test_invalid_seen_or_idle_reported_raises(tmp_path, extra):
+    (tmp_path / "flow").mkdir()
+    (tmp_path / "flow" / "PROJ-100.json").write_text(json.dumps({"version": 1, "parent": "PROJ-100", **extra}))
+    with pytest.raises(FlowError):
+        new_state(tmp_path).load()
+
+
+def test_a_pass_replaces_a_report_and_never_the_other_way_round(tmp_path):
+    state = new_state(tmp_path)
+    state.mark_seen("PROJ-101", by="reported")
+    assert state.seen["PROJ-101"] == {"at": "2026-11-22T09:00:00Z", "by": "reported", "reason": ""}
+    state.mark_seen("PROJ-101", by="passed", reason="too big")
+    state.mark_seen("PROJ-101", by="reported")
+    assert (state.seen["PROJ-101"]["by"], state.seen["PROJ-101"]["reason"]) == ("passed", "too big")
+
+
+@pytest.mark.parametrize(("status", "forgotten"), [("launched", False), ("merged", False), ("aborted", True), ("skipped", True)])
+def test_retry_per_status_also_forgets_that_the_key_was_seen(tmp_path, status, forgotten):
+    state = new_state(tmp_path)
+    state.add_launched("PROJ-101", summary="s", reason="r")
+    state.tickets["PROJ-101"]["status"] = status
+    state.mark_seen("PROJ-101", by="reported")
+    assert state.retry("PROJ-101") is forgotten
+    assert ("PROJ-101" in state.tickets, "PROJ-101" in state.seen) == (not forgotten, not forgotten)
+
+
+@pytest.mark.parametrize("by", ["reported", "passed"])
+def test_retry_forgets_a_key_that_was_only_seen(tmp_path, by):
+    state = new_state(tmp_path)
+    state.mark_seen("PROJ-101", by=by)
+    assert state.retry("PROJ-101") is True
+    assert state.seen == {}
     assert state.retry("PROJ-101") is False
 
 

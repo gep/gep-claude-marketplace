@@ -11,7 +11,7 @@ PLUGIN = Path(__file__).resolve().parents[1]
 DOCS = [PLUGIN / "skills/ticket-flow/SKILL.md", PLUGIN / "skills/ticket/references/flow.md"]
 SPAN = re.compile(r"flow\.py\"?\s+(\w+)([^`]*)`")
 FLAG = re.compile(r"(?<![\w-])(--?[a-z][a-z-]*)")
-BOOLEAN = {"--dry-run", "-n", "--remote-control", "--no-remote-control"}
+BOOLEAN = {"--dry-run", "-n", "--remote-control", "--no-remote-control", "--watch"}
 
 
 def invocations() -> list[tuple[Path, str, list[str]]]:
@@ -31,7 +31,7 @@ def test_the_docs_name_flow_commands():
 def test_command_and_flags_are_accepted(doc, command, flags):
     assert command in FlowCli.COMMANDS
     argv = [command, "--parent", "PROJ-100"]
-    if command in ("launch", "skip", "retry"):
+    if command in ("launch", "skip", "retry", "pass"):
         argv.append("PROJ-1")
     for flag in dict.fromkeys(flags):
         assert flag in FlowCli.VALUE_OPTIONS or flag in BOOLEAN, f"{doc.name}: {flag} is not a flow.py option"

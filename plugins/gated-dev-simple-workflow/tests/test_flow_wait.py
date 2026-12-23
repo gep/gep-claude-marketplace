@@ -36,7 +36,7 @@ def keys(result):
 def test_constants():
     assert FlowWaiter.MAX_FAILURES == 5
     assert FlowWaiter.RELAUNCH_CAP == 3
-    assert FlowCli.EXIT == {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "error": 1}
+    assert FlowCli.EXIT == {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "idle": 0, "error": 1}
 
 
 @pytest.mark.parametrize("change", ["done", "merged", "aborted", "gone"])
@@ -194,8 +194,7 @@ def test_merged_with_a_live_watch_is_left_to_the_ticket_session(repo):
     repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(1))
     repo.prs[PR] = "MERGED"
     repo.launched(state, "PROJ-1")
-    with pytest.raises(FlowWaitStop):
-        repo.wait(state)
+    assert repo.wait(state)["outcome"] == "idle"
     assert repo.saved().tickets["PROJ-1"]["status"] == "merged"
 
 
@@ -226,8 +225,7 @@ def test_auto_merged_run_gone_frees_its_slot_and_is_never_relaunched(repo):
     assert (first["outcome"], keys(first)) == ("slot-free", ["PROJ-1"])
     saved = repo.saved().tickets["PROJ-1"]
     assert (saved["status"], saved.get("orphan")) == ("merged", False)
-    with pytest.raises(FlowWaitStop):
-        repo.waiter().wait(state=repo.saved(), config=CONFIG)
+    assert repo.waiter().wait(state=repo.saved(), config=CONFIG)["outcome"] == "idle"
     assert repo.saved().tickets["PROJ-1"]["relaunches"] == 0
 
 
@@ -237,8 +235,7 @@ def test_merged_pr_whose_run_is_gone_had_its_cleanup_and_is_not_an_orphan(repo):
     repo.launched(state, "PROJ-1")
     repo.prs[PR] = "MERGED"
     repo.remove_run("PROJ-1")
-    with pytest.raises(FlowWaitStop):
-        repo.wait(state)
+    assert repo.wait(state)["outcome"] == "idle"
     saved = repo.saved().tickets["PROJ-1"]
     assert (saved["status"], saved.get("orphan"), saved["relaunches"]) == ("merged", False, 0)
 
@@ -541,7 +538,45 @@ def test_skip_and_retry(repo, cli):
     assert "PROJ-4" not in repo.saved().tickets
     code, lines = cli.run("retry", "--parent", "PROJ-100", "PROJ-4")
     assert code == 1
-    assert "not skipped or aborted" in lines[-1]["message"]
+    assert "PROJ-4 is not skipped, aborted or passed over in the flow of PROJ-100" in lines[-1]["message"]
+
+
+def test_pass_records_the_keys_and_creates_the_flow(repo, cli):
+    code, lines = cli.run("pass", "--parent", "PROJ-100", "PROJ-4", "PROJ-5", "--reason", "needs a decision")
+    assert (code, lines) == (0, [{"command": "pass", "parent": "PROJ-100", "keys": ["PROJ-4", "PROJ-5"], "ok": True}])
+    saved = repo.saved()
+    assert {k: (v["by"], v["reason"]) for k, v in saved.seen.items()} == {"PROJ-4": ("passed", "needs a decision"), "PROJ-5": ("passed", "needs a decision")}
+    assert (saved.tickets, saved.idle_reported) == ({}, True)
+    assert not saved.lock_path.exists()
+    cli.out.clear()
+    code, lines = cli.run("status", "--parent", "PROJ-100")
+    assert (code, lines[0]["new"], lines[0]["seen"]) == (0, False, saved.seen)
+
+
+def test_pass_then_retry_makes_the_key_reportable_again(repo, cli):
+    assert cli.run("pass", "--parent", "PROJ-100", "PROJ-4")[0] == 0
+    assert cli.run("retry", "--parent", "PROJ-100", "PROJ-4")[0] == 0
+    assert repo.saved().seen == {}
+
+
+def test_pass_refuses_a_key_of_the_flow_and_saves_nothing(repo, cli):
+    assert cli.run("skip", "--parent", "PROJ-100", "PROJ-4")[0] == 0
+    before = flow_file(repo).read_text()
+    cli.out.clear()
+    code, lines = cli.run("pass", "--parent", "PROJ-100", "PROJ-5", "PROJ-4")
+    assert (code, lines[0]["outcome"]) == (1, "error")
+    assert "PROJ-4 is already in the flow of PROJ-100 (skipped)" in lines[0]["message"]
+    assert flow_file(repo).read_text() == before
+
+
+def test_pass_in_a_github_flow_takes_issue_keys_only(repo, cli):
+    config = repo.tmp / ".claude" / "gated-dev-simple-workflow"
+    config.mkdir(parents=True)
+    (config / "config.json").write_text(json.dumps({"tracker": {"type": "github"}}))
+    code, lines = cli.run("pass", "--parent", "milestone:v1", "GH-4", "PROJ-4")
+    assert code == 1
+    assert '"PROJ-4" is not a valid ticket key' in lines[0]["message"]
+    assert not (repo.tmp / ".git" / "gated-dev").exists()
 
 
 def test_wait_through_the_cli_exits_by_outcome(repo, cli):
@@ -579,8 +614,10 @@ def test_flow_settings_come_from_the_config_and_flags_win(repo, cli):
     (repo.tmp / ".claude" / "gated-dev-simple-workflow").mkdir(parents=True)
     (repo.tmp / ".claude" / "gated-dev-simple-workflow" / "config.json").write_text("{}")
     settings = FlowCli(env={}, run=repo.git, gh_run=repo.gh, sleep=repo.clock.sleep, now=repo.clock.now, is_alive=bool, out=print, err=print)._settings
-    assert settings({}, {}) == {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10}
-    assert settings({"flow": {"pollSeconds": 30, "max": 2}}, {"max": 4}) == {"max": 4, "pollSeconds": 30, "staleHours": 3, "lostWatchMinutes": 10}
+    assert settings({}, {}) == {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10, "sourcePollSeconds": 300}
+    assert settings({"flow": {"pollSeconds": 30, "max": 2}}, {"max": 4}) == {
+        "max": 4, "pollSeconds": 30, "staleHours": 3, "lostWatchMinutes": 10, "sourcePollSeconds": 300,
+    }  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -595,6 +632,10 @@ def test_flow_settings_come_from_the_config_and_flags_win(repo, cli):
         (["launch", "--parent", "PROJ-100", "A-1", "B-2"], "exactly one ticket key"),
         (["status", "--parent", "PROJ-100", "PROJ-1"], "takes no ticket key"),
         (["wait", "--parent", "PROJ-100", "--summary", "x"], "does not apply"),
+        (["pass", "--parent", "PROJ-100"], "pass needs at least one ticket key"),
+        (["pass", "PROJ-1"], "--parent is required"),
+        (["pass", "--parent", "PROJ-100", "PROJ-1", "--dry-run"], "does not apply"),
+        (["pass", "--parent", "PROJ-100", "PROJ-1", "--max", "2"], "does not apply"),
         (["skip", "--parent", "PROJ-100", "PROJ-1", "--dry-run"], "does not apply"),
         (["launch", "--parent", "PROJ-100", "PROJ-1", "--max", "0"], "max must be"),
         (["launch", "--parent", "PROJ-100", "PROJ-1", "--max", "1.5"], "max must be"),

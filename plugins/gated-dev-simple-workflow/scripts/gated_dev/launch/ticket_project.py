@@ -50,7 +50,9 @@ class TicketProject:
     }
     # Models of sessions (not subagents): haiku is refused, like for `modes.*.session`.
     SESSION_MODEL_KEYS = frozenset(MaintKinds.MODEL_DEFAULTS)
-    FLOW_KEYS = frozenset(("max", "jql", "pickRules", "pollSeconds", "staleHours", "lostWatchMinutes", "remoteControl"))
+    FLOW_KEYS = frozenset(
+        ("max", "jql", "pickRules", "pollSeconds", "staleHours", "lostWatchMinutes", "remoteControl", "sourcePollSeconds", "watchNew")
+    )
     FLOW_DEFAULTS: ClassVar[dict[str, Any]] = {
         "max": 1,
         "jql": "parent = {parent} ORDER BY Rank ASC",
@@ -59,6 +61,8 @@ class TicketProject:
         "staleHours": 3,
         "lostWatchMinutes": 10,
         "remoteControl": None,
+        "sourcePollSeconds": 300,
+        "watchNew": False,
     }
     MODE_NAMES = ("heavy", "medium", "light")
     MODE_DEFAULTS: ClassVar[dict[str, dict[str, str]]] = {
@@ -351,6 +355,15 @@ class TicketProject:
         poll = flow["pollSeconds"]
         if not isinstance(poll, int) or isinstance(poll, bool) or not 15 <= poll <= 3600:
             raise LaunchError(f"{file}: flow.pollSeconds must be an integer from 15 to 3600")
+        if "sourcePollSeconds" not in raw:
+            flow["sourcePollSeconds"] = max(flow["sourcePollSeconds"], poll)
+        source = flow["sourcePollSeconds"]
+        if not isinstance(source, int) or isinstance(source, bool) or not 60 <= source <= 3600:
+            raise LaunchError(f"{file}: flow.sourcePollSeconds must be an integer from 60 to 3600")
+        if source < poll:
+            raise LaunchError(f"{file}: flow.sourcePollSeconds must not be below flow.pollSeconds ({poll})")
+        if not isinstance(flow["watchNew"], bool):
+            raise LaunchError(f"{file}: flow.watchNew must be true or false")
         for hours in ("staleHours", "lostWatchMinutes"):
             if not TicketProject._is_number(flow[hours]) or flow[hours] <= 0:
                 raise LaunchError(f"{file}: flow.{hours} must be a positive number")
@@ -379,14 +392,18 @@ class TicketProject:
         file = Path(self.root) / config["ticketsDir"] / key / "ticket.md"
         if not file.exists():
             raise LaunchError(f"{key}: no ticket file at {os.path.relpath(file, self.root)}")
-        ticket = TicketFile(file.read_text(encoding="utf-8"))
+        return {"file": str(file), **self.parse_ticket(key=key, text=file.read_text(encoding="utf-8"))}
+
+    def parse_ticket(self, *, key: str, text: str) -> dict:
+        """`{title, base}` of the text of a `ticket.md`. Raises when it has no title or an invalid `base:`."""
+        ticket = TicketFile(text)
         base = ticket.meta.get("base")
         if base is not None and not (isinstance(base, str) and LaunchNaming._SAFE_REF.fullmatch(base)):
             raise LaunchError(f'{key}: invalid base "{base}"')
         title = ticket.title
         if not title:
             raise LaunchError(f'{key}: ticket.md has no "# " title')
-        return {"file": str(file), "title": title, "base": base}
+        return {"title": title, "base": base}
 
 
     def list_ticket_keys(self, *, config: Mapping) -> list[str]:

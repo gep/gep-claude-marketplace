@@ -42,6 +42,10 @@ session adopts it), `main-checkout` (iTerm2, or Orca with a repo Orca does not
 know: the session creates its own git worktree; also used for a key with no `ticket.md` when a tracker or intake rules are configured (the session writes it; the tab is titled with the plain key)), `resume` (the run's worktree,
 `/ticket <KEY> --resume`; for a finished run that restarts the PR watch).
 
+Without a tracker, a `KEY` whose `ticket.md` the main checkout lacks is read
+from `origin/<base>` as last fetched (the launcher does not fetch for it);
+`--all` still lists the main checkout only.
+
 With a GitHub tracker, `GH-<n>` keys can be launched without a `ticket.md`
 (the session fetches the issue; a launch by hand has no author check, unlike
 `/ticket-flow`). `--all` still lists only ticket files.

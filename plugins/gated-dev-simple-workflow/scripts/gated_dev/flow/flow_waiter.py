@@ -8,14 +8,24 @@ from datetime import datetime
 
 from gated_dev.flow.flow_observer import FlowObserver
 from gated_dev.flow.flow_state import FlowState
+from gated_dev.flow.source_watch import SourceWatch
 from gated_dev.flow_error import FlowError
 
 
 class FlowWaiter:
     """Polls the runs of one flow and returns one outcome (first match wins, in this order).
 
-    `slot-free`, `lost-watch`, `merged-orphan`, `stale`, `error`. Every poll reloads the state and
-    saves it (under its lock) when an observation changed it.
+    - `slot-free`: a run finished, went to review or is gone, so its slot is free.
+    - `lost-watch`: a run in review whose PR watch is gone.
+    - `merged-orphan`: a merged PR whose run has no watch to clean it up.
+    - `stale`: a run without a change for `stale_hours`.
+    - `new-ready` (file and GitHub flows) or `idle-check` (Jira): from the source check, only with a free slot.
+    - `idle`: nothing runs or is in review. Without `watch_new` whenever that is so; with it once per change to that,
+      also across waits (`FlowState.idle_reported`), and the polls go on.
+
+    `error` ends the wait after MAX_FAILURES failed polls, or failed source checks, in a row, and at once when the state is
+    unreadable. Every poll reloads the state and saves it (under its lock) when an observation changed it; without a
+    state file the polls write none.
     """
 
     MAX_FAILURES = 5
@@ -41,10 +51,12 @@ class FlowWaiter:
         *,
         sleep: Callable[[float], None] = _default_sleep,
         log: Callable[[str], None] = _default_log,
+        source: SourceWatch | None = None,
     ) -> None:
         self.observer = observer
         self.sleep = sleep
         self.log = log
+        self.source = source
 
     @staticmethod
     def _parse(stamp: object) -> datetime | None:
@@ -67,6 +79,7 @@ class FlowWaiter:
         poll_seconds: float = 60,
         stale_hours: float = 3,
         lost_watch_minutes: float = 10,
+        watch_new: bool = False,
     ) -> dict:
         """Returns `{outcome, parent, tickets: [...], at}` (`error` has `message` instead of tickets)."""
         failures = 0
@@ -97,7 +110,27 @@ class FlowWaiter:
                 return self._done(state, result["outcome"], tickets=result["tickets"])
             if failures >= self.MAX_FAILURES:
                 return self._done(state, "error", message=result["failed"])
+            found = self.source.check(state) if self.source else None  # the lock is released: this may use the network
+            if found:
+                return self._done(state, **found)
+            if self._idle(state, watch_new):
+                return self._done(state, "idle", tickets=[])
             self.sleep(poll_seconds)
+
+    def _idle(self, state: FlowState, watch_new: bool) -> bool:
+        """Whether to return `idle` now; records it, so that a watching flow is told once per change."""
+        if self.observer.active(state) or (watch_new and state.idle_reported):
+            return False
+        try:
+            with state.transaction():
+                if self.observer.active(state):
+                    return False  # launched from another session since this poll
+                state.idle_reported = True
+                state.save()
+        except FlowError as error:
+            self.log(f"cannot record that the flow is idle, trying again with the next poll: {error}")
+            return False
+        return True
 
     def _done(self, state: FlowState, outcome: str, **extra: object) -> dict:
         return {"outcome": outcome, "parent": state.parent, **extra, "at": state.iso(state.now())}

@@ -533,6 +533,8 @@ FLOW_DEFAULTS = {
     "staleHours": 3,
     "lostWatchMinutes": 10,
     "remoteControl": True,
+    "sourcePollSeconds": 300,
+    "watchNew": False,
 }
 
 
@@ -566,6 +568,8 @@ def test_read_config_flow_defaults_and_overrides(tmp_path):
         "staleHours": 0.5,
         "lostWatchMinutes": 2.5,
         "remoteControl": True,
+        "sourcePollSeconds": 60,
+        "watchNew": True,
     }
     config = TicketProject(project(tmp_path / "set", config={"tracker": {"type": "jira"}, "flow": flow})).read_config()
     assert config["flow"] == flow
@@ -596,11 +600,27 @@ def test_read_config_flow_defaults_and_overrides(tmp_path):
         ({"lostWatchMinutes": False}, "flow.lostWatchMinutes"),
         ({"remoteControl": "no"}, "flow.remoteControl"),
         ({"remoteControl": 0}, "flow.remoteControl"),
+        ({"sourcePollSeconds": 59}, "flow.sourcePollSeconds must be an integer from 60 to 3600"),
+        ({"sourcePollSeconds": 3601}, "flow.sourcePollSeconds must be an integer from 60 to 3600"),
+        ({"sourcePollSeconds": 60.5}, "flow.sourcePollSeconds"),
+        ({"sourcePollSeconds": True}, "flow.sourcePollSeconds"),
+        ({"sourcePollSeconds": "300"}, "flow.sourcePollSeconds"),
+        ({"sourcePollSeconds": None}, "flow.sourcePollSeconds"),
+        ({"sourcePollSeconds": 60, "pollSeconds": 120}, r"flow.sourcePollSeconds must not be below flow.pollSeconds \(120\)"),
+        ({"watchNew": "yes"}, "flow.watchNew must be true or false"),
+        ({"watchNew": 1}, "flow.watchNew must be true or false"),
+        ({"watchNew": None}, "flow.watchNew must be true or false"),
     ],
 )
 def test_read_config_flow_invalid(tmp_path, flow, message):
     with pytest.raises(LaunchError, match=message):
         TicketProject(project(tmp_path, config={"tracker": {"type": "jira"}, "flow": flow})).read_config()
+
+
+@pytest.mark.parametrize(("poll", "source"), [(15, 300), (300, 300), (600, 600), (3600, 3600)])
+def test_read_config_flow_source_interval_is_raised_to_the_poll_interval(tmp_path, poll, source):
+    config = TicketProject(project(tmp_path, config={"flow": {"pollSeconds": poll}})).read_config()
+    assert config["flow"]["sourcePollSeconds"] == source
 
 
 def test_read_config_flow_without_tracker_is_a_file_flow(tmp_path):

@@ -62,6 +62,7 @@ class OrcaWorktrees:
     ) -> dict:
         """Creates the ticket's worktree through Orca, copies the local Claude settings and the ticket file into it.
 
+        A ticket without a `file` in the main checkout but with its `text` (read from `origin`) is written there.
         Returns `{id, path, branch, selector}`.
         """
         argv = self.orca_worktree_args(key=key, title=ticket["title"], base=base, parent=parent)
@@ -77,22 +78,26 @@ class OrcaWorktrees:
         if not isinstance(wt_path, str) or not os.path.isabs(wt_path):
             raise LaunchError("orca worktree create returned no worktree path")
 
-        def copy(source: str | Path, target: Path, what: str) -> None:
+        def place(target: Path, what: str, write: Callable[[], object]) -> None:
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, target)
+                write()
             except OSError:
                 # Path only: the settings file may hold permissions or secrets.
                 log(f"{key}: could not copy {what} to {target}")
 
         settings = Path(self.root) / ".claude" / "settings.local.json"
         if settings.exists():
-            copy(settings, Path(wt_path) / ".claude" / "settings.local.json", "settings.local.json")
+            target = Path(wt_path) / ".claude" / "settings.local.json"
+            place(target, "settings.local.json", lambda: shutil.copyfile(settings, target))
         # The session reads the ticket from its own checkout; the base branch may not carry it.
         # A tracker ticket has no file yet: the session's intake writes it there.
         ticket_target = Path(wt_path) / config["ticketsDir"] / key / "ticket.md"
-        if ticket.get("file") and not ticket_target.exists():
-            copy(ticket["file"], ticket_target, "ticket.md")
+        if not ticket_target.exists():
+            if ticket.get("file"):
+                place(ticket_target, "ticket.md", lambda: shutil.copyfile(ticket["file"], ticket_target))
+            elif ticket.get("text") is not None:
+                place(ticket_target, "ticket.md", lambda: ticket_target.write_text(ticket["text"], encoding="utf-8"))
         return {
             "id": wt_id,
             "path": wt_path,

@@ -5,14 +5,18 @@
     flow.py launch --parent P KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode MODE] [--[no-]remote-control] [--dry-run]
     flow.py skip   --parent P KEY [--reason TEXT]
     flow.py retry  --parent P KEY
-    flow.py wait   --parent P [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
+    flow.py pass   --parent P KEY... [--reason TEXT]
+    flow.py wait   --parent P [--watch] [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
 
 P names the set: a Jira parent; with a GitHub tracker GH-<n> (the sub-issues of an issue), milestone:<title> or
 label:<name>; without a tracker the `parent:` of the ticket files, or `all`.
 
 Every command prints JSON lines on stdout (progress and diagnostics go to stderr). `wait` prints one
-line with an `outcome` (slot-free, lost-watch, merged-orphan, stale: exit 0; error: exit 1);
-usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}`
+line with an `outcome`, the first that applies of slot-free, lost-watch, merged-orphan, stale,
+new-ready (idle-check in a Jira flow) and idle (exit 0), or error (exit 1). With `--watch`, or
+`flow.watchNew` in the config, it goes on after `idle` has been returned once, also for a flow that
+has launched nothing yet.
+Usage errors print `{"outcome": "usage"}` and exit 2; other failures print `{"outcome": "error"}`
 and exit 1.
 """
 
@@ -30,7 +34,9 @@ from gated_dev.flow.flow_waiter import FlowWaiter
 from gated_dev.flow.github_candidates import GithubCandidates
 from gated_dev.flow.github_flow_set import GithubFlowSet
 from gated_dev.flow.github_issues import GithubIssues
+from gated_dev.flow.source_watch import SourceWatch
 from gated_dev.flow_error import FlowError
+from gated_dev.launch.origin_tickets import OriginTickets
 from gated_dev.launch.ticket_launcher import TicketLauncher
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
@@ -42,8 +48,8 @@ from gated_dev.watch.pr_client import PrClient
 class FlowCli:
     """Parses the arguments and runs one flow command."""
 
-    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "wait")
-    DEFAULTS: ClassVar[dict[str, float]] = {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10}
+    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "pass", "wait")
+    DEFAULTS: ClassVar[dict[str, float]] = {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10, "sourcePollSeconds": 300}
     """Used when the config file has no `flow` section (or no such key)."""
     LIMITS: ClassVar[dict[str, tuple[float, float]]] = {"max": (1, 10), "pollSeconds": (15, 3600)}
     VALUE_OPTIONS: ClassVar[dict[str, str]] = {
@@ -64,9 +70,10 @@ class FlowCli:
         "launch": frozenset(("parent", "max", "summary", "reason", "mode", "remoteControl", "dryRun", "cwd")),
         "skip": frozenset(("parent", "reason", "cwd")),
         "retry": frozenset(("parent", "cwd")),
-        "wait": frozenset(("parent", "max", "pollSeconds", "staleHours", "lostWatchMinutes", "cwd")),
+        "pass": frozenset(("parent", "reason", "cwd")),
+        "wait": frozenset(("parent", "max", "pollSeconds", "staleHours", "lostWatchMinutes", "watch", "cwd")),
     }
-    EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "error": 1}
+    EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "idle": 0, "error": 1}
 
     USAGE = """Usage: flow.py <command> --parent PARENT [options]
 
@@ -78,9 +85,13 @@ class FlowCli:
                                              open the session of KEY (with that pipeline mode) and record it as launched;
                                              a GitHub issue only when its author is an owner, member or collaborator
     skip    KEY [--reason TEXT]              never pick KEY
-    retry   KEY                              forget a skipped or aborted KEY
-    wait    [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
-                                             poll until slot-free, lost-watch, merged-orphan, stale or error
+    retry   KEY                              forget a skipped, aborted or passed-over KEY
+    pass    KEY... [--reason TEXT]           record ready KEYs as passed over: they wake no wait, the next pick
+                                             still considers them
+    wait    [--watch] [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
+                                             poll until slot-free, lost-watch, merged-orphan, stale, new-ready (new
+                                             ready tickets; idle-check in a Jira flow), idle (nothing runs or is in
+                                             review) or error; --watch (or flow.watchNew) keeps waiting when idle
 
       --parent PARENT   the Jira parent of the flow; with a GitHub tracker GH-<n> (the sub-issues of an issue),
                         milestone:<title> or label:<name>; without a tracker the `parent:` of the ticket files,
@@ -91,7 +102,7 @@ class FlowCli:
     @classmethod
     def parse_args(cls, argv: Sequence[str]) -> dict:
         """Raises LaunchError with a usage message."""
-        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "remoteControl": None}
+        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "watch": False, "remoteControl": None}
         seen: set[str] = set()
         i = 0
         while i < len(argv):
@@ -101,6 +112,9 @@ class FlowCli:
             elif a in ("--dry-run", "-n"):
                 opts["dryRun"] = True
                 seen.add("dryRun")
+            elif a == "--watch":
+                opts["watch"] = True
+                seen.add("watch")
             elif a in ("--remote-control", "--no-remote-control"):
                 opts["remoteControl"] = a == "--remote-control"
                 seen.add("remoteControl")
@@ -133,7 +147,9 @@ class FlowCli:
         wants_key = command in ("launch", "skip", "retry")
         if wants_key and len(opts["keys"]) != 1:
             raise LaunchError(f"{command} needs exactly one ticket key")
-        if not wants_key and opts["keys"]:
+        if command == "pass" and not opts["keys"]:
+            raise LaunchError("pass needs at least one ticket key")
+        if not wants_key and command != "pass" and opts["keys"]:
             raise LaunchError(f"{command} takes no ticket key")
         if "mode" in opts and opts["mode"] not in TicketProject.MODE_NAMES:
             raise LaunchError(f"mode must be one of {', '.join(TicketProject.MODE_NAMES)}, got {opts['mode']!r}")
@@ -258,7 +274,7 @@ class FlowCli:
         )
         observer = FlowObserver(project, run=self.gh_run)
         if command == "wait":
-            return self._wait(state, observer, config, settings, opts)
+            return self._wait(state, project, flow_set, observer, config, settings, opts)
         for key in opts["keys"]:
             TicketProject.check_key(key, config)
             if flow_set and not GithubFlowSet.ISSUE_KEY.fullmatch(key):
@@ -272,21 +288,46 @@ class FlowCli:
                 self._github(project).check_author(int(opts["keys"][0].removeprefix("GH-")))
             parent = state.parent if flow_set is None or flow_set.kind == "parent" else None
             return self._launch(state, project, config, opts, root, parent)
+        if command == "pass":
+            return self._pass(state, opts)
         return self._change(state, command, opts)
 
-    def _wait(self, state: FlowState, observer: FlowObserver, config: Mapping, settings: Mapping, opts: Mapping) -> int:
-        if not state.exists():
+    def _ready_keys(self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping) -> list[str]:
+        """The ready tickets of a file or GitHub flow, read anew; unlike in `candidates`, a failed fetch raises."""
+        if flow_set:
+            return self._github(project).ready_keys(flow_set=flow_set, config=config, state=state)
+        origin = OriginTickets(project, config)
+        origin.fetch()
+        return FileCandidates(project, auto_merged=observer.auto_merged, origin=origin).ready_keys(parent=state.parent, config=config, state=state)
+
+    def _source(self, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping, settings: Mapping) -> SourceWatch:
+        """The source check of a wait; only the driver session can query Jira."""
+        readable = flow_set is not None or not config["tracker"]
+        return SourceWatch(
+            (lambda state: self._ready_keys(state, project, flow_set, observer, config)) if readable else None,
+            seconds=max(settings["sourcePollSeconds"], settings["pollSeconds"]),
+            started=self.now(),
+            log=self.err,
+        )
+
+    def _wait(
+        self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping, settings: Mapping, opts: Mapping
+    ) -> int:
+        watch_new = opts["watch"] or bool((config.get("flow") or {}).get("watchNew"))
+        if not watch_new and not state.exists():
             raise FlowError(f"no flow state for {state.parent}; run status or launch first")
         if "max" in opts:
             with state.transaction():
                 state.max = opts["max"]
                 state.save()
-        result = FlowWaiter(observer, sleep=self.sleep, log=self.err).wait(
+        source = self._source(project, flow_set, observer, config, settings)
+        result = FlowWaiter(observer, sleep=self.sleep, log=self.err, source=source).wait(
             state=state,
             config=config,
             poll_seconds=settings["pollSeconds"],
             stale_hours=settings["staleHours"],
             lost_watch_minutes=settings["lostWatchMinutes"],
+            watch_new=watch_new,
         )
         self._emit(result)
         return self.EXIT[result["outcome"]]
@@ -321,6 +362,7 @@ class FlowCli:
                 "slotsUsed": report["slotsUsed"],
                 "freeSlots": report["freeSlots"],
                 "tickets": tickets,
+                "seen": state.seen,
                 "foreign": report["foreign"],
                 "lastPick": state.picks[-1] if state.picks else None,
                 "errors": report["errors"],
@@ -329,11 +371,16 @@ class FlowCli:
         return 0
 
     def _candidates(self, state: FlowState, project: TicketProject, observer: FlowObserver, config: Mapping) -> int:
-        """File-based flow only: reads the ticket files and the flow state, writes nothing."""
+        """File-based flow only: fetches the base, reads the ticket files and the flow state, writes no flow state."""
         if config["tracker"]:
             raise FlowError("candidates lists ticket files or GitHub issues; with a jira tracker the driver runs flow.jql instead")
         state.load()
-        tickets = FileCandidates(project, auto_merged=observer.auto_merged).list(parent=state.parent, config=config, state=state)
+        origin = OriginTickets(project, config)
+        try:
+            origin.fetch()
+        except LaunchError as error:
+            self.err(f"warning: git fetch origin {origin.base.name} failed ({' '.join(str(error).split())}); using the last fetched {origin.ref}")
+        tickets = FileCandidates(project, auto_merged=observer.auto_merged, origin=origin).list(parent=state.parent, config=config, state=state)
         self._emit(
             {
                 "command": "candidates",
@@ -400,9 +447,22 @@ class FlowCli:
             else:
                 changed = state.retry(key)
                 if not changed:
-                    raise FlowError(f"{key} is not skipped or aborted in the flow of {state.parent}")
+                    raise FlowError(f"{key} is not skipped, aborted or passed over in the flow of {state.parent}")
             state.save()
         self._emit({"command": command, "parent": state.parent, "key": key, "ok": changed})
+        return 0
+
+    def _pass(self, state: FlowState, opts: Mapping) -> int:
+        """Records the keys as passed over; a key that is in the flow refuses the whole call."""
+        keys = opts["keys"]
+        with state.transaction():
+            for key in keys:
+                if key in state.tickets:
+                    raise FlowError(f"{key} is already in the flow of {state.parent} ({state.tickets[key]['status']})")
+            for key in keys:
+                state.mark_seen(key, by="passed", reason=opts.get("reason", ""))
+            state.save()
+        self._emit({"command": "pass", "parent": state.parent, "keys": keys, "ok": True})
         return 0
 
     @classmethod

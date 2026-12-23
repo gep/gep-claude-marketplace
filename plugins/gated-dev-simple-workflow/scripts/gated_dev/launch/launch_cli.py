@@ -6,6 +6,7 @@
     launch.py --maint KIND [--dry-run] [--[no-]remote-control] [--cwd DIR]
     launch.py --apply-proposals [--dry-run] [--accept ID]... [--decline ID]... [--cwd DIR]
 
+A `KEY` is read from the main checkout, else from `origin/<base>` as last fetched; `--all` lists the main checkout only.
 `--ensure-config` prints `python:` lines: the interpreter in use and, for a broken `.gep-sw-venv`, how to fix it.
 `--apply-proposals` lists the config proposals of the retrospective without an answer; only an answer changes the config.
 """
@@ -47,8 +48,9 @@ class LaunchCli:
     Opens one Claude Code session per ticket, running /ticket <KEY>, in a new
     Orca or iTerm2 tab. A ticket with a run is resumed in its worktree.
 
-      KEY...            tickets to open (<ticketsDir>/<KEY>/ticket.md, or an issue key when "tracker" is
-                        configured: a Jira key, or GH-<n> for GitHub)
+      KEY...            tickets to open (<ticketsDir>/<KEY>/ticket.md of the main checkout, else of
+                        origin/<base> as last fetched; or an issue key when "tracker" is configured:
+                        a Jira key, or GH-<n> for GitHub)
       --all             every ticket file in the main checkout that has no run yet
       --dry-run         print what would be opened; run nothing
       --remote-control  start each session with --remote-control (default: config remoteControl, true)

@@ -57,6 +57,14 @@ class FlowObserver:
     def free_slots(cls, state: FlowState) -> int:
         return max(0, state.max - cls.slots_used(state))
 
+    @classmethod
+    def active(cls, state: FlowState) -> bool:
+        """Something runs, is in review, or is a merged run whose cleanup the driver still has to be asked for."""
+        return any(
+            ticket["status"] == "launched" or (ticket["status"] == "merged" and ticket.get("orphan") and not ticket.get("relaunchCapReported"))
+            for ticket in state.tickets.values()
+        )
+
     @staticmethod
     def _read_run_state(path: Path) -> tuple[dict, float | None]:
         try:

@@ -16,6 +16,7 @@ from gated_dev.project_python import ProjectPython
 from gd_testkit.git_repo import GitRepo
 from gd_testkit.launch_project import LaunchProject
 from gd_testkit.pythons import Pythons
+from gd_testkit.second_clone import SecondClone
 
 ORCA = {"TERM_PROGRAM": "Orca"}
 ITERM = {"TERM_PROGRAM": "iTerm.app", "ITERM_SESSION_ID": "w0t1p0:ABC-123"}
@@ -554,6 +555,90 @@ def test_launch_ticket_with_orchestrator_rules_starts_a_ticket_without_ticket_md
     # A ticket that has its file still goes the normal way.
     normal = p.launch("--dry-run", "K-1", host=ORCA)
     assert normal.stdout.startswith("K-1: orca-worktree\n")
+
+
+# --- tickets only on origin ---------------------------------------------------------
+
+ORIGIN_TICKET = "---\nbase: rel\n---\n# Merged on GitHub\n\nBody.\n"
+
+
+def origin_only(tmp_path, demo, **kw) -> LaunchProject:
+    """K-2 is on origin/main (and its `base:` branch rel exists), fetched but not in the main checkout."""
+    p = demo(**kw)
+    clone = SecondClone(tmp_path)
+    clone.push({"docs/tickets/K-2/ticket.md": ORIGIN_TICKET})
+    GitRepo.git(clone.path, "push", "-q", "origin", "HEAD:rel")
+    GitRepo.git(p.root, "fetch", "-q", "origin")
+    return p
+
+
+def checkout_of(p: LaunchProject) -> tuple[str, str]:
+    return GitRepo.git(p.root, "rev-parse", "HEAD"), GitRepo.git(p.root, "status", "--porcelain", "-uall")
+
+
+def test_a_ticket_only_on_origin_gets_its_orca_worktree_with_title_base_and_file(tmp_path, demo):
+    p = origin_only(tmp_path, demo)
+    before = checkout_of(p)
+    r = p.launch("K-2", host=ORCA)
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith("K-2: orca-worktree (opened)\n")
+    assert "  title:   K-2 · Merged on GitHub\n" in r.stdout
+    argv = next(a for a in p.orca_calls() if a[:2] == ["worktree", "create"])
+    assert arg_after(argv, "--branch") == "K-2/merged-on-github"
+    assert arg_after(argv, "--base-branch") == "origin/rel"
+    assert '--name "K-2 · Merged on GitHub"' in arg_after(create_call(p), "--command")
+    assert (p.wt_path / "docs/tickets/K-2/ticket.md").read_text() == ORIGIN_TICKET
+    assert not (p.root / "docs/tickets/K-2").exists()
+    assert checkout_of(p) == before
+
+
+def test_a_dry_run_plans_a_ticket_only_on_origin_and_changes_nothing(tmp_path, demo):
+    p = origin_only(tmp_path, demo)
+    before = checkout_of(p)
+    r = p.launch("--dry-run", "K-2", host=ORCA)
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith("K-2: orca-worktree\n")
+    assert re.search(r"^  base:    rel$", r.stdout, re.MULTILINE)
+    assert "  title:   K-2 · Merged on GitHub\n" in r.stdout
+    assert "--branch K-2/merged-on-github --base-branch origin/rel" in r.stdout
+    assert [c[:2] for c in p.orca_calls()] == [["repo", "show"]]
+    assert not (p.wt_path / "docs").exists()
+    assert checkout_of(p) == before
+
+
+def test_a_ticket_only_on_origin_opens_the_main_checkout_in_iterm(tmp_path, demo):
+    p = origin_only(tmp_path, demo)
+    before = checkout_of(p)
+    r = p.launch("K-2", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith("K-2: main-checkout (opened)\n")
+    assert f"  cwd:     {p.root}\n" in r.stdout
+    assert "  title:   K-2 · Merged on GitHub\n" in r.stdout
+    assert not (p.root / "docs/tickets/K-2").exists()
+    assert checkout_of(p) == before
+
+
+def test_with_orchestrator_rules_a_ticket_on_origin_goes_the_normal_way(tmp_path, demo):
+    p = origin_only(tmp_path, demo, config={"orchestratorRules": ".claude/rules.md"})
+    r = p.launch("--dry-run", "K-2", host=ORCA)
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith("K-2: orca-worktree\n")
+    assert "intake" not in r.stdout
+
+
+def test_all_lists_the_main_checkout_only(tmp_path, demo):
+    p = origin_only(tmp_path, demo)
+    r = p.launch("--all", "--dry-run", host=ITERM)
+    assert r.status == 0, r.stderr
+    assert r.stdout.startswith("K-1: main-checkout\n")
+    assert "K-2" not in r.stdout
+
+
+def test_a_ticket_on_neither_side_names_both_places(tmp_path, demo):
+    p = origin_only(tmp_path, demo)
+    r = p.launch("--dry-run", "K-3", host=ITERM)
+    assert r.status == 1
+    assert "K-3: no ticket file at docs/tickets/K-3/ticket.md (nor on origin/main as last fetched)" in r.stderr
 
 
 # --- tracker ----------------------------------------------------------------------

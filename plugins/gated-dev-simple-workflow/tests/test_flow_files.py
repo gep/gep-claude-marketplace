@@ -1,71 +1,18 @@
 """File-based flow (no `tracker`): `flow.py candidates` and `FileCandidates`, with a fake git."""
 
-import json
-from datetime import UTC, datetime
-
 import pytest
 
-from gated_dev.completed_run import CompletedRun
-from gated_dev.flow.flow_cli import FlowCli
-from gated_dev.flow.flow_state import FlowState
+from gated_dev.flow.file_candidates import FileCandidates
+from gated_dev.launch.origin_tickets import OriginTickets
+from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.ticket_file import TicketFile
 from gated_dev.ticket_key import TicketKey
-
-CLOCK = datetime(2026, 11, 22, 9, 0, 0, tzinfo=UTC)
-
-
-class Repo:
-    """A main checkout with ticket files, fake worktrees, branches and `Ticket-Merge` trailers on origin."""
-
-    def __init__(self, tmp_path, config=None):
-        self.tmp = tmp_path
-        self.runs: dict[str, str] = {}  # key -> branch of a live worktree
-        self.branches: list[str] = []  # refs from for-each-ref
-        self.merged: set[str] = set()  # keys with a Ticket-Merge trailer on origin
-        cfg = tmp_path / ".claude" / "gated-dev-simple-workflow"
-        cfg.mkdir(parents=True)
-        (cfg / "config.json").write_text(json.dumps(config or {}))
-
-    def ticket(self, key, title="Do it", **front):
-        d = self.tmp / "docs" / "tickets" / key
-        d.mkdir(parents=True, exist_ok=True)
-        lines = [f"{k}: {json.dumps(v) if isinstance(v, list) else v}" for k, v in front.items()]
-        head = "---\n" + "\n".join(lines) + "\n---\n" if lines else ""
-        (d / "ticket.md").write_text(f"{head}\n# {title}\n\nBody.\n" if title else f"{head}\nno title\n")
-
-    def git(self, file, argv):
-        if argv[-1] == "--git-common-dir":  # absolute, as `rev-parse --path-format=absolute` answers
-            return CompletedRun(f"{self.tmp / '.git'}\n", "")
-        if "for-each-ref" in argv:
-            prefixes = [a for a in argv if a.startswith("refs/")]
-            hits = [b for b in self.branches if any(f"refs/heads/{b}".startswith(p) or f"refs/remotes/{b}".startswith(p) for p in prefixes)]
-            return CompletedRun("".join(f"{b}\n" for b in hits), "")
-        if "log" in argv:
-            grep = next(a for a in argv if a.startswith("--grep="))[len("--grep=") :]
-            key = grep.removeprefix("Ticket-Merge: ")
-            return CompletedRun(f"Merge\n\n{grep}\n\0" if key in self.merged else "", "")
-        blocks = [f"worktree {self.tmp}\nbranch refs/heads/main"]
-        blocks += [f"worktree {self.tmp / f'wt-{k}'}\nbranch refs/heads/{b}" for k, b in self.runs.items()]
-        return CompletedRun("\n\n".join(blocks) + "\n", "")
-
-    def gh(self, cmd, args, *, cwd=None):
-        return self.git(cmd, args).stdout
-
-    def state(self, parent="all"):
-        return FlowState(directory=self.tmp / ".git" / "gated-dev" / "flow", parent=parent, now=lambda: CLOCK, is_alive=lambda pid: False)
-
-    def cli(self, *argv):
-        out: list[str] = []
-        code = FlowCli.main(
-            list(argv), env={}, run=self.git, gh_run=self.gh, sleep=lambda s: None, now=lambda: CLOCK,
-            is_alive=lambda pid: False, out=out.append, err=lambda line: None,
-        )  # fmt: skip
-        return code, json.loads(out[-1])
+from gd_testkit.file_flow_repo import FileFlowRepo
 
 
 @pytest.fixture
 def repo(tmp_path):
-    return Repo(tmp_path)
+    return FileFlowRepo(tmp_path)
 
 
 def summary(result):
@@ -152,6 +99,13 @@ def test_a_blocker_merged_in_this_flow_is_done(repo):
     assert summary(result) == [("A", "in the flow (merged)"), ("B", None)]
 
 
+def test_a_passed_key_is_still_ready_for_the_pick(repo):
+    repo.ticket("A")
+    assert repo.cli("pass", "--parent", "all", "A", "--reason", "launch failed: no tab")[0] == 0
+    _, result = repo.cli("candidates", "--parent", "all")
+    assert result["ready"] == ["A"]
+
+
 def test_candidates_writes_no_state(repo):
     repo.ticket("A")
     repo.cli("candidates", "--parent", "all")
@@ -159,14 +113,14 @@ def test_candidates_writes_no_state(repo):
 
 
 def test_candidates_refuses_a_tracker(tmp_path):
-    repo = Repo(tmp_path, config={"tracker": {"type": "jira"}})
+    repo = FileFlowRepo(tmp_path, config={"tracker": {"type": "jira"}})
     code, result = repo.cli("candidates", "--parent", "PROJ-1")
     assert code == 1
     assert "flow.jql" in result["message"]
 
 
 def test_all_is_accepted_whatever_the_key_pattern(tmp_path):
-    repo = Repo(tmp_path, config={"keyPattern": "^[A-Z]+-\\d+$"})
+    repo = FileFlowRepo(tmp_path, config={"keyPattern": "^[A-Z]+-\\d+$"})
     repo.ticket("PROJ-1")
     code, result = repo.cli("candidates", "--parent", "all")
     assert code == 0
@@ -174,3 +128,109 @@ def test_all_is_accepted_whatever_the_key_pattern(tmp_path):
     code, result = repo.cli("candidates", "--parent", "epic")
     assert code == 1
     assert "not a valid ticket key" in result["message"]
+
+
+def test_a_ticket_only_on_origin_is_listed_under_the_same_rules(repo):
+    repo.ticket("T-1", rank=2)
+    repo.origin_ticket("T-2", title="From GitHub", rank=1)
+    repo.origin_ticket("T-3", status="Done")
+    repo.origin_ticket("T-4", blockedBy=["T-1"])
+    repo.origin_ticket("T-5", blockedBy=["T-3"])
+    repo.origin_ticket("T-6")
+    repo.origin_ticket("T-7", parent="OTHER")
+    repo.origin_ticket("T-8", title=None)
+    repo.branches.append("T-6/old-run")
+    code, result = repo.cli("candidates", "--parent", "all")
+    assert code == 0, result
+    assert summary(result) == [
+        ("T-2", None),
+        ("T-1", None),
+        ("T-3", "status: done"),
+        ("T-4", "blocked by T-1 (not done)"),
+        ("T-5", None),
+        ("T-6", "has the branch T-6/old-run from an earlier run (set status: done, or delete the branch)"),
+        ("T-7", None),
+        ("T-8", 'ticket.md has no "# " title'),
+    ]
+    first, local = result["tickets"][:2]
+    assert (first["title"], first["rank"], first["file"], first["originFile"]) == ("From GitHub", 1, None, "origin/main:docs/tickets/T-2/ticket.md")
+    assert (local["file"], local["originFile"]) == (str(repo.tmp / "docs" / "tickets" / "T-1" / "ticket.md"), None)
+    assert repo.warnings() == []
+    assert next(c[0] for c in repo.calls if c[0] in ("fetch", "show", "-c")) == "fetch"
+
+
+def test_a_named_parent_takes_its_tickets_on_origin(repo):
+    repo.ticket("T-1", parent="EPIC")
+    repo.origin_ticket("T-2", parent="EPIC")
+    repo.origin_ticket("T-3", parent="OTHER")
+    repo.origin_ticket("EPIC")
+    _, result = repo.cli("candidates", "--parent", "EPIC")
+    assert result["ready"] == ["T-1", "T-2"]
+
+
+def test_the_copy_of_the_main_checkout_wins(repo):
+    repo.ticket("T-1", title="Edited here")
+    repo.origin_ticket("T-1", title="As merged", status="done")
+    _, result = repo.cli("candidates", "--parent", "all")
+    [entry] = result["tickets"]
+    assert (entry["title"], entry["ready"], entry["originFile"]) == ("Edited here", True, None)
+    assert entry["file"].endswith("docs/tickets/T-1/ticket.md")
+
+
+def test_a_failed_fetch_is_a_warning_and_the_last_fetched_refs_are_used(repo):
+    repo.origin_ticket("T-1")
+    repo.cli("candidates", "--parent", "all")
+    repo.origin_ticket("T-2")
+    repo.fetch_fails = True
+    code, result = repo.cli("candidates", "--parent", "all")
+    assert (code, result["ready"]) == (0, ["T-1"])
+    assert repo.warnings() == [
+        "warning: git fetch origin main failed (git failed: fatal: unable to access the remote Try again); using the last fetched origin/main"
+    ]
+
+
+def test_config_base_branch_is_fetched(tmp_path):
+    repo = FileFlowRepo(tmp_path, config={"baseBranch": "dev"})
+    repo.origin_ticket("T-1")
+    _, result = repo.cli("candidates", "--parent", "all")
+    assert ["fetch", "origin", "dev"] in repo.calls
+    assert result["tickets"][0]["originFile"] == "origin/dev:docs/tickets/T-1/ticket.md"
+
+
+def test_without_an_origin_remote_only_the_main_checkout_is_listed(tmp_path):
+    repo = FileFlowRepo(tmp_path, origin=False)
+    repo.ticket("T-1")
+    repo.origin_ticket("T-2")
+    code, result = repo.cli("candidates", "--parent", "all")
+    assert (code, result["ready"], repo.warnings()) == (0, ["T-1"], [])
+    assert not [c for c in repo.calls if c[0] == "fetch"]
+
+
+def test_a_file_that_is_not_utf_8_is_unreadable_and_the_rest_is_listed(repo):
+    repo.ticket("T-1")
+    repo.ticket("T-2")
+    (repo.tmp / "docs" / "tickets" / "T-2" / "ticket.md").write_bytes(b"# caf\xe9\n")
+    code, result = repo.cli("candidates", "--parent", "all")
+    assert (code, result["ready"]) == (0, ["T-1"])
+    assert result["tickets"][1]["reason"].startswith("unreadable: ")
+
+
+def test_ready_keys_are_the_ready_tickets_in_pick_order(repo):
+    repo.ticket("T-1", rank=2)
+    repo.origin_ticket("T-2", rank=1)
+    repo.ticket("T-3", status="done")
+    repo.git("git", ["fetch", "origin", "main"])
+    project = TicketProject(repo.tmp, repo.git)
+    config = project.read_config()
+    candidates = FileCandidates(project, auto_merged=lambda key: False, origin=OriginTickets(project, config))
+    assert candidates.ready_keys(parent="all", config=config, state=repo.state()) == ["T-2", "T-1"]
+
+
+def test_launch_dry_run_takes_the_title_of_a_ticket_only_on_origin(repo):
+    repo.origin_ticket("T-1", title="Merged on GitHub")
+    repo.cli("candidates", "--parent", "all")
+    code, result = repo.cli("launch", "--parent", "all", "T-1", "--dry-run")
+    assert code == 0, result
+    assert (result["plan"]["mode"], result["plan"]["title"]) == ("main-checkout", "T-1 \u00b7 Merged on GitHub")
+    assert not (repo.tmp / "docs" / "tickets" / "T-1").exists()
+    assert [c[0] for c in repo.calls].count("fetch") == 1  # the launcher reads what `candidates` fetched
