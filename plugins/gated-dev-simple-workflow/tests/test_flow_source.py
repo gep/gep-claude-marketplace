@@ -215,7 +215,7 @@ def test_the_other_run_outcomes_come_before_new_ready(tmp_path, outcome):
         repo.set_run("PROJ-1", "dev", age_hours=4)
         state.max = 2
     else:
-        repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(30))
+        repo.set_run("PROJ-1", "done", pr=PR, heartbeat=repo.heartbeat(30), age_hours=1)
     if outcome == "merged-orphan":
         repo.prs[PR] = "MERGED"
     repo.launched(state, "PROJ-1")
