@@ -124,7 +124,7 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
 ```
 
 - `status`: `launched`, `merged`, `aborted` or `skipped`. `stage`, `worktree` and `prUrl` are copied from the run on every observation (`flow.py status`, and every poll of `flow.py wait`).
-- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent 'PARENT' KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD).
+- A run whose `stage` is `merged` or whose PR was merged becomes `merged`; so does a run gone after an auto-merge (no PR; a commit with the trailer `Ticket-Merge: <KEY>` is on an `origin` remote-tracking branch). A run in stage `aborted`, or gone after it had a worktree otherwise, becomes `aborted` (the ticket is not picked again until `flow.py retry --parent 'PARENT' KEY`). The run is the worktree on a `<KEY>/*` branch, or a detached worktree whose `state.json` names such a branch (an auto-merge builds its merge commit on a detached HEAD, and so does a PR conflict resolution, SKILL.md of `/ticket` §9f).
 - `picks` keeps the last 50 decisions.
 - `seen`: ready tickets that do not wake a wait again. `by` is `reported` (a wait returned it in `new-ready`) or `passed` (`flow.py pass`: the judgement step dropped it, or its launch failed). It suppresses wake-ups only: `candidates`, `launch` and the pick never read it. `flow.py retry` forgets the key.
 - `idleReported`: `false` while a change to "nothing running or in review" is still to be reported as `idle`.
@@ -138,7 +138,7 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
 | Outcome | When | Entries in `tickets` |
 | --- | --- | --- |
 | `slot-free` | a slot-holding run reached `done`, `merged` or `aborted` | `key`, `status`, `stage`, `prUrl` |
-| `lost-watch` | a `done` run, PR open, watch heartbeat older than `flow.lostWatchMinutes` | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
+| `lost-watch` | a `done` run, PR open, watch heartbeat and last change of its `state.json` both older than `flow.lostWatchMinutes` (a session that just ended a conflict resolution has written the file and is about to start its watch again); not while `prConflicts.current` of its `state.json` is `asking` or `manual` (it waits for a person), or `resolving` with an `at` at most `flow.staleHours` old | `key`, `prUrl`, `stage`, `capped`, `relaunches` |
 | `merged-orphan` | PR merged, the run (its worktree) still exists in stage `done` or `addressing_review`, and its watch is gone; never a run that is gone or an auto-merge | as `lost-watch` |
 | `stale` | a slot-holding run unchanged for `flow.staleHours` (once per run; a run waiting for plan approval or for the design choice is never stale) | `key`, `stage`, `idleHours` |
 | `new-ready` | file and GitHub flows, only with a free slot: the source check found ready tickets that are neither in the flow state nor in `seen` (it records them as `reported`) | `key` |
@@ -162,5 +162,5 @@ The driver sends a desktop notification for a `stale` run, a failed launch, a ti
 - A change on `origin` to a ticket file that the main checkout already has (`status: done`, `blockedBy`) is seen only after you update the checkout.
 - A ticket finished outside the flow without `status: done`, whose branch is gone in this clone, counts as ready, also when it is read from `origin`. Mark it `status: done`.
 - There is no maximum idle time: a watching flow waits until you close the driver session.
-- A lost PR watch (its session was closed while the PR was open) is reopened with `launch.py --resume`, which resumes the run and restarts the watch, and refuses a ticket whose run is gone instead of starting it again. After 3 relaunches the ticket is left to you.
+- A lost PR watch (its session was closed while the PR was open) is reopened with `launch.py --resume`, which resumes the run and restarts the watch, and refuses a ticket whose run is gone instead of starting it again. After 3 relaunches the ticket is left to you. A run whose watch is off on purpose because of a PR merge conflict, or whose `state.json` changed within `flow.lostWatchMinutes`, is not reopened: see `lost-watch` under [Wait outcomes](#wait-outcomes).
 - Not decided yet: whether an open PR should hold a slot (today it frees one), whether the driver moves the parent issue, and the relaunch cap of 3 (a constant, not a setting).

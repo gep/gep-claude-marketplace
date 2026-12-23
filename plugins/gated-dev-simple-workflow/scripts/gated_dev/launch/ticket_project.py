@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.design_config import DesignConfig
 from gated_dev.launch.launch_naming import LaunchNaming
+from gated_dev.launch.pr_conflict_config import PrConflictConfig
 from gated_dev.launch.telemetry_config import TelemetryConfig
 from gated_dev.launch.tracker_config import TrackerConfig
 from gated_dev.launch_error import LaunchError
@@ -29,6 +30,7 @@ class TicketProject:
         (
             "ticketsDir", "workflowDir", "keyPattern", "baseBranch", "setupCommand", "formatCommand", "riskPaths", "escalationExtra", "models",
             "orchestratorRules", "tracker", "flow", "autoApprovePlan", "autoMerge", "autoResolveConflicts", "mode", "modes",
+            "resolvePrConflicts", "maxConflictRounds",
             "modeRules", "design", "devTier", "remoteControl", "retro", "claudeMd", "bootstrap", "telemetry",
         )
     )
@@ -222,6 +224,7 @@ class TicketProject:
         auto_resolve_conflicts = LaunchNaming._first(raw.get("autoResolveConflicts"), False)
         if not isinstance(auto_resolve_conflicts, bool):
             raise LaunchError(f"{file}: autoResolveConflicts must be true or false")
+        pr_conflicts = PrConflictConfig(raw, file).checked()
         mode = raw.get("mode", "auto")
         if mode not in ("auto", *TicketProject.MODE_NAMES):
             raise LaunchError(f"{file}: mode must be one of auto, heavy, medium, light")
@@ -248,6 +251,7 @@ class TicketProject:
             "autoApprovePlan": auto_approve_plan,
             "autoMerge": auto_merge,
             "autoResolveConflicts": auto_resolve_conflicts,
+            **pr_conflicts,
             "remoteControl": remote_control,
             "mode": mode,
             "modes": modes,

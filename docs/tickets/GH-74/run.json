@@ -1,0 +1,137 @@
+{
+  "version": 2,
+  "ticket": "GH-74",
+  "title": "The documented flow has no step that brings the output of guidance.py init to the base branch",
+  "baseBranch": "main",
+  "startedAt": "2026-12-22T20:24:16Z",
+  "completedAt": "2026-12-22T22:24:44Z",
+  "mode": "medium",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "workhorse",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 3,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 1,
+      "minor": 1,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 2,
+      "critical": 1,
+      "important": 0,
+      "minor": 2,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 3,
+      "critical": 0,
+      "important": 0,
+      "minor": 2,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 1,
+    "byStage": {
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-22T20:24:22Z",
+      "finishedAt": "2026-12-22T20:25:56Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-22T20:26:10Z",
+      "finishedAt": "2026-12-22T21:12:30Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-22T21:12:41Z",
+      "finishedAt": "2026-12-22T21:16:00Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-22T21:16:10Z",
+      "finishedAt": "2026-12-22T21:33:09Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 2,
+      "startedAt": "2026-12-22T21:33:15Z",
+      "finishedAt": "2026-12-22T21:43:30Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-22T21:43:40Z",
+      "finishedAt": "2026-12-22T22:00:21Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 3,
+      "startedAt": "2026-12-22T22:00:30Z",
+      "finishedAt": "2026-12-22T22:09:52Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "d7727e4294a6030d8db0931d07f186af14f29513",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.9.0"
+}

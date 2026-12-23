@@ -81,8 +81,9 @@ class FlowObserver:
         """Updates every `launched` ticket of the state from its run.
 
         Returns `{observations: {key: {...}}, foreign: [key], slotsUsed, freeSlots, errors: [str]}`.
-        An observation has `status, stage, slot, prUrl, heartbeatAt, changedAt, changed (stage moved)` and
-        `run` (False when the worktree is gone, so its heartbeat and change times are None).
+        An observation has `status, stage, slot, prUrl, heartbeatAt, changedAt, changed (stage moved)`,
+        `run` (False when the worktree is gone, so its heartbeat and change times are None) and `conflict`
+        (`prConflicts.current` of the run's `state.json`, an open PR conflict resolution, else None).
         `foreign` lists the `candidates` that have a run this flow did not launch (not in the state).
         A failed `find_run` or `gh` call is listed in `errors` and leaves that ticket as it was.
         """
@@ -112,7 +113,7 @@ class FlowObserver:
 
     def _observe_ticket(self, state: FlowState, key: str, ticket: dict, config: Mapping, errors: list[str]) -> dict:
         previous_stage = ticket.get("stage")
-        seen: dict = {"heartbeatAt": None, "changedAt": None, "run": True}
+        seen: dict = {"heartbeatAt": None, "changedAt": None, "run": True, "conflict": None}
         try:
             run = self.project.find_run(key=key, config=config)
         except LaunchError as error:
@@ -126,6 +127,9 @@ class FlowObserver:
         run_state, mtime = self._read_run_state(Path(run["path"]) / config["ticketsDir"] / key / "state.json")
         watch = run_state.get("watch")
         seen["heartbeatAt"] = watch.get("heartbeatAt") if isinstance(watch, dict) else None
+        conflicts = run_state.get("prConflicts")
+        current = conflicts.get("current") if isinstance(conflicts, dict) else None
+        seen["conflict"] = current if isinstance(current, dict) else None
         seen["changedAt"] = state.iso(datetime.fromtimestamp(mtime, UTC)) if mtime is not None else None
         ticket["worktree"] = run["path"]
         ticket["stage"] = run["stage"]
@@ -184,5 +188,6 @@ class FlowObserver:
             "heartbeatAt": seen["heartbeatAt"],
             "changedAt": seen["changedAt"],
             "run": seen["run"],
+            "conflict": seen["conflict"],
             "changed": ticket.get("stage") != previous_stage,
         }

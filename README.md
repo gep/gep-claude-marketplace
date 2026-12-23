@@ -53,7 +53,8 @@ iTerm2).
 
 - Stops for you at fixed points; **plan approval is always one**.
 - After approval it commits, pushes and opens a PR with `gh`, then keeps
-  watching the PR: new review feedback starts a follow-up round, a merge
+  watching the PR: new review feedback starts a follow-up round, merge
+  conflicts with the base branch are resolved (on by default), and a merge
   removes the worktree and notifies you.
 - `/ticket-flow` works through the ticket files (ordered and linked by
   front matter), launching the next ready one as slots free.

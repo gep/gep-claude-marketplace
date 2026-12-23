@@ -32,6 +32,10 @@ class FlowWaiter:
     """Polls in a row with a failed `gh` or git call (or a lock held by another process) before `error`."""
     RELAUNCH_CAP = 3
     """Relaunches (`/ticket KEY --resume`) the driver is asked for per ticket, then it is reported and left."""
+    CONFLICT_FOR_A_PERSON = ("asking", "manual")
+    """`prConflicts.current.status` values of a run that waits for a person, like a plan approval."""
+    CONFLICT_RESOLVING = "resolving"
+    """The `prConflicts.current.status` of a session that is resolving: its watch is off on purpose."""
 
     @staticmethod
     def _default_sleep(seconds: float) -> None:
@@ -64,7 +68,8 @@ class FlowWaiter:
     @classmethod
     def _age_seconds(cls, stamp: object, now: datetime) -> float | None:
         moment = cls._parse(stamp)
-        return (now - moment).total_seconds() if moment is not None else None
+        # A stamp without a time zone (written by hand or by a session) cannot be compared: unreadable.
+        return (now - moment).total_seconds() if moment is not None and moment.tzinfo is not None else None
 
     def wait(
         self,
@@ -151,7 +156,7 @@ class FlowWaiter:
         if freed:
             outcome, tickets = "slot-free", freed
         if outcome is None:
-            outcome, tickets = self._relaunches(state, observed, now, lost_seconds)
+            outcome, tickets = self._relaunches(state, observed, now, lost_seconds, stale_seconds)
         if outcome is None:
             tickets = self._stale(state, observed, now, stale_seconds)
             outcome = "stale" if tickets else None
@@ -180,7 +185,31 @@ class FlowWaiter:
         ticket["lastRelaunchAt"] = state.iso(now)
         return {**entry, "capped": False, "relaunches": ticket["relaunches"]}
 
-    def _relaunches(self, state: FlowState, observed: Mapping, now: datetime, lost_seconds: float) -> tuple[str | None, list[dict]]:
+    def _conflict_open(self, conflict: Mapping | None, now: datetime, stale_seconds: float) -> bool:
+        """A `done` run without a watch on purpose: its session asks about a PR conflict or is resolving one.
+
+        A resolution older than `stale_seconds` (or without a readable time) counts as a dead session.
+        """
+        if conflict is None:
+            return False
+        status = conflict.get("status")
+        if status in self.CONFLICT_FOR_A_PERSON:
+            return True
+        age = self._age_seconds(conflict.get("at"), now)
+        return status == self.CONFLICT_RESOLVING and age is not None and age <= stale_seconds
+
+    def _watch_lost(self, seen: Mapping, now: datetime, lost_seconds: float) -> bool:
+        """The heartbeat and the last write of `state.json` are both older than `lost_seconds`.
+
+        A session between two watches (a PR conflict just resolved or answered) has an old heartbeat but
+        has just written `state.json`; a dead session writes nothing. No readable time at all: not lost.
+        """
+        ages = [age for stamp in (seen["heartbeatAt"], seen["changedAt"]) if (age := self._age_seconds(stamp, now)) is not None]
+        return bool(ages) and min(ages) > lost_seconds
+
+    def _relaunches(
+        self, state: FlowState, observed: Mapping, now: datetime, lost_seconds: float, stale_seconds: float
+    ) -> tuple[str | None, list[dict]]:
         lost, orphans = [], []
         for key, ticket in state.tickets.items():
             if ticket.get("relaunchCapReported"):
@@ -190,8 +219,7 @@ class FlowWaiter:
                 continue  # a relaunched session needs time to start its watch
             if ticket["status"] == "launched" and ticket.get("stage") == "done" and ticket.get("prUrl") and key in observed:
                 seen = observed[key]
-                age = self._age_seconds(seen["heartbeatAt"] or seen["changedAt"], now)
-                if age is not None and age > lost_seconds:
+                if self._watch_lost(seen, now, lost_seconds) and not self._conflict_open(seen["conflict"], now, stale_seconds):
                     lost.append(key)
             elif ticket["status"] == "merged" and ticket.get("orphan"):
                 orphans.append(key)
