@@ -597,7 +597,9 @@ Decisions:
      `git worktree add` and reviews in the same session; the user's checkout is
      never switched.
   7. A dry run runs in the current checkout, writes the report to the
-     scratchpad and runs only read-only commands.
+     scratchpad and runs only read-only commands. Since December 2026 it reads
+     everything at `origin/<base>` as last fetched, because an old checkout gave
+     findings the base branch had already fixed.
   8. A review with no change moves its report to the scratchpad and removes the
      worktree; the local `maint/claude-md-*` branch stays, as in `/ticket`.
   9. The two triggers are placed without renumbering the steps of `/ticket` and

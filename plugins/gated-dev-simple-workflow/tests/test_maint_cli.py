@@ -404,6 +404,20 @@ def test_check_claude_md_compares_with_the_merge_base_when_the_base_moved(h):
     assert ("README.md", "not-a-target") in [(p["file"], p["reason"]) for p in docs[0]["problems"]]
 
 
+def test_check_claude_md_resolves_the_targets_of_a_newer_base_commit_from_a_stale_checkout(h):
+    wt = claude_md_worktree(h)
+    (h.repo.root / "apps" / "web").mkdir(parents=True)
+    (h.repo.root / "apps" / "web" / "CLAUDE.md").write_text("# web\n")
+    h.repo.git("add", "apps/web/CLAUDE.md")
+    h.repo.git("commit", "-q", "-m", "docs: web CLAUDE.md")
+    h.repo.git("push", "-q", "origin", "main")
+    code, docs, _ = h.run("check-claude-md", "--cwd", str(wt))
+    assert (code, docs[0]["targets"]) == (0, ["CLAUDE.md"])
+    code, docs, _ = h.run("check-claude-md", "--base-commit", h.repo.head(), "--cwd", str(wt))
+    assert (code, docs[0]["outcome"], docs[0]["baseCommit"]) == (1, "rejected", h.repo.head())
+    assert docs[0]["targets"] == ["CLAUDE.md", "apps/web/CLAUDE.md"]
+
+
 def test_check_claude_md_reports_listed_targets_that_do_not_exist(h):
     wt = claude_md_worktree(h)
     config = h.repo.root / ".claude" / "gated-dev-simple-workflow" / "config.json"
