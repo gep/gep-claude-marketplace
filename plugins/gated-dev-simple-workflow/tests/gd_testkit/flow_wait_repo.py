@@ -27,12 +27,17 @@ class FlowWaitRepo:
         self.auto_merged: set[str] = set()
         self.gh_fail = False
 
-    def set_run(self, key, stage="dev", *, pr=None, heartbeat=None, age_hours=0.0, detached=False):
-        """A run of `key` on `<key>/work`; `detached` puts its worktree on a detached HEAD (an auto-merge)."""
+    def set_run(self, key, stage="dev", *, pr=None, heartbeat=None, age_hours=0.0, detached=False, conflict=None):
+        """A run of `key` on `<key>/work`; `detached` puts its worktree on a detached HEAD (an auto-merge).
+
+        `conflict` is `prConflicts.current` of its `state.json` (a PR conflict resolution, ticket skill section 9f).
+        """
         wt = self.tmp / f"wt-{key}"
         (wt / "docs" / "tickets" / key).mkdir(parents=True, exist_ok=True)
         path = wt / "docs" / "tickets" / key / "state.json"
         body = {"stage": stage, "branch": f"{key}/work", **({"prUrl": pr} if pr else {}), **({"watch": {"heartbeatAt": heartbeat}} if heartbeat else {})}
+        if conflict is not None:
+            body["prConflicts"] = {"handledBaseHead": None, "rounds": [], "current": conflict}
         (self.detached.add if detached else self.detached.discard)(key)
         self.branches[key] = f"{key}/work"
         if stage is None:

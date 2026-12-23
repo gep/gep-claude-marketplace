@@ -797,6 +797,33 @@ def test_read_config_auto_resolve_conflicts(tmp_path):
         TicketProject(project(tmp_path / "bad", config={"autoResolveConflicts": "yes"})).read_config()
 
 
+def test_read_config_pr_conflict_defaults_and_overrides(tmp_path):
+    def read(name, config):
+        got = TicketProject(project(tmp_path / name, config=config)).read_config()
+        return got["resolvePrConflicts"], got["maxConflictRounds"]
+
+    assert read("none", None) == (True, 5)
+    assert read("null", {"resolvePrConflicts": None, "maxConflictRounds": None}) == (True, 5)
+    assert read("set", {"resolvePrConflicts": False, "maxConflictRounds": 2}) == (False, 2)
+    template = json.loads(TicketProject.CONFIG_TEMPLATE.read_text())
+    assert (template["resolvePrConflicts"], template["maxConflictRounds"]) == (True, 5)
+    keys = list(template)
+    assert keys[keys.index("autoResolveConflicts") + 1 :][:2] == ["resolvePrConflicts", "maxConflictRounds"]
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        ({"resolvePrConflicts": "yes"}, "resolvePrConflicts must be true or false"),
+        ({"resolvePrConflicts": 0}, "resolvePrConflicts must be true or false"),
+        *[({"maxConflictRounds": value}, "maxConflictRounds must be a positive integer") for value in (0, -1, 1.5, 2.0, "5", True, False)],
+    ],
+)
+def test_read_config_pr_conflict_invalid(tmp_path, config, message):
+    with pytest.raises(LaunchError, match=message):
+        TicketProject(project(tmp_path, config=config)).read_config()
+
+
 def test_read_config_dev_tier(tmp_path):
     assert TicketProject(project(tmp_path / "none")).read_config()["devTier"] == "auto"
     for tier in ("auto", "godzilla", "workhorse", "pawn"):

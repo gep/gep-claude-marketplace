@@ -12,12 +12,13 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+from gated_dev.watch.conflict_detector import ConflictDetector
 from gated_dev.watch.feedback_detector import FeedbackDetector
 from gated_dev.watch.pr_client import PrClient
 
 
 class PrWatcher:
-    """Polls a pull request until feedback, merge, close or repeated gh failures."""
+    """Polls a pull request until a merge conflict, feedback, merge, close or repeated gh failures."""
 
     POLL_MS = 60_000
     MAX_GH_FAILURES = 5
@@ -72,10 +73,12 @@ class PrWatcher:
         *,
         state_path: str,
         pid: int | None = None,
+        conflicts: bool = True,
     ) -> dict:
-        """Polls until feedback, merge, close or MAX_GH_FAILURES failures in a row.
+        """Polls until merge, close, a merge conflict, feedback or MAX_GH_FAILURES failures in a row.
 
-        Returns {outcome, prUrl, newestAt?, message?, at}.
+        `conflicts` False leaves merge conflicts alone. A conflict is reported once per base head
+        (`ConflictDetector`). Returns {outcome, prUrl, newestAt?, baseRef?, baseHead?, message?, at}.
         """
         pid = pid if pid is not None else os.getpid()
         started_at = FeedbackDetector._iso(self.now())
@@ -88,11 +91,15 @@ class PrWatcher:
         while True:
             pr: dict = {}
             state: dict = {}
+            base_head: str | None = None
             failure: Exception | None = None
             try:
                 state = self._read_state(state_path)
                 pr_url = state["prUrl"]
-                pr = PrClient(self.run).fetch_pr(pr_url, os.path.dirname(state_path))
+                client = PrClient(self.run)
+                pr = client.fetch_pr(pr_url, os.path.dirname(state_path))
+                if conflicts and pr["state"] == "OPEN" and ConflictDetector(pr, state).conflicting():
+                    base_head = client.base_head(pr_url, pr["baseRefName"], os.path.dirname(state_path))
             except Exception as error:  # noqa: BLE001 - any failed poll counts, as in the JS watcher
                 failure = error
 
@@ -112,6 +119,8 @@ class PrWatcher:
                     return done("merged")
                 if pr["state"] == "CLOSED":
                     return done("closed")
+                if base_head is not None and ConflictDetector(pr, state).is_new(base_head):
+                    return done("conflict", baseRef=pr["baseRefName"], baseHead=base_head)
                 newest_at = FeedbackDetector.new_feedback_at(pr, state.get("lastAddressedCommentAt"))
                 if newest_at:
                     return done("feedback", newestAt=newest_at)

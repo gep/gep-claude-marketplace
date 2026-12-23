@@ -11,7 +11,7 @@ What ships:
 
 | Part | What it does |
 | --- | --- |
-| `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
+| `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict: of the open PR, [on by default](#after-the-pr-is-open), or of an auto-merge when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A further agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
 | `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claudemd-review). |
 | `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent; with GitHub, the sub-issues of an issue, a milestone or a label) by launching a `/ticket` session for each. |
@@ -20,7 +20,7 @@ What ships:
 | Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
 | `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets (the first time after `retro.firstAfter`) it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
 | Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review, bootstrap): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review, the merged PRs and config proposal of a bootstrap, and `audit`, what each stage, mode and tier changed lately; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
-| PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, merge or close. |
+| PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, a merge conflict, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
 ## How it works
@@ -126,7 +126,7 @@ sequenceDiagram
     participant Rev as ticket-reviewer
     O->>W: start in background
     loop every minute
-        W->>GH: gh: comments, reviews, state
+        W->>GH: gh: comments, reviews, state, mergeability
     end
     alt new human feedback
         W-->>O: feedback
@@ -135,6 +135,11 @@ sequenceDiagram
         Dev-->>O: PR-Fix commits
         O->>Rev: review the fixes
         O->>GH: push, reply to every item (gated-dev marker)
+        O->>W: watch again
+    else merge conflict with the base branch
+        W-->>O: conflict
+        O->>O: merge the base into the ticket branch, resolve,<br/>run the plan's verification
+        O->>GH: push the ticket branch, PR comment (gated-dev marker)
         O->>W: watch again
     else merged
         W-->>O: merged
@@ -277,6 +282,19 @@ one `gh` poll a minute):
   (`PR-Fix: <comment id>` commits), the reviewer checks them, the branch is
   pushed and every item gets a reply marked `<!-- gated-dev -->`. Threads stay
   unresolved and no review is re-requested; that is up to you.
+- **Merge conflict** with the base branch (GitHub reports the PR as
+  conflicting): the session resolves it without asking. It merges the base
+  into the ticket branch with a merge commit (never a rebase), keeping the
+  intent of both sides, runs the plan's verification, pushes the ticket branch
+  with a plain push, names the resolved paths in a marked PR comment and goes
+  back to watching. This is the same in every mode, light mode included, where
+  the verification is the only check before you review the PR. It asks instead,
+  and pushes nothing, when the two sides contradict each other, the resolution
+  needs a decision that is yours, the verification fails, or the PR already had
+  `maxConflictRounds` resolved rounds (5 by default): **Take over manually** ·
+  **Retry** · **Leave the PR as it is**. A base commit is handled once, so the
+  same one does not wake the session again. A branch that is only behind, with
+  no conflict, is left alone. Turn it off with `resolvePrConflicts: false`.
 - **Merged**: you get a notification and the worktree is removed when it is
   clean and at the merged commit. The branch is kept.
 - **Closed** without a merge: the watch stops; nothing else changes.
@@ -376,8 +394,9 @@ kickoff, that sets which stages run:
 | `medium` | plan → dev → review | `sonnet` | Clear tickets of normal size |
 | `light` | plan → dev | `sonnet` | Small, well-specified changes in one area |
 
-Kickoff and complete (push, PR, PR watch, merge cleanup) run in every mode,
-and the **plan approval is a stop in every mode**, light included.
+Kickoff and complete (push, PR, PR watch, PR conflict resolution, merge
+cleanup) run in every mode, and the **plan approval is a stop in every mode**,
+light included.
 
 - **Choosing.** `--mode heavy|medium|light` wins; then the config key `mode`
   (anything but `auto`); otherwise the `/ticket` session decides from the
@@ -436,7 +455,8 @@ fields:
 `state.json` records the stage, which `--status` prints and `--resume`
 re-enters from its start: `spec` → `design` → `awaiting_design_choice` → `plan` → `awaiting_plan_approval` → `dev`
 → `review` → `complete` → `done` ⇄ `addressing_review` → `merged` (or
-`aborted`). What else it holds:
+`aborted`). What else it holds, the resolved PR merge conflicts
+(`prConflicts`) included:
 [pipeline-spec.md](skills/ticket/references/pipeline-spec.md#7-state-and-resume).
 
 ## Configuration
@@ -474,6 +494,11 @@ invalid file or an unknown key stops the run with a message. Example:
 merges into the base branch after review instead of opening a PR; see
 [Auto-merge](#auto-merge-no-pr). `autoResolveConflicts` (`false` by default)
 lets that merge resolve conflicts without asking.
+
+`resolvePrConflicts` (`true` by default) resolves the merge conflicts of an
+open PR without asking; `false` leaves them to you. `maxConflictRounds`
+(`5` by default, a positive integer) is how many resolutions one PR gets before
+the session asks. See [After the PR is open](#after-the-pr-is-open).
 
 `tracker` (unset by default) takes the tickets from [Jira](#jira) or
 [GitHub issues](#github-issues) instead of hand-written files.
