@@ -54,7 +54,7 @@ A dry run reads and shows; it delivers nothing. It opens no session, does not up
 3. `<to>` is `git -C <root> rev-parse origin/<base>` (the local copy, as it is); failure: report it and stop.
 4. Copy `<workflowDir>` as it is at `<to>` twice: `mkdir -p D/base D/proposed`, then `git -C <root> archive --format=tar <to> -- <workflowDir> | tar -x -C D/base` and the same into `D/proposed`. When `<to>` has no `<workflowDir>` (git archive names the missing path), the copies stay empty. Then `mkdir -p D/base/<workflowDir>/guidance D/proposed/<workflowDir>/guidance`.
 5. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" merged-prs --cwd <root>` and save its stdout as `D/prs.json` (its warning on stderr is shown once), and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" config-proposal --cwd <root>`, saved as `D/current.json`.
-6. Spawn the agent as in section 5, with these lines changed: `WORKTREE=<root>`, `COMMIT=<to>`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORT=D/proposed/<workflowDir>/bootstrap/report.md`, `PROPOSAL=D/proposal.json`, `PRS=D/prs.json`, `CURRENT_CONFIG=D/current.json`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 5.
+6. Spawn the agent as in section 5, with these lines changed: `WORKTREE=<root>`, `COMMIT=<to>`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORT=D/proposed/<workflowDir>/bootstrap/report.md`, `PROPOSAL=D/proposal.json`, `PRS=D/prs.json`, `CURRENT_CONFIG=D/current.json`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 5. Wait for its result (**Wait for the agent**, section 5) before the next step.
 7. The check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --bootstrap --prs D/prs.json --report <workflowDir>/bootstrap/report.md --files D/proposed --cwd <root>`, and the config values: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" config-proposal --proposal D/proposal.json --cwd <root>`. The first failure of either is saved as `D/check-1.txt` and gives one retry of the agent with `CHECK_OUTPUT=D/check-1.txt`, then both run again. Problems that remain are printed next to the result, without a question.
 8. Print the proposed rules, `diff -ruN D/base/<workflowDir>/guidance D/proposed/<workflowDir>/guidance` (`-N` shows the text of new files; no output: no rule), each with its evidence; the report path; and for every key with `changed` true its `current` and `proposed` value and its `evidence`. The dry run asks no config question. Stop.
 
@@ -71,7 +71,7 @@ A failure of a command in steps 2 to 4 (a non-zero exit): show it and ask **Retr
 
 ## 5. Agent and check
 
-Spawn the agent with the Agent tool, in the foreground: `subagent_type` `gated-dev-simple-workflow:ticket-bootstrap`, a short `description`, `model` from `models.bootstrap` (default `opus`); do not pass `effort`. The prompt, all paths absolute:
+Spawn the agent with the Agent tool and wait for its result (**Wait for the agent** below): `subagent_type` `gated-dev-simple-workflow:ticket-bootstrap`, a short `description`, `model` from `models.bootstrap` (default `opus`); do not pass `effort`. The prompt, all paths absolute:
 
 ```
 WORKTREE=<wt>
@@ -86,6 +86,8 @@ CHECK_OUTPUT=<abs path>        (only on the retry below)
 DECISIONS:
 <YAML list of the answers of this session: stage, question, answer, at; "[]" when empty>
 ```
+
+**Wait for the agent.** When the Agent tool offers `run_in_background`, pass `false`. Claude Code can start the agent in the background all the same (in an interactive session it does so by default): the call then returns at once, without the agent's final message. In that case print one line that names the running agent, start no further step, do not spawn the agent again, do not touch its files, never guess its result, and end the turn. The completion notification starts the next turn and brings the agent's final message: read it exactly like the result of a foreground call, a `NEEDS_DECISION` block included, and go on from there. A notification that the agent failed or was stopped is a run without a result line, whatever text it holds. When the developer writes in the meantime, answer and keep waiting.
 
 Read its final message:
 

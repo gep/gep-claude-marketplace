@@ -267,10 +267,10 @@ def test_headless_runs_create_their_own_worktree():
     assert "never switched" in start
 
 
-def test_review_spawns_the_agent_in_the_foreground_with_its_model():
+def test_review_spawns_the_agent_and_waits_with_its_model():
     review = _section(_text(SKILL), "7. Review")
     assert "`gated-dev-simple-workflow:claude-md-steward`" in review
-    assert "**foreground**" in review
+    assert "**Wait for the agent.**" in review
     assert "`models.claudeMd`" in review
     for line in ("WORKTREE=", "REPORT=", "BASE_REF=", "BASE_COMMIT=", "WINDOW_SINCE=", "WINDOW_TO=", "CORPUS=", "TARGETS:", "BUDGET=40", "RETRO_NOTES:", "DRY_RUN=0"):
         assert f"\n   {line}" in review, line

@@ -209,7 +209,8 @@ def _stage_runs_paragraph() -> str:
 
 def test_prompt_has_a_stage_runs_paragraph_after_the_spawn_sentence():
     text = _prompt()
-    assert text.index("Foreground only.") < text.index("**Stage runs.**") < text.index("**Project guidance**")
+    order = ["Spawn with the Agent tool", "**Wait for the agent.**", "**Stage runs.**", "**Project guidance**"]
+    assert [text.index(marker) for marker in order] == sorted(text.index(marker) for marker in order)
 
 
 def test_stage_runs_paragraph_names_the_entry_and_the_rules():

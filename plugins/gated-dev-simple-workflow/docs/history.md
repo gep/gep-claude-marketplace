@@ -981,3 +981,20 @@ side. Decisions:
   fresh `state.json` keeps it from doing so.
 - **Limits.** The resolution is instructions to the session, not code: tests
   check that the skill states the rules, not that a resolution is right.
+
+### Waiting for a background agent (December 2026)
+
+The skills asked for the foreground, but Claude Code starts subagents in the
+background by default and in an interactive session offers no way to wait. So
+the skills say how to wait instead of forbidding the background. Recorded
+decisions:
+
+- **One paragraph in every skill that spawns an agent.** It is the same word for
+  word and pinned by `tests/test_agent_wait.py`; a shared reference would be one
+  more file to read at the moment of the spawn.
+- **No environment variable is set for the user.**
+  `CLAUDE_CODE_FORK_SUBAGENT=0` turns forks off for the whole session and still
+  leaves the waiting to the model, and `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`
+  would also stop the PR watcher and the flow wait.
+- **`finishedAt` of a stage run is the time of the result,** not of the call's
+  return.

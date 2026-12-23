@@ -347,9 +347,11 @@ is none). `guidanceFiles` lists the guidance files passed to a stage agent
 `stageRuns` has one entry per spawn of a stage agent, appended by the
 orchestrator (SKILL.md section 4, **Stage runs**): `stage` (`dev` is
 `MODE=implement`; `fix-review` and `fix-pr` are the other dev modes), the
-`startedAt` and `finishedAt` of the Agent call, the `model` passed, the dev
-`tier` (`null` for the other stages) and `tokens` (`null` unless the Agent
-result reports input and output counts separately). No `round` is recorded; the
+`startedAt` of the Agent call and `finishedAt`, the time the agent's result
+arrived (for a background agent the completion notification), the `model`
+passed, the dev `tier` (`null` for the other stages) and `tokens` (`null`
+unless the Agent result or the completion notification reports input and output
+counts separately). No `round` is recorded; the
 run record derives it. A state without `stageRuns`, or with one that is not a
 list, counts as `[]`.
 
