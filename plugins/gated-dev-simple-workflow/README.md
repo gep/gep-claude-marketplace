@@ -584,6 +584,11 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/guidance.py init     # create the 
 bash <plugin>/scripts/run.sh <plugin>/scripts/guidance.py check    # one JSON line per format problem, exit 1 if any
 ```
 
+The files count only once they are on the base branch, because each ticket
+reads the copy in its own worktree. After `guidance.py init`, commit them on a
+branch of their own and open a PR:
+[From init to the base branch](skills/ticket/references/guidance.md#from-init-to-the-base-branch).
+
 Both take `--cwd DIR` (any directory inside a checkout, default the current
 one). At kickoff `/ticket` runs `check` in the ticket worktree. A broken file
 is never a stop: each problem becomes a warning (shown by `--status` and

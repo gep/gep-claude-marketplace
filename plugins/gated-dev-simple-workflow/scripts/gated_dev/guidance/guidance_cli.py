@@ -12,8 +12,8 @@ repo-relative `<workflowDir>/retro/retro-<n>.md` of this run; a changed `<workfl
 (its problems have no line). With `--bootstrap` (the check of a bootstrap session) it compares the same way
 (`BootstrapCheck`): `--prs` is the document `maint.py merged-prs` printed, `--report` is `<workflowDir>/bootstrap/report.md`,
 and `--files DIR` (the dry run) reads the proposed `<workflowDir>/...` files below DIR, for the format check too, and compares
-with the head of `origin/<base>`. Format problems are printed first. `init` creates the missing files and prints
-`{"created": "<file>"}` for each. Usage errors print `{"outcome": "usage"}` and exit 2; other failures (not a git repository,
+with the head of `origin/<base>`. Format problems are printed first. `init` creates the missing files, prints
+`{"created": "<file>"}` for each and, when it created one, the next step on stderr. Usage errors print `{"outcome": "usage"}` and exit 2; other failures (not a git repository,
 an invalid config, an invalid corpus, pull request file or report path, a missing base branch) print `{"outcome": "error"}` and
 exit 2.
 """
@@ -41,10 +41,16 @@ class GuidanceCli:
 
     COMMANDS = ("check", "init")
 
+    INIT_NEXT = (
+        "Next: commit these files on a branch of their own and open a PR; tickets read them only once they are on the "
+        'base branch (references/guidance.md, "From init to the base branch")'
+    )
+
     USAGE = """Usage: guidance.py <command> [options]
 
     check   print one JSON line per problem of the guidance files (file, line, reason); exit 1 when there are any
-    init    create the missing guidance files (spec.md, plan.md, dev.md, review.md); existing files are never changed
+    init    create the missing guidance files (spec.md, design.md, plan.md, dev.md, review.md); existing files are never changed;
+            the created files count only once they are on the base branch
 
       --cwd DIR       a directory inside the checkout whose guidance files to read or write (default: current);
                       the settings (workflowDir) come from the main checkout of the repository
@@ -150,8 +156,11 @@ class GuidanceCli:
         workflow_dir = config["workflowDir"]
         directory, label = top / workflow_dir / GuidanceRoles.DIRECTORY, f"{workflow_dir}/{GuidanceRoles.DIRECTORY}"
         if opts["command"] == "init":
-            for created in GuidanceScaffold(directory, label).create():
+            files = GuidanceScaffold(directory, label).create()
+            for created in files:
                 self.out(json.dumps({"created": created}))
+            if files:
+                self.err(self.INIT_NEXT)
             return 0
         compared: list[GuidanceProblem] = []
         if opts["retro"]:
