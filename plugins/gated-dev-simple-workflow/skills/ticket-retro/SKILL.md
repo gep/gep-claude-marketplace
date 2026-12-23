@@ -56,7 +56,7 @@ A dry run reads and shows; it delivers nothing. It opens no session, does not up
 4. Copy `<workflowDir>` as it is at `<to>` twice: `mkdir -p D/base D/proposed`, then `git -C <root> archive --format=tar <to> -- <workflowDir> | tar -x -C D/base` and the same into `D/proposed`. When `<to>` has no `<workflowDir>` (git archive names the missing path), the copies stay empty. Then `mkdir -p D/base/<workflowDir>/guidance D/proposed/<workflowDir>/guidance`.
 5. Aborted runs as in section 5.
 6. Outcomes as in section 5 step 6 (the command only reads), saved as `D/outcomes.json`. Also the audit of section 5 step 7 with `--cwd <root>` (it only reads too), saved as `D/audit.md`.
-7. Spawn the agent as in section 6, with these lines changed: `WORKTREE=<root>`, `CORPUS=D/corpus.json`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORTS_DIR=D/base/<workflowDir>/retro`, `MAINT_LOG=D/base/<workflowDir>/maint/log.json`, `OUTCOMES=D/outcomes.json`, `AUDIT=D/audit.md` (no `AUDIT` line when step 6 skipped the audit), `PROPOSALS=D/proposed/<workflowDir>/config-proposals.json`, `REPORT=D/retro-<n>.md`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 6. No retro check runs (nothing in a worktree changed).
+7. Spawn the agent as in section 6, with these lines changed: `WORKTREE=<root>`, `CORPUS=D/corpus.json`, `GUIDANCE_DIR=D/proposed/<workflowDir>/guidance`, `REPORTS_DIR=D/base/<workflowDir>/retro`, `MAINT_LOG=D/base/<workflowDir>/maint/log.json`, `OUTCOMES=D/outcomes.json`, `AUDIT=D/audit.md` (no `AUDIT` line when step 6 skipped the audit), `PROPOSALS=D/proposed/<workflowDir>/config-proposals.json`, `REPORT=D/retro-<n>.md`, and the extra line `DRY_RUN=1` (all paths absolute). A `NEEDS_DECISION` is asked and answered as in section 6. No retro check runs (nothing in a worktree changed). Wait for its result (**Wait for the agent**, section 6) before step 8.
 8. Print the report path `D/retro-<n>.md` and the proposed change of the guidance files and the config proposals: `diff -ruN D/base/<workflowDir> D/proposed/<workflowDir>` (a new file included; no output: no change). Stop.
 
 ## 5. Session input
@@ -73,7 +73,7 @@ The session runs in its worktree `<wt>` (the worktree of section 3 when it ran h
 
 ## 6. Agent and check
 
-Spawn the agent with the Agent tool, in the foreground: `subagent_type` `gated-dev-simple-workflow:ticket-retrospective`, a short `description`, `model` from `models.retro` (default `opus`); do not pass `effort`. The prompt, all paths absolute:
+Spawn the agent with the Agent tool and wait for its result (**Wait for the agent** below): `subagent_type` `gated-dev-simple-workflow:ticket-retrospective`, a short `description`, `model` from `models.retro` (default `opus`); do not pass `effort`. The prompt, all paths absolute:
 
 ```
 WORKTREE=<wt>
@@ -95,6 +95,8 @@ CHECK_OUTPUT=<abs path>        (only on the retry below)
 DECISIONS:
 <YAML list of the answers of this session: stage, question, answer, at; "[]" when empty>
 ```
+
+**Wait for the agent.** When the Agent tool offers `run_in_background`, pass `false`. Claude Code can start the agent in the background all the same (in an interactive session it does so by default): the call then returns at once, without the agent's final message. In that case print one line that names the running agent, start no further step, do not spawn the agent again, do not touch its files, never guess its result, and end the turn. The completion notification starts the next turn and brings the agent's final message: read it exactly like the result of a foreground call, a `NEEDS_DECISION` block included, and go on from there. A notification that the agent failed or was stopped is a run without a result line, whatever text it holds. When the developer writes in the meantime, answer and keep waiting.
 
 Read its final message:
 

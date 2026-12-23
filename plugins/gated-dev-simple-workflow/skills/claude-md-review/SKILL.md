@@ -64,7 +64,7 @@ Inside a maintenance worktree (the branch starts with `maint/claude-md-`), go st
 1. Record `git -C <cwd> status --porcelain` (call it the before-list).
 2. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" corpus --kind claude-md --cwd <cwd>` into `<scratchpad>/claude-md-corpus.json`.
 3. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" check-claude-md --cwd <cwd>` for `targets`, `missingTargets`, `baseRef` and `baseCommit`. Exit 1 with `"outcome": "rejected"` is expected here (the checkout may hold other changes) and only its `targets` matter; `"outcome": "error"`: report it and stop.
-4. Spawn the agent as section 7 step 2 does, with `WORKTREE=<cwd>`, `DRY_RUN=1` and `REPORT=<scratchpad>/claude-md-<date>.md`.
+4. Spawn the agent as section 7 step 2 does, with `WORKTREE=<cwd>`, `DRY_RUN=1` and `REPORT=<scratchpad>/claude-md-<date>.md`. Wait for its result (**Wait for the agent**, section 7 step 2) before step 5: the comparison of step 6 means nothing while the agent still runs.
 5. Print the findings (the report's `## Findings` and `## Proposed, not applied`) and the report path.
 6. Run `git -C <cwd> status --porcelain` again: it must equal the before-list. Otherwise print a warning that names the files that differ; never undo them yourself.
 
@@ -78,7 +78,7 @@ In the maintenance worktree `<wt>` on `maint/claude-md-<id>`; `<id>` is the bran
    - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" corpus --kind claude-md --cwd <wt>` into `<scratchpad>/claude-md-corpus.json`; its `since` and `to` are the window.
    - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/maint.py" check-claude-md --cwd <wt>` for `targets`, `missingTargets`, `baseRef` and `baseCommit` (`<baseCommit>` from here on: the commit the worktree started from). Print `missingTargets` when there are any (entries of `claudeMd.files` that match nothing).
    - Retrospective notes: the `retro` entries of `git -C <wt> show origin/<base>:<workflowDir>/maint/log.json` whose `at` is after the window's `since`; of their `report` files, those that exist in `<wt>` and have a `## Notes for the CLAUDE.md review` heading. No log, no entry or no such file: no notes, never an error.
-2. **Agent.** Spawn `gated-dev-simple-workflow:claude-md-steward` in the **foreground** (never `run_in_background`) with `model` set to `models.claudeMd` (default `sonnet`) and this prompt:
+2. **Agent.** Spawn `gated-dev-simple-workflow:claude-md-steward` with `model` set to `models.claudeMd` (default `sonnet`) and this prompt, and wait for its result (**Wait for the agent** below):
 
    ```
    WORKTREE=<wt>
@@ -95,6 +95,8 @@ In the maintenance worktree `<wt>` on `maint/claude-md-<id>`; `<id>` is the bran
    - <absolute path of each retrospective report with notes; the line is left out when there are none>
    DRY_RUN=0
    ```
+
+   **Wait for the agent.** When the Agent tool offers `run_in_background`, pass `false`. Claude Code can start the agent in the background all the same (in an interactive session it does so by default): the call then returns at once, without the agent's final message. In that case print one line that names the running agent, start no further step, do not spawn the agent again, do not touch its files, never guess its result, and end the turn. The completion notification starts the next turn and brings the agent's final message: read it exactly like the result of a foreground call, a `NEEDS_DECISION` block included, and go on from there. A notification that the agent failed or was stopped is a run without a result line, whatever text it holds. When the developer writes in the meantime, answer and keep waiting.
 
 3. **Result.** Read the last lines of its answer:
    - `RESULT: OK <path>` followed by `CHANGED: <n>`, with `<path>` the report it was given and the file present: go on with step 4.
