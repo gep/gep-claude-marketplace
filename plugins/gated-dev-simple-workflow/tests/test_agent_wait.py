@@ -15,13 +15,15 @@ RULE = (
     "`NEEDS_DECISION` block included, and go on from there. A notification that the agent failed or was stopped is a run "
     "without a result line, whatever text it holds. When the developer writes in the meantime, answer and keep waiting."
 )
-SKILLS = ("ticket-retro", "claude-md-review")
+SKILLS = ("ticket-retro", "claude-md-review", "ticket", "ticket-init")
 # skill -> the section that spawns the agent, the indent of the rule there, the text that reads the result
 PLACES = {
     "ticket-retro": ("6. Agent and check", "", "Read its final message:"),
     "claude-md-review": ("7. Review", "   ", "3. **Result.**"),
+    "ticket": ("4. Stage prompt and result handling", "", "**Stage runs.**"),
+    "ticket-init": ("5. Agent and check", "", "Read its final message:"),
 }
-DRY_RUNS = {"ticket-retro": "4. Dry run", "claude-md-review": "6. Dry run"}
+DRY_RUNS = {"ticket-retro": "4. Dry run", "claude-md-review": "6. Dry run", "ticket-init": "3. Dry run"}
 OLD_CLAIMS = ("in the foreground", "**foreground**", "Foreground only")
 
 
@@ -57,3 +59,8 @@ def test_the_rule_stands_between_the_prompt_and_the_reading_of_the_result(name):
 @pytest.mark.parametrize("name", DRY_RUNS)
 def test_the_dry_run_names_the_rule(name):
     assert "**Wait for the agent**" in _section(_text(name), DRY_RUNS[name])
+
+
+def test_ticket_takes_finished_at_when_the_result_is_there():
+    paragraph = _text("ticket").split("**Stage runs.**")[1].split("\n\n")[0]
+    assert "not when the call returns" in paragraph
