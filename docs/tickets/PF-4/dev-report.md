@@ -57,3 +57,57 @@ In the copy of `test_hygiene.py`, the last three tests (and the `GitRepo`, `Trac
 ## Guidance applied
 
 None
+
+## Task T3
+
+The copy for `destructive-guard` and the documentation.
+
+### Steps
+
+- Step 5, copy, its allow-list and tree test, and the equality test: `0d09e9f`
+- Step 6, `CLAUDE.md` and `docs/history.md` of the workflow plugin: `65d7115`
+
+### Checks
+
+- `uv run pytest` on `destructive-guard`'s `test_hygiene.py` and `test_one_class_per_file.py` and on `test_hygiene_copies.py`: 21 passed
+- `git grep -nE 'gated_dev|gd_testkit' -- plugins/destructive-guard/tests`: no output
+- `uv run pytest` on `test_hygiene.py` and `test_hygiene_repo.py` of the workflow plugin: 25 passed
+- `wc -l CLAUDE.md`: 110
+
+### Deviations from the plan
+
+- `CLAUDE.md` says that an exemption names a file, a kind and a text, because the rule is part of the match, and that a bare app or product name is not caught with the excluded providers aside, because those are.
+
+## Guidance applied
+
+- G-dev-1
+
+## Steps done
+
+- Step 1: `1cc8a27`
+- Step 2: `2b0717b`
+- Step 3: `6cfca2f`
+- Step 4: `1f72139`
+- Step 5: `0d09e9f`
+- Step 6: `65d7115`
+
+## Verification
+
+All run after Step 6.
+
+- `uv sync`: ok
+- `uv run ruff check .`: clean
+- `env -u TYPESAFE_API_KEY uv run pytest`: 4863 passed, 1 skipped, 64 deselected
+- `env -u TYPESAFE_API_KEY uv run pytest plugins/destructive-guard`: 682 passed, 1 skipped, 64 deselected
+- `uv run pytest plugins/gated-dev-simple-workflow`: 4002 passed
+- `claude plugin validate .`: passed
+- `git diff origin/main...HEAD` over the manifests, filtered for version lines (criterion 14): no output
+- `git diff --name-only origin/main...HEAD` over `test_no_named_mcp.py` and `test.yml` (criteria 11 and 12): no output
+
+## Deviations from the plan
+
+The points under the three task sections above. None changes the approach, and no file outside the plan was changed.
+
+## Guidance applied
+
+- G-dev-1
