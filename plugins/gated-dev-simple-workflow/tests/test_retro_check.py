@@ -47,7 +47,7 @@ def repo(tmp_path) -> RetroRepo:
 
 def deliver(repo: RetroRepo, *, commit: bool = False) -> None:
     """The report and the log entry every run writes."""
-    repo.write(repo.report, "# Retrospective 3\n")
+    repo.write(repo.report, repo.report_text())
     repo.write(RetroRepo.LOG, '{"version": 1, "entries": [{"kind": "retro", "n": 3}]}\n')
     if commit:
         repo.commit()
@@ -61,7 +61,7 @@ def test_a_clean_change_passes(repo, commit):
 
 
 def test_an_untouched_worktree_with_a_report_only_passes(repo):
-    repo.write(repo.report, "# Retrospective 3\n")
+    repo.write(repo.report, repo.report_text())
     assert repo.check().problems() == []
 
 
@@ -98,7 +98,7 @@ def test_an_edited_earlier_report_is_rejected(repo):
 
 
 def test_a_deleted_log_is_rejected(repo):
-    repo.write(repo.report, "# Retrospective 3\n")
+    repo.write(repo.report, repo.report_text())
     repo.delete(RetroRepo.LOG)
     assert reasons(repo.check()) == [f"changed outside the allowed paths: {RetroRepo.LOG} (deleted)"]
 
@@ -107,6 +107,29 @@ def test_a_missing_report_is_rejected(repo):
     repo.write(PLAN, new_rule("Add a contract test next to every new API handler."))
     found = repo.check().problems()
     assert [(p.file, p.reason.split(":")[0]) for p in found] == [(repo.report, "missing report")]
+
+
+def test_a_report_without_the_plugin_notes_section_is_rejected(repo):
+    repo.write(repo.report, "# Retrospective 3\n")
+    found = repo.check().problems()
+    assert [(p.file, p.line, p.reason) for p in found] == [(repo.report, None, "missing section: ## Notes for the plugin")]
+
+
+def test_a_report_that_is_not_utf_8_is_rejected(repo):
+    repo.write(repo.report, "").write_bytes(b"\xff\xfe")
+    found = repo.check().problems()
+    assert [(p.file, p.line, p.reason) for p in found] == [(repo.report, None, "not a readable UTF-8 file")]
+
+
+def test_the_note_problems_come_after_the_paths_and_before_the_rules(repo):
+    repo.write("README.md", "# changed\n")
+    repo.write(PLAN, new_rule("Add a contract test next to every new API handler.", "retro-3: PROJ-1"))
+    repo.write(repo.report, repo.report_text("prose"))
+    assert reasons(repo.check()) == [
+        "changed outside the allowed paths: README.md",
+        "text outside a note",
+        "too little evidence: G-plan-3 names 1 ticket(s), at least 2 are needed",
+    ]
 
 
 def test_an_edited_manual_rule_is_rejected(repo):

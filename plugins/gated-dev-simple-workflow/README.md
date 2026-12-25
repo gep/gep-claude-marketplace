@@ -896,6 +896,15 @@ around the approval gate, change the final line, widen the scope, lower a mode,
 remove a check or name a model. `guidance.py check --retro` enforces this
 before delivery; it catches obvious wording only, so read the report.
 
+The report also has a section `## Notes for the plugin`, for what only a change
+of the plugin itself can solve (its agent files, skills, scripts or defaults):
+`None`, or notes that each describe a pattern in neutral words and name at least
+two tickets of the window. `guidance.py check --retro` rejects a report without
+the section or with an incomplete note; it reads the form, not the wording. The
+notes stay in your project's report: the plugin has no step that sends them
+anywhere else. The format:
+[guidance.md](skills/ticket/references/guidance.md#the-retrospective-writes-guidance).
+
 With `retro.autoApply: true` (default) it pushes one `--no-ff` merge commit
 (`Maint-Merge: retro-<n>`) to the base branch, no PR; with `false` it opens a
 PR that you review and merge. Turn it off with `retro.enabled: false`

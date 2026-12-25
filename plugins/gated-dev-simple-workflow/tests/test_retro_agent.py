@@ -6,6 +6,8 @@ import re
 
 import pytest
 
+from gated_dev.guidance.plugin_note import PluginNote
+from gated_dev.guidance.plugin_notes import PluginNotes
 from gated_dev.maint.maint_kinds import MaintKinds
 from gated_dev.proposals.config_proposal import ConfigProposal
 from gated_dev.proposals.proposal_key import ProposalKey
@@ -41,6 +43,7 @@ REPORT_HEADINGS = (
     "## Scaffolding",
     "## Config proposals",
     "## Notes for the CLAUDE.md review",
+    "## Notes for the plugin",
     "## Not changed",
 )
 FORBIDDEN_CASES = (
@@ -300,3 +303,65 @@ def test_the_audit_line_says_what_it_covers():
     for needle in ("`maint.py audit`", "not only this window", "A missing line means no audit"):
         assert needle in line, needle
     assert "`AUDIT`" in _section("Your task").split("###", 1)[0]
+
+
+def _plugin_notes() -> str:
+    """The subsection up to the report contract: its example holds a `### ` line of its own."""
+    match = re.search(r"^### Notes for the plugin\n(.*?)(?=\n### The report\n)", _text(), re.DOTALL | re.MULTILINE)
+    assert match
+    return match.group(1)
+
+
+def test_the_plugin_notes_stand_between_the_config_proposals_and_the_report():
+    text = _text()
+    order = ["\n### Config proposals\n", "\n### Notes for the plugin\n", "\n### The report\n"]
+    assert [text.index(heading) for heading in order] == sorted(text.index(heading) for heading in order)
+
+
+@pytest.mark.parametrize(
+    "needle",
+    (
+        "only about the fixed part: agent files, skills, scripts, defaults",
+        "What a guidance rule or a config key can solve becomes a rule or a config proposal, or stays in the report as before",
+        "at least two distinct tickets of `CORPUS`",
+        "`ABORTED:` directories are never evidence",
+        "from one ticket only goes to `## Not changed`",
+        "`### <area>/<short-pattern>`",
+        "kebab case",
+        "continues on indented lines",
+        "one line of its own, only keys and commas",
+        "no other text",
+        "names no project, ticket key, path, or quote from a ticket, a commit or a review",
+        "stays in the project's report and is never sent anywhere",
+        "`None` alone when there are no notes",
+        "most windows have none",
+        "`guidance.py check --retro` rejects a report without the section or with an incomplete note",
+        "You change nothing of the plugin",
+    ),
+)
+def test_plugin_note_rules(needle):
+    assert needle in _plugin_notes(), needle
+
+
+def test_the_plugin_notes_name_every_area_in_order_and_every_label():
+    part = _plugin_notes()
+    areas = next(line for line in part.splitlines() if "the area is one of" in line)
+    listed = areas.split("the area is one of", 1)[1].split(", and the pattern", 1)[0]
+    assert tuple(re.findall(r"`([a-z]+)`", listed)) == PluginNote.AREAS
+    for label in PluginNote.ITEMS:
+        assert f"`- {label}:`" in part, label
+    assert f"`{PluginNote.EVIDENCE}: KEY, KEY`" in part
+
+
+def test_the_example_note_passes_the_check():
+    block = re.search(r"```markdown\n(.*?)```", _plugin_notes(), re.DOTALL).group(1)
+    assert block.startswith("### ")
+    assert f"## {PluginNotes.SECTION}" not in block.splitlines()
+    report = f"## {PluginNotes.SECTION}\n\n{block}"
+    assert PluginNotes("retro-1.md", report, frozenset({"PROJ-1", "PROJ-2"})).problems() == []
+
+
+def test_the_report_item_points_to_the_plugin_notes():
+    line = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Notes for the plugin`:"))
+    assert "Notes for the plugin, above" in line
+    assert '"None"' in line

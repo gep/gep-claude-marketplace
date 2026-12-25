@@ -18,6 +18,18 @@ PLAN_TEXT = (
 )
 GOOD_RULE = "Add a contract test next to every new API handler."
 PROPOSALS = f"{RetroRepo.WORKFLOW_DIR}/config-proposals.json"
+AREAS = "spec, design, plan, dev, review, orchestrator, flow, maint, config, docs"
+# In `RetroRepo.report_text` the note's heading is on line 5 and the Evidence line on line 12.
+NOTE = (
+    "### plan/known-flag\n"
+    "\n"
+    "- What happened: A plan step named a flag the tool does not have.\n"
+    "- Numbers: 2 tickets of the window, plan stage.\n"
+    "- Suggested change: The planner checks a flag against the tool help.\n"
+    "- Why not guidance or config: The planner file says nothing about flags.\n"
+    "\n"
+    "Evidence: PROJ-1, PROJ-2"
+)
 
 
 def new_rule(text: str = GOOD_RULE, origin: str = "retro-3: PROJ-1, PROJ-3") -> str:
@@ -43,7 +55,7 @@ def found(repo: RetroRepo, **kwargs: str) -> tuple[int, list[dict]]:
 
 
 def deliver(repo: RetroRepo) -> None:
-    repo.write(repo.report, "# Retrospective 3\n")
+    repo.write(repo.report, repo.report_text())
     repo.write(RetroRepo.LOG, '{"version": 1, "entries": [{"kind": "retro", "n": 3}]}\n')
 
 
@@ -51,6 +63,42 @@ def test_a_clean_change_exits_0_without_output(repo):
     repo.write(PLAN, new_rule())
     deliver(repo)
     assert retro(repo) == (0, [], [])
+
+
+def test_a_complete_plugin_note_exits_0_without_output(repo):
+    deliver(repo)
+    repo.write(repo.report, repo.report_text(NOTE))
+    assert retro(repo) == (0, [], [])
+
+
+@pytest.mark.parametrize(
+    ("notes", "problems"),
+    [
+        (
+            NOTE.replace("PROJ-1, PROJ-2", "PROJ-1"),
+            [(12, "too little evidence: plan/known-flag names 1 ticket(s), at least 2 are needed")],
+        ),
+        (NOTE.replace("PROJ-1, PROJ-2", "PROJ-1, PROJ-9"), [(12, "key not in the corpus: plan/known-flag: PROJ-9")]),
+        (
+            f"{NOTE.replace('- Numbers: 2 tickets of the window, plan stage.', '- Numbers:')}\n\n{NOTE.replace('plan/', 'tests/')}",
+            [
+                (8, "empty part: plan/known-flag: Numbers"),
+                (14, f"unknown area: tests/known-flag: the area must be one of {AREAS}"),
+            ],
+        ),
+    ],
+    ids=["one-key", "key-outside-the-corpus", "two-broken-notes"],
+)
+def test_a_broken_plugin_note_exits_1_with_one_line_per_problem(repo, notes, problems):
+    deliver(repo)
+    repo.write(repo.report, repo.report_text(notes))
+    assert found(repo) == (1, [{"file": repo.report, "line": line, "reason": reason} for line, reason in problems])
+
+
+def test_a_report_without_the_plugin_notes_section_exits_1(repo):
+    deliver(repo)
+    repo.write(repo.report, "# Retrospective 3\n")
+    assert found(repo) == (1, [{"file": repo.report, "line": None, "reason": "missing section: ## Notes for the plugin"}])
 
 
 def proposal(**changes) -> dict:
@@ -344,3 +392,7 @@ def test_the_usage_names_the_retro_options():
     assert "--retro" in GuidanceCli.USAGE
     assert "--corpus FILE" in GuidanceCli.USAGE
     assert "--report PATH" in GuidanceCli.USAGE
+
+
+def test_the_usage_names_the_plugin_notes_section():
+    assert "## Notes for the plugin" in GuidanceCli.USAGE

@@ -7,9 +7,10 @@
 `check` prints one JSON object per problem of the files under `<workflowDir>/guidance/` (`file`, `line`, `reason`) and exits 1;
 without problems, or without the directory, it prints nothing and exits 0. With `--retro` (the check of a retrospective
 worktree) it also compares the checkout with `git merge-base HEAD origin/<base>` (`RetroCheck`): `--corpus` is the document
-`maint.py corpus --kind retro` printed (its ticket keys are the evidence a rule or a config proposal may cite), `--report` the
-repo-relative `<workflowDir>/retro/retro-<n>.md` of this run; a changed `<workflowDir>/config-proposals.json` is checked too
-(its problems have no line). With `--bootstrap` (the check of a bootstrap session) it compares the same way
+`maint.py corpus --kind retro` printed (its ticket keys are the evidence a rule, a config proposal or a plugin note may
+cite), `--report` the repo-relative `<workflowDir>/retro/retro-<n>.md` of this run, which needs its `## Notes for the plugin`
+section: `None`, or complete notes with two ticket keys of the corpus each; a changed `<workflowDir>/config-proposals.json`
+is checked too (its problems have no line). With `--bootstrap` (the check of a bootstrap session) it compares the same way
 (`BootstrapCheck`): `--prs` is the document `maint.py merged-prs` printed, `--report` is `<workflowDir>/bootstrap/report.md`,
 and `--files DIR` (the dry run) reads the proposed `<workflowDir>/...` files below DIR, for the format check too, and compares
 with the head of `origin/<base>`. Format problems are printed first. `init` creates the missing files, prints
@@ -58,7 +59,8 @@ class GuidanceCli:
                       may change only the guidance files, its report, the maintenance log and
                       <workflowDir>/config-proposals.json, never a (manual) rule; each new or changed rule needs this
                       run's origin, two ticket keys of the corpus, no forbidden phrase; each new proposal needs an
-                      allowed key, a valid value and two ticket keys of the corpus, and earlier proposals stay)
+                      allowed key, a valid value and two ticket keys of the corpus, and earlier proposals stay; the report
+                      needs its "## Notes for the plugin" section, None or complete notes with two ticket keys of the corpus)
       --corpus FILE   with --retro: the JSON document maint.py corpus --kind retro printed
       --bootstrap     check only: also compare the checkout with its merge base on origin/<base> (a bootstrap may
                       change only the guidance files, its report and the maintenance log, never a (manual) or retro

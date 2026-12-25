@@ -324,6 +324,13 @@ def test_the_check_covers_the_proposals_and_report_only_leaves_them_out():
     assert "section 7 without the guidance files and without the proposals file" in failed
 
 
+def test_the_check_covers_the_plugin_notes_of_the_report():
+    check = _section("6. Agent and check")
+    line = next(line for line in check.splitlines() if line.startswith("The check:"))
+    assert "`## Notes for the plugin`" in line
+    assert "`None` or complete notes with two corpus keys" in line
+
+
 def test_the_proposals_file_is_committed_when_it_changed():
     record = _section("7. Record and commit")
     paths = next(line for line in record.splitlines() if line.startswith("2. "))

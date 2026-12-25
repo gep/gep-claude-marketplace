@@ -104,7 +104,7 @@ Read its final message:
 - **`RESULT: OK <path>`** as the last line and the file exists: run the check below.
 - **Anything else** (no marker, a missing report, a crash): spawn once more; a second failure asks **Retry** · **Abort**.
 
-The check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --retro --corpus <corpus> --report <workflowDir>/retro/retro-<n>.md --cwd <wt>`. It compares the worktree with its merge base on `origin/<base>` (only the report, the log, the guidance files and `config-proposals.json` may change; `(manual)` rules untouched; new or changed rules with this run's origin, two corpus keys and no forbidden wording; new proposals with an allowed key, a valid value and two corpus keys, earlier ones kept) on top of the format check.
+The check: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/guidance.py" check --retro --corpus <corpus> --report <workflowDir>/retro/retro-<n>.md --cwd <wt>`. It compares the worktree with its merge base on `origin/<base>` (only the report, the log, the guidance files and `config-proposals.json` may change; `(manual)` rules untouched; new or changed rules with this run's origin, two corpus keys and no forbidden wording; new proposals with an allowed key, a valid value and two corpus keys, earlier ones kept; the report has its `## Notes for the plugin` section, `None` or complete notes with two corpus keys) on top of the format check.
 
 - Exit 0: section 7.
 - Exit 1 the first time: save its output as `<scratchpad>/retro-<n>/check-1.txt` and spawn the agent once more with `CHECK_OUTPUT=<scratchpad>/retro-<n>/check-1.txt` added; then run the check again.
