@@ -112,3 +112,31 @@ Deviations from the plan:
 ## Guidance applied
 
 None
+
+## Task T4
+
+Steps:
+
+- Step 7 (agent `ticket-preflight`): `08ba6b7`, one sentence of the agent corrected in `4addb02`
+- Step 8 (driver skill: section 8 "Requirements pass", `--preflight`, `--refresh-preflight`, pointers in sections 1 to 7): `3dba4a5`
+
+Each step's `Check:` passed, `uv run ruff check .` passed and `claude plugin validate .` passed. `test_flow_skill.py::test_the_docs_name_flow_commands` and `::test_the_skill_documents_every_command` pass again. The plan's `## Verification` runs after the last task.
+
+Choices the plan left open:
+
+- The agent reads nothing under `.git` but its input file, and is told not to list what the three built-in checks cover.
+- Its `NEEDS_DECISION` is only for "cannot do the work": the driver warns and does not ask the question.
+- The skill has two items in section 8 that the plan does not name: "Quiet until the last collect" (from the notes of T2 and T3: no other `flow.py` command, no session, no changed file) and "Settled" (the definition section 2 step 2 points to).
+- The `idle-check` bullet of section 3 also points to the smaller stop, because a Jira flow picks there.
+
+For task T5:
+
+- Section 7 of the skill has a new bullet "With `mode: \"full\"`": before a launch only `stops` leads to the question, and at the start the failed checks are asked in the sitting of section 8. The sentence in `flow.md`, "Preflight checks", that a failed check is one question with every failed check now holds for `checks` mode and the start pass only; step 9 has to reword it.
+- `test_flow_skill.py` parses every `flow.py` span of the skill and `flow.md`: a span with `answer` needs `--item`, one with `--for` needs `--result`.
+- The scope check's limits (T2 notes) are still to be documented.
+
+Deviations from the plan: None.
+
+## Guidance applied
+
+- G-dev-1
