@@ -257,3 +257,48 @@ Not changed, for the review:
 ## Guidance applied
 
 - G-dev-1
+
+## Review fixes round 1
+
+### Findings fixed
+
+- `review.md` line 7 (Important), `feedback/scrub_entry.py`: a name of several
+  words passed the scrub when it was written with another separator. Fixed in
+  `93fca12`: the words of a name may be joined or separated by white space, `-`
+  and `_`, so `acme-shop` is found in `Acme Shop`, `acme_shop` and `AcmeShop`,
+  and `Jane Doe` in `jane-doe`, the pattern half of the slug included. The
+  whole-word boundaries and `path_only` are unchanged. The new cases are in
+  `tests/test_feedback_scrub.py`.
+
+Choices within the fix:
+
+- Of the two forms the finding allows, words with nothing between them are found
+  too (`*`, not `+`). A directory `web-hooks` therefore also blocks `webhooks`:
+  a false block is preferred over a miss.
+- A `-` or `_` at the edge of a name stays part of it. Otherwise a directory
+  `__tests__` would block the bare word `tests`.
+- Known ticket keys use the same class, so `PROJ 1` and `PROJ1` are now found for
+  a ticket directory `PROJ-1`.
+- Still not found, and now named in the README and in the docstring of
+  `TextScrub`: a one-word name written as several words, another character
+  between the words (`acme.shop`), and a name without the `-` or `_` at its edge.
+
+The minor findings are not fixed.
+
+### Verification
+
+On `93fca12`:
+
+- `env -u TYPESAFE_API_KEY uv run pytest`: 5742 passed, 1 skipped, 64
+  deselected.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `git diff origin/main...HEAD | grep -E '^[+-].*"version": "[0-9]+\.[0-9]+\.[0-9]+"'`:
+  prints nothing.
+- `git diff --name-only origin/main...HEAD -- .github plugins/destructive-guard release`:
+  prints nothing.
+
+## Guidance applied
+
+- G-dev-1
