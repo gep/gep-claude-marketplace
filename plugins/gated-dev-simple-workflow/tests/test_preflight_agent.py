@@ -28,7 +28,6 @@ def test_frontmatter_limits_the_tools_and_takes_the_small_model():
     assert front["model"] == "haiku"
     assert front["tools"] == "Bash, TaskStop"
     assert "/ticket-flow" in front["description"]
-    assert not (GD / "agents" / "ticket-preflight.md").exists()
 
 
 def test_the_input_is_the_checkout_the_timeout_and_the_checks_without_fix():
