@@ -915,6 +915,11 @@ no newer `gh` and no GitHub MCP server is needed. Recorded decisions:
 - **Trusted authors in the flow.** `/ticket-flow` picks only issues opened by
   an owner, member or collaborator. `/ticket GH-<n>` started by hand runs any
   issue, because a person chose it.
+- **Accepted feedback in the flow.** The text of an issue labelled
+  `plugin-feedback` comes from an agent in another project, and a trusted author
+  may have filed it, so `/ticket-flow` also requires the label `accepted`, which
+  a maintainer adds. The rule is built in and fixed, because the flow config is
+  local to a clone; it is checked in the hard filter and again at launch.
 
 The set, its order, the hard filter and the author rule are code
 (`gated_dev/flow/`), tested with a fake `gh`: the rule that keeps outside text
@@ -1018,6 +1023,26 @@ run hit it. Whether a login is live is a fact a command can answer. Decisions:
 - **The flow CLI stores no output,** only the name, the exit code and the time
   of each check.
 - **No login by the plugin:** it never logs in. `fix` is text for the developer.
+
+### Allow-list hygiene test (December 2026)
+
+The repository is public, and the tests checked little of what gets committed
+to it. Tests of both plugins now report, in the tracked text files, the ticket
+keys, URLs, email addresses, local paths and MCP server names that an
+allow-list does not hold, and the excluded providers. Recorded decisions:
+
+- **An allow-list, not a deny-list.** A public deny-list of private names would
+  publish the names it is meant to keep out. The excluded providers are the one
+  deny-list, because `CLAUDE.md` names them already.
+- **The rules ship with the plugin** (`scripts/gated_dev/hygiene/`), although so
+  far only tests use them: the planned feedback step is to check outgoing text
+  with them.
+- **Copies, not an import across plugins.** Each plugin's tests run on their
+  own, so `destructive-guard` holds a copy of the rule classes and test helpers
+  in its testkit, and `tests/test_hygiene_copies.py` keeps the two equal.
+- **Exemptions per file and text, not markers.** A comment on a line suppresses
+  nothing; an exemption is an entry of the list, with a reason, and holds in its
+  file only.
 
 ### Notes for the plugin (December 2026)
 

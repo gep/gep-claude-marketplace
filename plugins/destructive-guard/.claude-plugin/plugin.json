@@ -1,6 +1,6 @@
 {
   "name": "destructive-guard",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "PreToolUse approval gate with two classifiers, configured through env variables and off by default. With Clef and/or Jev enabled, every Bash and MCP call is sent (redacted) with your prompt to Clef (typically served locally) and, when Clef gives no answer, to Jev; risky calls ask, others are left to Claude Code; when no enabled classifier answers, the call is denied, Claude is stopped and the error is shown. With none enabled, Claude Code behaves as without the plugin. Never allows. DESTRUCTIVE_GATE_ENABLED=0 switches the whole plugin off. Every prompt text can be set through env variables. At session start it adds the missing default settings, new ones from an update included, to the settings file it is installed in (GATE_WRITE_DEFAULTS=0 turns that off). Optional .env file guard (GATE_ENV_GUARD=1). Includes a Lean model of the gate. Needs Python >= 3.14.",
   "author": {
     "name": "Gep"

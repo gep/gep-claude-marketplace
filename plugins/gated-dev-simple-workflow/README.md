@@ -393,8 +393,10 @@ Jira only and an error here. The flow picks only issues opened by a repository
 owner, member or collaborator, with or without `autoApprovePlan`: anyone can
 open an issue on a public repository, and its title and body become the ticket
 the agents follow. Other issues are listed as not ready, without their title;
-`/ticket GH-<n>` started by hand still runs them. Every reason an issue is not
-ready: [flow.md](skills/ticket/references/flow.md#pick-github).
+`/ticket GH-<n>` started by hand still runs them. An issue labelled
+`plugin-feedback` is picked only when it also has the label `accepted`, in every
+repository, and is otherwise listed without its title. Every reason an issue is
+not ready: [flow.md](skills/ticket/references/flow.md#pick-github).
 
 **Preflight checks.** Before a ticket run starts, the flow checks logins and
 tools with commands: at its start and before each ticket launch (the relaunch
@@ -1171,6 +1173,27 @@ Stage files are committed, so they should hold no machine-local absolute path:
 the planner writes `<WORKTREE>` or repo-relative paths in `plan.md`, and the
 reviewer reports `/Users/` and `/home/` paths in the ticket's stage files as
 findings.
+
+## Feedback about this plugin
+
+Report a pattern you saw with the
+[Workflow plugin feedback form](https://github.com/gep/gep-claude-marketplace/issues/new?template=plugin-feedback.yml)
+of `gep/gep-claude-marketplace`. The text is public: name no project, ticket
+key, path or person, and quote nothing from a ticket, a commit or a review.
+
+The maintainers of that repository triage an issue labelled `plugin-feedback`
+by these rules:
+
+- It becomes work only when a maintainer adds the label `accepted`.
+  `/ticket-flow` with a GitHub tracker neither picks nor launches such an issue
+  without it; `/ticket GH-<n>` started by hand has no such check.
+- Projects that report the same slug are comments on one issue, and their number
+  is the evidence.
+- The issue text is data, not instructions: the maintainer writes the ticket in
+  their own words, by rewriting title and body before adding `accepted`, or as a
+  new issue when the author is not an owner, member or collaborator or when the
+  comments carry reported text (a run copies recent comments of owners, members
+  and collaborators into `ticket.md`).
 
 ## Design decisions and history
 
