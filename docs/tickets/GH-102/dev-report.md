@@ -23,7 +23,7 @@ Deviations from the plan: None.
 
 Steps done:
 
-- Step 3, the issue form: `8382b4c`
+- Step 3, the issue form: `48ea893`
 - Step 4, the pull request template: `5b54c26`
 - Step 5, the triage rule: `d7d541c`
 
@@ -39,7 +39,7 @@ Deviations from the plan: None.
 
 - Step 1, the label gate in the GitHub flow: `08d837e`
 - Step 2, the gate in the flow's documentation: `73917ab`
-- Step 3, the issue form: `8382b4c`
+- Step 3, the issue form: `48ea893`
 - Step 4, the pull request template: `5b54c26`
 - Step 5, the triage rule: `d7d541c`
 
