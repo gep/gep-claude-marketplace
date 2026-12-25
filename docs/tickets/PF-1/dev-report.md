@@ -22,3 +22,28 @@ None.
 ## Guidance applied
 
 - G-dev-1
+
+## Task T2
+
+### Steps
+
+- Step 2 (flow state `preflight.checks`): `c6e6fcd`. Check of the step: `test_flow_units.py`, 69 tests passed.
+- Step 3 (`flow.py preflight`, results in `status`): `3d97366`. Check of the step, run together with `test_flow_units.py`: 301 tests passed, `uv run ruff check .` clean. `test_flow_skill.py::test_the_docs_name_flow_commands` and `::test_the_skill_documents_every_command` fail until step 4, as the plan expects.
+
+The plan's `## Verification` was not run: it follows the last task.
+
+### Deviations from the plan
+
+None. One reading of step 3: the error for an `origin` that names no repository has the plan's literal wording, which names the key as `"flow": {"preflight": {"mode": "off"}}` and not as `flow.preflight.mode`; the test asserts that wording.
+
+### Notes for later tasks
+
+- With `mode: "off"` the listing is empty and a `--result` call is refused. Results recorded before the mode was set to `off` stay in the flow state, so `status` still shows them.
+- `mode: "off"` turns off the declared checks too, not only the built-in ones; the error text above says "them" after naming the built-in checks.
+- A `--result` value is `<outcome> <name>` with exactly one space after the outcome; the name is the listed one, character for character (it may hold spaces, tabs or a single quote, so the skill's quoting rule applies).
+- A refused `--result` call exits 1 with `{"outcome": "error", "message"}` and stores nothing; a mismatch of the names ends in `list the checks again`.
+- Like `status`, the listing call runs `ensure_config`, so it can create or fill the config file.
+
+## Guidance applied
+
+None
