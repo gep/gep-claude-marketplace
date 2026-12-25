@@ -8,9 +8,11 @@ import pytest
 from gated_dev.flow_error import FlowError
 from gated_dev.launch.preflight_config import PreflightConfig
 from gated_dev.requirements.dependency_graph import DependencyGraph
+from gated_dev.requirements.issue_text import IssueText
 from gated_dev.requirements.requirements_result import RequirementsResult
 from gated_dev.requirements.requirements_text import RequirementsText
 from gated_dev.requirements.requirements_ticket import RequirementsTicket
+from gated_dev.requirements.ticket_text import TicketText
 
 
 @pytest.mark.parametrize(
@@ -50,6 +52,16 @@ def test_the_hash_of_another_text_differs(other):
 def test_the_hash_is_the_sha_256_of_the_utf_8_text():
     assert ticket("caf\u00e9\n").hash == hashlib.sha256(b"caf\xc3\xa9").hexdigest()
     assert len(ticket("\ud800").hash) == 64  # a lone surrogate, as JSON can carry one
+
+
+@pytest.mark.parametrize("text", ["# T\n\nBody.", "# T\r\n\r\nBody.\r\n", "\n\n# T\n\nBody.\n\n\n", "  \n# T\n\nBody.", "caf\u00e9\n", "\ud800"])
+def test_the_hash_of_a_text_is_the_one_of_its_ticket(text):
+    assert TicketText(text).hash == ticket(text).hash
+
+
+@pytest.mark.parametrize(("body", "text"), [("Body.", "# Add it\n\nBody."), (None, "# Add it\n\n"), ("", "# Add it\n\n")])
+def test_the_text_of_an_issue(body, text):
+    assert IssueText("Add it", body).text == text
 
 
 # --- texts ---------------------------------------------------------------------

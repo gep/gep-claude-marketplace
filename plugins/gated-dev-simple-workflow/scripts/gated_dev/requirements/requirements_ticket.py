@@ -1,7 +1,8 @@
 """One ticket of a flow, as the requirements pass sees it."""
 
-import hashlib
 from typing import NamedTuple
+
+from gated_dev.requirements.ticket_text import TicketText
 
 
 class RequirementsTicket(NamedTuple):
@@ -20,6 +21,4 @@ class RequirementsTicket(NamedTuple):
 
     @property
     def hash(self) -> str:
-        """SHA-256 of `text`, without regard to line ends, trailing spaces and tabs, and blank lines at the ends."""
-        lines = [line.rstrip(" \t") for line in self.text.replace("\r\n", "\n").split("\n")]
-        return hashlib.sha256("\n".join(lines).strip("\n").encode("utf-8", "surrogatepass")).hexdigest()
+        return TicketText(self.text).hash
