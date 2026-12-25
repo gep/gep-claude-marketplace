@@ -12,8 +12,8 @@ class RetroRepo:
     """`root` on `main` (pushed to a bare origin, config with `workflowDir`) and a linked worktree on `maint/retro-<n>`.
 
     `commit_base` commits and pushes files on `main`; `start` creates the worktree from `origin/main`, as the maintenance
-    launcher does; `write`, `delete` and `commit` change the worktree; `corpus` writes a corpus document like
-    `maint.py corpus --kind retro` prints; `check` builds the `RetroCheck` of the worktree.
+    launcher does; `write`, `delete` and `commit` change the worktree; `report_text` is a report of the run; `corpus`
+    writes a corpus document like `maint.py corpus --kind retro` prints; `check` builds the `RetroCheck` of the worktree.
     """
 
     WORKFLOW_DIR = "docs/workflow"
@@ -35,6 +35,10 @@ class RetroRepo:
     @property
     def branch(self) -> str:
         return f"maint/retro-{self.n}"
+
+    def report_text(self, notes: str = "None") -> str:
+        """A minimal report of run `n` whose `## Notes for the plugin` section holds `notes`."""
+        return f"# Retrospective {self.n}\n\n## Notes for the plugin\n\n{notes}\n"
 
     def commit_base(self, files: dict[str, str | None], message: str = "docs: base") -> str:
         """Writes (or, for None, deletes) each file in the main checkout, commits on `main` and pushes; returns the hash."""

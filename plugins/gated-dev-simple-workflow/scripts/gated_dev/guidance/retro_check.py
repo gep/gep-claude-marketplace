@@ -8,6 +8,7 @@ from gated_dev.guidance.guidance_file import GuidanceFile
 from gated_dev.guidance.guidance_problem import GuidanceProblem
 from gated_dev.guidance.guidance_roles import GuidanceRoles
 from gated_dev.guidance.guidance_rule import GuidanceRule
+from gated_dev.guidance.plugin_notes import PluginNotes
 from gated_dev.guidance.worktree_diff import WorktreeDiff
 from gated_dev.launch_error import LaunchError
 from gated_dev.process_runner import ProcessRunner
@@ -21,9 +22,10 @@ class RetroCheck:
     The working tree counts as it is: committed, uncommitted and untracked (not ignored) files. A base branch that moved
     after the worktree was created does not show its own commits as changes. Allowed are the five guidance role files
     (any change), the report of this run, `<workflow_dir>/maint/log.json` and `<workflow_dir>/config-proposals.json`
-    (added or modified); the report must exist. `(manual)` rules keep their id and text (they may move); each new or
-    changed rule carries the origin `(retro-<n>: KEY, KEY)` of this run with at least two distinct keys of the corpus,
-    and no forbidden phrase. A changed proposals file is judged by `ProposalsCheck`.
+    (added or modified); the report must exist, be UTF-8 text and hold a `## Notes for the plugin` section that
+    `PluginNotes` accepts. `(manual)` rules keep their id and text (they may move); each new or changed rule carries the
+    origin `(retro-<n>: KEY, KEY)` of this run with at least two distinct keys of the corpus, and no forbidden phrase. A
+    changed proposals file is judged by `ProposalsCheck`.
 
     Git is read through `WorktreeDiff`, which writes nothing.
     """
@@ -55,13 +57,12 @@ class RetroCheck:
         return f"{self.workflow_dir}/{ProposalsFile.NAME}"
 
     def problems(self) -> list[GuidanceProblem]:
-        """Paths outside the allowed set first, then a missing report, the rule problems of each role file and the proposals."""
+        """Paths outside the allowed set first, then the report problems, the rule problems of each role file and the proposals."""
         base = self.diff.merge_base()
         changes = self.diff.changes(base)
         role_files = {f"{self.guidance}/{role}.md" for role in GuidanceRoles.ROLES}
         found = self.diff.outside(changes, free=role_files, kept={self.report, f"{self.workflow_dir}/{self.LOG}", self.proposals})
-        if not (self.top / self.report).is_file():
-            found.append(GuidanceProblem(self.report, f"missing report: {self.report}"))
+        found.extend(self._report_problems())
         for role in sorted(GuidanceRoles.ROLES):
             path = f"{self.guidance}/{role}.md"
             if path in changes:
@@ -70,6 +71,15 @@ class RetroCheck:
         if changes.get(self.proposals, "D") != "D":
             found.extend(self._proposal_problems(base))
         return found
+
+    def _report_problems(self) -> list[GuidanceProblem]:
+        """A missing or unreadable report, else the problems of its plugin notes; earlier reports are not read."""
+        if not (self.top / self.report).is_file():
+            return [GuidanceProblem(self.report, f"missing report: {self.report}")]
+        text = self.diff.new_text(self.report)
+        if text is None:
+            return [GuidanceProblem(self.report, "not a readable UTF-8 file")]
+        return PluginNotes(self.report, text, self.corpus_keys).problems()
 
     def _rule_problems(self, role: str, path: str, base: str) -> list[GuidanceProblem]:
         old = {rule.id: rule for rule in self._rules(role, path, self.diff.old_text(base, path))}

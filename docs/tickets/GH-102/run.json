@@ -1,0 +1,124 @@
+{
+  "version": 2,
+  "ticket": "GH-102",
+  "title": "[PF-7] This repository's side of feedback: label, issue form, PR template, triage rule",
+  "baseBranch": "main",
+  "startedAt": "2026-12-25T17:14:45Z",
+  "completedAt": "2026-12-25T18:27:18Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "workhorse",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 1,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 0,
+      "minor": 3,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 2,
+    "byStage": {
+      "plan": 1,
+      "spec": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-25T17:14:57Z",
+      "finishedAt": "2026-12-25T17:16:09Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "spec",
+      "round": 2,
+      "startedAt": "2026-12-25T17:16:52Z",
+      "finishedAt": "2026-12-25T17:17:40Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-25T17:17:49Z",
+      "finishedAt": "2026-12-25T17:23:59Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-25T17:24:19Z",
+      "finishedAt": "2026-12-25T17:37:36Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-25T17:37:40Z",
+      "finishedAt": "2026-12-25T17:56:57Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-25T17:57:06Z",
+      "finishedAt": "2026-12-25T18:09:38Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "6e921f5bcead298dfa4ca05a9f0f6f3305420eb3",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-2",
+        "G-plan-4"
+      ],
+      "dev": [
+        "G-dev-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.18.1"
+}

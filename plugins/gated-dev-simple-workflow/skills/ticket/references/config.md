@@ -187,7 +187,9 @@ authenticated; no GitHub MCP server); behaviour is described in
   `milestone:<title>` or `label:<name>`
   ([flow.md](flow.md#pick-github)). It picks only issues opened by a repository
   owner, member or collaborator, with or without `autoApprovePlan`;
-  `/ticket GH-<n>` started by hand runs an issue by any author.
+  `/ticket GH-<n>` started by hand runs an issue by any author. An issue
+  labelled `plugin-feedback` is picked only when it also has the label
+  `accepted`, and no config key turns that off.
 
 ## Modes
 

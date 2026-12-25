@@ -105,7 +105,8 @@ class FlowCli:
     launch  KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode heavy|medium|light]
                   [--[no-]remote-control] [--dry-run]
                                              open the session of KEY (with that pipeline mode) and record it as launched;
-                                             a GitHub issue only when its author is an owner, member or collaborator
+                                             a GitHub issue only when its author is an owner, member or collaborator,
+                                             and one labelled plugin-feedback only with the label accepted
     skip    KEY [--reason TEXT]              never pick KEY
     retry   KEY                              forget a skipped, aborted or passed-over KEY
     pass    KEY... [--reason TEXT]           record ready KEYs as passed over: they wake no wait, the next pick
@@ -326,7 +327,7 @@ class FlowCli:
             return self._github_candidates(state, project, flow_set, config) if flow_set else self._candidates(state, project, observer, config)
         if command == "launch":
             if flow_set:
-                self._github(project).check_author(int(opts["keys"][0].removeprefix("GH-")))
+                self._github(project).check_launch(int(opts["keys"][0].removeprefix("GH-")))
             parent = state.parent if flow_set is None or flow_set.kind == "parent" else None
             return self._launch(state, project, config, opts, root, parent)
         if command == "pass":

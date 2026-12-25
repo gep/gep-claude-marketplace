@@ -51,6 +51,24 @@ class ProtectedText:
             previous = (block["end"], position, floor)
         return found
 
+    def fenced(self) -> list[bool]:
+        """Per line of `LINES`: whether it is part of a fenced code block (the fence lines included)."""
+        flags: list[bool] = []
+        fence: tuple[str, int] | None = None
+        for line in self.LINES.findall(self.text):
+            body = line.rstrip("\r\n")
+            if fence is None:
+                match = self.FENCE.match(body)
+                if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+                    fence = (match.group(1)[0], len(match.group(1)))
+                flags.append(fence is not None)
+                continue
+            flags.append(True)
+            match = self.FENCE.match(body)
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= fence[1] and not match.group(2).strip():
+                fence = None
+        return flags
+
     def _find(self, block: dict[str, Any], edited: str, floor: int) -> int | None:
         text = block["text"]
         position = edited.find(text, floor)
@@ -76,27 +94,9 @@ class ProtectedText:
         offsets = [0]
         for line in lines:
             offsets.append(offsets[-1] + len(line))
-        fenced = self._fenced(lines)
+        fenced = self.fenced()
         found = self._keep_blocks(lines, offsets, fenced) + self._binding_blocks(lines, offsets, fenced)
         return sorted(found, key=lambda block: block["start"])
-
-    def _fenced(self, lines: list[str]) -> list[bool]:
-        """Per line: whether it is part of a fenced code block (the fence lines included)."""
-        flags: list[bool] = []
-        fence: tuple[str, int] | None = None
-        for line in lines:
-            body = line.rstrip("\r\n")
-            if fence is None:
-                match = self.FENCE.match(body)
-                if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
-                    fence = (match.group(1)[0], len(match.group(1)))
-                flags.append(fence is not None)
-                continue
-            flags.append(True)
-            match = self.FENCE.match(body)
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= fence[1] and not match.group(2).strip():
-                fence = None
-        return flags
 
     def _keep_blocks(self, lines: list[str], offsets: list[int], fenced: list[bool]) -> list[dict[str, Any]]:
         blocks = []

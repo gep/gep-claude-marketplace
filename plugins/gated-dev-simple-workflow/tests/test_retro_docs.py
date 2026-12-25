@@ -3,7 +3,11 @@
 import json
 import re
 
+import pytest
+
 from gated_dev.guidance.guidance_roles import GuidanceRoles
+from gated_dev.guidance.plugin_note import PluginNote
+from gated_dev.guidance.plugin_notes import PluginNotes
 from gated_dev.guidance.retro_check import RetroCheck
 from gd_testkit import GD, HISTORY
 from gd_testkit.release_notes import ReleaseNotes
@@ -117,3 +121,79 @@ def test_plugin_json_and_catalog_agree_on_the_release():
     assert ".gep-sw-venv" in plugin["description"]
     assert "scripts/bootstrap.sh" in plugin["description"]
     assert "Provides the base of maintenance sessions for the retrospective" not in plugin["description"]
+
+
+PLUGIN_SECTION = f"## {PluginNotes.SECTION}"
+NOTE_REASONS = (
+    "not a readable UTF-8 file",
+    f"missing section: {PLUGIN_SECTION}",
+    "repeated section",
+    "empty section",
+    "None together with a note",
+    "text outside a note",
+    "note slug must be",
+    "unknown area",
+    "missing part",
+    "empty part",
+    "repeated part",
+    "text outside the parts of the note",
+    "too little evidence",
+    "key not in the corpus",
+)
+
+
+def _between(text: str, start: str, end: str) -> str:
+    assert f"\n{start}" in text, start
+    return text.split(f"\n{start}", 1)[1].split(f"\n{end}", 1)[0]
+
+
+def _writer() -> str:
+    return _between(GUIDANCE, "## The retrospective writes guidance\n", "### `guidance.py check --retro`")
+
+
+def _note_reasons() -> str:
+    check = _between(GUIDANCE, "### `guidance.py check --retro`\n", "## The bootstrap writes guidance")
+    return _between(check, "The report of the run", "A changed `<workflowDir>/config-proposals.json`")
+
+
+PLUGIN_SECTION_PLACES = {
+    "README.md": lambda: _between(README, "### Retrospective\n", "### "),
+    "maintenance.md": lambda: _between(MAINTENANCE, "## Retrospective session\n", "## "),
+    "guidance.md writer": lambda: _writer(),
+    "guidance.md check": lambda: _note_reasons(),
+    "CLAUDE.md": lambda: _between(CLAUDE_MD, "- Retrospective (", "- "),
+    "history.md": lambda: _between(HISTORY_TEXT, "### Notes for the plugin (December 2026)\n", "### "),
+}
+
+
+@pytest.mark.parametrize("place", PLUGIN_SECTION_PLACES)
+def test_the_documents_name_the_plugin_notes_section(place):
+    assert PLUGIN_SECTION in PLUGIN_SECTION_PLACES[place]()
+
+
+def test_the_maintenance_reference_lists_the_section_in_order_and_says_what_the_check_fails_on():
+    session = " ".join(_between(MAINTENANCE, "## Retrospective session\n", "## ").split())
+    order = ["`Notes for the CLAUDE.md review`", f"`{PluginNotes.SECTION}`", "`Not changed`"]
+    assert [session.index(name) for name in order] == sorted(session.index(name) for name in order)
+    check = session.split("3. **Check.**", 1)[1].split("4. **Record and commit.**", 1)[0]
+    assert PLUGIN_SECTION in check
+
+
+def test_the_guidance_reference_shows_the_format_of_a_note():
+    writer = _writer()
+    for label in PluginNote.ITEMS:
+        assert f"- {label}: " in writer, label
+    assert f"{PluginNote.EVIDENCE}: PROJ-1, PROJ-2" in writer
+    for area in PluginNote.AREAS:
+        assert f"`{area}`" in writer, area
+
+
+@pytest.mark.parametrize("reason", NOTE_REASONS)
+def test_the_guidance_reference_names_every_reason_of_the_section_check(reason):
+    assert f"`{reason}`" in _note_reasons()
+
+
+def test_the_guidance_reference_says_what_the_section_check_does_not_read():
+    flat = " ".join(_note_reasons().split())
+    assert "form only" in flat
+    assert "a project name, ticket key, path or quote" in flat

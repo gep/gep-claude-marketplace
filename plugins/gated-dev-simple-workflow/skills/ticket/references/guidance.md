@@ -249,6 +249,31 @@ ticket run or one of the six stage agents above. The retrospective's agent
   changes the result protocol or the final line, widens the scope, lowers a
   mode, removes a check or names a model. These stay precedence rules for
   every agent too (above).
+- What guidance and config cannot solve, because only a change of the part the
+  plugin ships would (agent files, skills, scripts, defaults), goes to the
+  report's `## Notes for the plugin`. The section holds `None` (also `None.` or
+  `_None._`) or one or more notes in this format:
+
+```markdown
+## Notes for the plugin
+
+### <area>/<short-pattern>
+
+- What happened: <neutral words>
+- Numbers: <how many tickets of the window, which stage>
+- Suggested change: <change to the shipped part>
+- Why not guidance or config: <reason>
+
+Evidence: PROJ-1, PROJ-2
+```
+
+`<area>` is one of `spec`, `design`, `plan`, `dev`, `review`, `orchestrator`,
+`flow`, `maint`, `config` and `docs`; `<short-pattern>` is kebab case. A long
+item continues on indented lines, `Evidence:` is one line, and it names at least
+two tickets of the window. The note text names no project, ticket key, path or
+quote: that is a rule of the agent, which no check enforces. The keys stand in
+the `Evidence:` line, so the text can be read without them. The notes stay in
+the project's report; the plugin has no step that sends them anywhere else.
 
 Before delivery the session runs `guidance.py check --retro` (below). The
 change arrives as one merge commit or as a PR; undo it with
@@ -278,6 +303,31 @@ exit codes:
 | `too little evidence` | Fewer than two distinct ticket keys. |
 | `key not in the corpus` | A key that is not a ticket of the window. |
 | `forbidden rule` | The rule matches a forbidden case (skip, stop-point, gate, final-line, scope, mode, remove-check, model). The list catches obvious wording only; the precedence rules above still apply to everything else. |
+
+The report of the run must be UTF-8 text and hold the section
+`## Notes for the plugin` ([above](#the-retrospective-writes-guidance));
+earlier reports are not read. These problems come after the path problems and
+before the rule problems:
+
+| Reason starts with | Problem |
+| --- | --- |
+| `not a readable UTF-8 file` | The report is not UTF-8 text. |
+| `missing section: ## Notes for the plugin` | No such heading outside a code fence. Nothing else of the section is reported. |
+| `repeated section` | A second such heading; only the first section is read. |
+| `empty section` | The section has only blank lines. |
+| `None together with a note` | A `None` form before the first note. |
+| `text outside a note` | Another line before the first `### ` line; without a note, anything beside one `None`. One problem per run of such lines. |
+| `note slug must be` / `unknown area` | The `### ` line is not `<area>/<kebab-case>`, or the area is not one of the ten. |
+| `missing part` / `empty part` / `repeated part` | One of the four items or `Evidence` is absent, has no letter or digit, or stands twice. |
+| `text outside the parts of the note` | Another non-blank line in the note, a `None` included. One problem per run of such lines. |
+| `too little evidence` / `key not in the corpus` | Fewer than two distinct keys on the `Evidence:` line, or a key that is not a ticket of the window. |
+
+The check reads the form only, not the wording of a note: a project name, ticket
+key, path or quote in a value passes, as does `TBD`. An `Evidence:` line
+indented under an item counts as part of that item, so the note then lacks its
+`Evidence` part. The position of the section, the other sections and two notes
+with one slug are not judged. An unclosed code fence hides the headings after
+it, so the section is then missing.
 
 A changed `<workflowDir>/config-proposals.json`
 ([config.md](config.md#config-proposals)) is checked too; these problems have no

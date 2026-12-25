@@ -15,7 +15,8 @@ class GithubCandidates:
     """The hard filter of a GitHub flow. Writes nothing, here or on GitHub.
 
     An issue by an author who is not an owner, member or collaborator is never ready: its title and body would become the
-    ticket the agents follow, and with `autoApprovePlan` nobody would read it first.
+    ticket the agents follow, and with `autoApprovePlan` nobody would read it first. The same holds for an issue labelled
+    `plugin-feedback` until a maintainer adds the label `accepted`.
     """
 
     START_CATEGORIES = frozenset(("backlog", "planned"))
@@ -30,7 +31,8 @@ class GithubCandidates:
     def list(self, *, flow_set: GithubFlowSet, config: Mapping, state: FlowState) -> list[dict]:
         """Every issue of the set, in pick order, each with `ready` and the `reason` it is not ready.
 
-        The driver session reads this list, so `title` is None for an untrusted author and for another repository.
+        The driver session reads this list, so `title` is None for an untrusted author, for another repository and for
+        feedback that awaits acceptance.
         """
         return [entry for entry, _ in self._pass(flow_set, config, state)]
 
@@ -63,10 +65,13 @@ class GithubCandidates:
         """The keys of the ready issues of `list`, in pick order."""
         return [t["key"] for t in self.list(flow_set=flow_set, config=config, state=state) if t["ready"]]
 
-    def check_author(self, number: int) -> None:
-        """Reads the issue and raises when the flow must not launch it: a pull request, another repository, an untrusted author."""
+    def check_launch(self, number: int) -> None:
+        """Reads the issue and raises when the flow must not launch it.
+
+        That is a pull request, another repository, an untrusted author or feedback without the label `accepted`.
+        """
         issue = self.issues.issue(number)
-        reason = self._untrusted(issue)
+        reason = self._untrusted(issue) or self._unaccepted(issue)
         if reason:
             raise FlowError(f"{self.issues.key(issue)} is not launched: {reason}")
 
@@ -92,7 +97,7 @@ class GithubCandidates:
             "association": issue.get("author_association"),
             "state": issue.get("state"),
             "status": self._status(issue)[0],
-            "labels": [label.get("name") for label in issue.get("labels") or []],
+            "labels": self.issues.label_names(issue),
             "assignees": self._assignees(issue),
             "blockedBy": blocked_by,
             "ready": reason is None,
@@ -137,7 +142,13 @@ class GithubCandidates:
             return f"in the flow ({state.tickets[key]['status']})"
         if issue.get("state") != "open":
             return "closed"
-        return self._untrusted(issue) or self._earlier_run(key, config) or self._not_startable(issue, config) or self._taken(issue)
+        return (
+            self._untrusted(issue)
+            or self._unaccepted(issue)
+            or self._earlier_run(key, config)
+            or self._not_startable(issue, config)
+            or self._taken(issue)
+        )
 
     def _untrusted(self, issue: Mapping) -> str | None:
         if self.issues.trusted(issue):
@@ -147,6 +158,11 @@ class GithubCandidates:
             f"opened by {self._author(issue) or 'unknown'} ({association}), who is not an owner, member or collaborator; "
             f"start it by hand with /ticket {self.issues.key(issue)}"
         )
+
+    def _unaccepted(self, issue: Mapping) -> str | None:
+        if not self.issues.awaits_acceptance(issue):
+            return None
+        return f"labelled {self.issues.FEEDBACK_LABEL} without the label {self.issues.ACCEPTED_LABEL}, which a maintainer adds after triage"
 
     def _earlier_run(self, key: str, config: Mapping) -> str | None:
         try:

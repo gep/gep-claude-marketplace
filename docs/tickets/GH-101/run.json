@@ -1,0 +1,121 @@
+{
+  "version": 2,
+  "ticket": "GH-101",
+  "title": "[PF-5] Retrospective: notes for the plugin",
+  "baseBranch": "main",
+  "startedAt": "2026-12-25T18:34:25Z",
+  "completedAt": "2026-12-25T19:30:00Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "workhorse",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 1,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 0,
+      "minor": 0,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 2,
+    "byStage": {
+      "dev": 1,
+      "plan": 1
+    }
+  },
+  "warnings": [
+    {
+      "stage": "tracker",
+      "command": "comment plan-approved",
+      "reason": "command not found: gh"
+    }
+  ],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-25T18:34:38Z",
+      "finishedAt": "2026-12-25T18:35:28Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-25T18:35:35Z",
+      "finishedAt": "2026-12-25T18:48:32Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-25T18:48:51Z",
+      "finishedAt": "2026-12-25T19:00:09Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-25T19:00:29Z",
+      "finishedAt": "2026-12-25T19:15:10Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-25T19:15:14Z",
+      "finishedAt": "2026-12-25T19:18:18Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "6e921f5bcead298dfa4ca05a9f0f6f3305420eb3",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-2",
+        "G-plan-4"
+      ],
+      "dev": [
+        "G-dev-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.18.1"
+}
