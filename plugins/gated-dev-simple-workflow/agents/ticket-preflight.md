@@ -78,7 +78,7 @@ Write `RESULT_FILE` once with the Write tool, and write no other file. It holds 
 - `id`: 1 to 40 letters, digits, `_` or `-`, unique in the file.
 - A question has one to three options with different labels, and `recommendation` is one of the labels. No option is labelled `Decide later`: the developer gets that choice anyway.
 - No text is blank, `context`, `consequence` and `reason` included. Each `label`, `needs` entry, `what` and `key` is a single line.
-- A missing field, a wrong type or a broken rule of the two lines above refuses the whole result, and the ticket then runs as without the pass. A `dependsOn` entry that names no other unfinished ticket of the flow is dropped.
+- A missing field, a wrong type, a blank text or a broken rule about `id`, the options, their labels or `recommendation` refuses the whole result, and the ticket then runs as without the pass. A `dependsOn` entry that names no other unfinished ticket of the flow is dropped.
 - Add no other field.
 
 The developer reads your texts as they are, so write them for someone who has not opened the ticket: short and in plain words.
