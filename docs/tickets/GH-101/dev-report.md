@@ -25,3 +25,27 @@
 ## Guidance applied
 
 None
+
+## Steps done
+
+- Step 1, the classes that read and check the section: 14a5473
+- Step 2, the check in `guidance.py check --retro`: 311d405
+- Step 3, the agent writes the section: b5e7609
+- Step 4, skill, references, README, CLAUDE.md and history: 80b566e
+
+## Verification
+
+- `env -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow -q`: exit 0, 4102 passed in 11:29.
+- `uv run ruff check .`: All checks passed.
+- `claude plugin validate .`: Validation passed.
+- `jq . .claude-plugin/marketplace.json > /dev/null`: exit 0.
+- `git diff origin/main...HEAD -- <plugin.json> <marketplace.json> | grep -E '^[+-].*"version"'`: prints nothing, exit 1 (as expected).
+
+## Deviations from the plan
+
+- `ReportSection` has one public method the plan does not list, `heading() -> int | None` (see task T1).
+- The version check ran as `git diff origin/main...HEAD` (spec criterion 13) instead of `git diff origin/main`, as recorded in `decisions.md`: `origin/main` moved during the run.
+
+## Guidance applied
+
+- G-dev-1
