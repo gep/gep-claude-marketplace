@@ -109,3 +109,27 @@ Sentences kept that are no longer true: `spec.md`, `plan.md` and the task sectio
 ## Guidance applied
 
 - G-dev-1
+
+## Review fixes round 1
+
+### Findings
+
+- Important, `review.md` line 9 (`agents/preflight-checker.md:25`: a failed check ending in `grep`, `test` and the like passes): `101daaf`. `references/config.md` ("Flow") and the plugin README now say that such a declared command must end with `|| false`, with a text test in `tests/test_preflight_docs.py`. The agent file and the way it calls a command are unchanged, as the finding asked.
+
+Probed in this run with the Bash tool: a miss of `grep -q`, `rg -q` and `git grep -q`, a false `test` and `[`, a `find` on a missing path, a differing `diff` and `git diff --no-index --exit-code` were all reported as success; with `|| false` appended, `grep`, `test`, `find` and `diff` were reported as `Exit code 1`. The text names `rg`, `git grep` and `git diff` beside the commands the finding lists.
+
+The two minor findings are left alone.
+
+### Verification
+
+- `env -u TYPESAFE_API_KEY uv run pytest`: 4795 passed, 1 skipped, 64 deselected (17 min 51 s).
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `git diff origin/main -- plugins/*/.claude-plugin/plugin.json .claude-plugin/marketplace.json | grep -E '^[+-].*"version"'`: prints nothing.
+
+Sentences kept that are not fully true: the agent file's "`0` when the call succeeded" and the "A check passes on exit code 0" of `config.md` mean the exit code as the Bash tool reports it, which the new `config.md` bullet now says.
+
+## Guidance applied
+
+- G-dev-1
