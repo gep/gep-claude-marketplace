@@ -1,4 +1,4 @@
-"""The check of the `## Notes for the plugin` section of a retrospective report."""
+"""The `## Notes for the plugin` section of a retrospective report: its check and its notes."""
 
 from gated_dev.guidance.guidance_problem import GuidanceProblem
 from gated_dev.guidance.plugin_note import PluginNote
@@ -6,7 +6,7 @@ from gated_dev.guidance.report_section import ReportSection
 
 
 class PluginNotes:
-    """The problems of the section `## Notes for the plugin` of the report `text` at `path`.
+    """The problems and the notes of the section `## Notes for the plugin` of the report `text` at `path`.
 
     The section holds either a form of `NONE` or one or more notes (`PluginNote`), each starting at its `### <slug>` line.
     All notes are judged in one call; their evidence keys must be in `corpus_keys`.
@@ -41,6 +41,11 @@ class PluginNotes:
         for note in notes:
             found.extend(GuidanceProblem(self.path, reason, number) for number, reason in note.problems(self.corpus_keys))
         return found
+
+    def notes(self) -> list[PluginNote]:
+        """The notes of the section in file order, complete or not; none without the section or for a form of `NONE`."""
+        lines = ReportSection(self.text, self.SECTION).lines()
+        return [] if lines is None else self._split(lines)[1]
 
     def _split(self, lines: list[tuple[int, str, bool]]) -> tuple[list[tuple[int, str, bool]], list[PluginNote]]:
         """The lines before the first note, and the notes."""

@@ -1,6 +1,7 @@
 """One note of the `## Notes for the plugin` section of a retrospective report."""
 
 import re
+import textwrap
 
 
 class PluginNote:
@@ -51,8 +52,28 @@ class PluginNote:
             found.extend(self._evidence_problems(name, *first[self.EVIDENCE], corpus_keys))
         return found
 
+    def values(self) -> dict[str, str] | None:
+        """The text of each item of `ITEMS`, in that order; the `Evidence` line is not part of it.
+
+        `None` when `problems` finds anything with the named keys taken as the corpus: the corpus is not judged here.
+        A text is the first line stripped, then the continuation lines dedented together and right-stripped.
+        """
+        parts, _ = self._parts()
+        named = frozenset(key for label, _, value in parts if label == self.EVIDENCE for key in self._keys(value[0]))
+        if self.problems(named):
+            return None
+        return {item: self._text(value) for item in self.ITEMS for label, _, value in parts if label == item}
+
+    def _text(self, value: list[str]) -> str:
+        continuation = textwrap.dedent("\n".join(value[1:])).split("\n")
+        return "\n".join(line.rstrip() for line in (value[0].strip(), *continuation) if line.strip())
+
+    def _keys(self, value: str) -> list[str]:
+        """The keys an `Evidence` value names, each once."""
+        return list(dict.fromkeys(key for part in value.split(",") if (key := part.strip())))
+
     def _evidence_problems(self, name: str, number: int, value: str, corpus_keys: frozenset[str]) -> list[tuple[int, str]]:
-        keys = list(dict.fromkeys(key for part in value.split(",") if (key := part.strip())))
+        keys = self._keys(value)
         found: list[tuple[int, str]] = []
         if len(keys) < self.MIN_KEYS:
             found.append((number, f"too little evidence: {name} names {len(keys)} ticket(s), at least {self.MIN_KEYS} are needed"))
