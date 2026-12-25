@@ -1004,9 +1004,14 @@ decisions:
 A flow runs for hours or days, and an expired login was found only when a ticket
 run hit it. Whether a login is live is a fact a command can answer. Decisions:
 
-- **The driver session runs the commands.** `flow.py preflight` lists and
-  records them and runs none, so the approval gate and the permission rules see
-  each exact command, as with `setupCommand`.
+- **A dedicated agent runs the commands,** `preflight-checker`, on a small
+  model (`models.preflightChecks`, `haiku`): the work is mechanical and its
+  output stays out of the driver's context. The first version of this change had
+  the driver session run them; review of the PR asked for an agent of their own.
+  Each command is still a call of its own, so the approval gate and the
+  permission rules see each exact command. The driver keeps the list, the
+  record and the question, runs no check itself, and does not give the agent
+  `fix`. `flow.py preflight` lists and records the checks and runs none.
 - **Push access is read from GitHub,** from the permission of the `gh` account,
   not by `git push --dry-run`, which runs local hooks and is likely to raise a
   gate prompt at every launch.

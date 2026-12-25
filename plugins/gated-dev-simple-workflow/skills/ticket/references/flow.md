@@ -98,7 +98,7 @@ Commands that show whether the logins and tools are usable, so that a failure is
   | `push access to origin` | a read-only `gh api` query of the repository says that the `gh` account may push |
 
 - **When.** At the start of a flow, after the status call, and before each ticket launch. Not with `--status`, `--skip` or `--retry`, and not before a relaunch or a maintenance session. With `--dry-run` once: reported only.
-- **How.** The driver session runs each command as a Bash call of its own, with the timeout `timeoutSeconds`.
+- **How.** For each pass the driver session starts the `preflight-checker` agent (model `models.preflightChecks`, `haiku` by default), which runs each command as a Bash call of its own, with the timeout `timeoutSeconds`, and returns the outcomes; the agent is not given `fix`. With no usable result it is started once more, then the pass ends as an error and nothing is launched.
 - **Recorded.** `flow.py preflight --parent 'PARENT' --result '<exit code|timeout|denied> <name>'`, with one `--result` for each listed check, stores `name`, `ok`, `exitCode` and `at` in the flow state, and no output. `status` carries the stored results.
 - **A failed check** is one question with every failed check: Check again, Launch anyway or Stop the flow. `Launch anyway` adds `; launched with failed checks: <names>` to the reason of the pick. The rules are in section 7 of the `/ticket-flow` skill.
 
@@ -180,7 +180,8 @@ The driver sends a desktop notification for a `stale` run, a failed launch, a ti
 ## Known limits
 
 - Push access is the GitHub permission of the `gh` account. It does not prove that the git credential or a branch rule allows the push.
-- The timeout of a preflight check and the stop after a failed one are instructions to the driver session, not code.
+- The timeout of a preflight check and the stop after a failed one are instructions to the driver session and its agent, not code.
+- The recorded outcomes are what the `preflight-checker` agent reports. The flow CLI runs no check, so it cannot check them.
 - Run one driver session for each parent. The lock is held for each state write, not for a whole driver session, so it does not stop a second driver for the same parent from picking the same ticket.
 - A "nothing ready" pick is reported in chat with its reason, but the flow state does not record it. Only launch reasons are recorded.
 - A changed text does not wake the flow again: a reported or passed-over ticket stays in `seen` until `flow.py retry`, though the next pick still considers it.

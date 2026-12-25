@@ -87,7 +87,7 @@ one is reported as ignored.
 | `riskPaths` | see SKILL.md section 8 | Globs; when the diff touches one, the reviewer runs on `models.reviewRisk`. Replaces the default list. |
 | `escalationExtra` | `[]` | Project-specific cases every agent must escalate; passed as `PROJECT_RULES:`. |
 | `devTier` | `auto` | Developer tier: `auto` (the planner picks per ticket), `godzilla`, `workhorse` or `pawn`. A fixed tier skips the planner's choice. |
-| `models` | `spec: sonnet`, `design: opus`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku`, `retro: opus`, `claudeMd: sonnet`, `bootstrap: opus` | Model per stage; keys given here override the defaults one by one. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `retro`, `claudeMd` and `bootstrap` are the models of the [maintenance sessions](#maintenance), which are sessions, so `haiku` and any `claude-...haiku...` id are rejected for them. `models.dev` was replaced by the three tier keys and stops with an error. |
+| `models` | `spec: sonnet`, `design: opus`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku`, `preflightChecks: haiku`, `retro: opus`, `claudeMd: sonnet`, `bootstrap: opus` | Model per stage; keys given here override the defaults one by one. `preflightChecks` is the model of the `preflight-checker` agent, which runs the [preflight checks](#flow) of `/ticket-flow`. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `retro`, `claudeMd` and `bootstrap` are the models of the [maintenance sessions](#maintenance), which are sessions, so `haiku` and any `claude-...haiku...` id are rejected for them. `models.dev` was replaced by the three tier keys and stops with an error. |
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
 | `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Jira and GitHub issues are supported; see [Tracker: Jira](#tracker-jira) and [Tracker: GitHub](#tracker-github). |
 | `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
@@ -322,9 +322,10 @@ default, and so does a missing or `null` `preflight`:
 
 - Unless `mode` is `off`, the list starts with three built-in checks:
   `GitHub CLI login`, `fetch origin` and `push access to origin`.
-- A check passes on exit code 0. The driver session runs each `command` as a
-  call of its own in the main checkout, so the approval gate and your
-  permission rules see the exact command.
+- A check passes on exit code 0. A dedicated agent, `preflight-checker` (model
+  `models.preflightChecks`, `haiku` by default), runs each `command` as a call
+  of its own in the main checkout, so the approval gate and your permission
+  rules see the exact command.
 - `fix` is only shown with its failed check; it is never run.
 - The plugin does not judge what a declared command does, so write read-only
   ones. A command must not ask for input.

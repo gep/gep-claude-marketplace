@@ -1,4 +1,4 @@
-"""The checks of a preflight pass, as commands for the driver session; nothing here runs one."""
+"""The checks of a preflight pass, as commands for the preflight agent of the driver session; nothing here runs one."""
 
 from collections.abc import Mapping
 

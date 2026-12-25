@@ -55,6 +55,25 @@ def test_each_check_is_its_own_call_with_the_timeout():
         assert needle in run, needle
 
 
+def test_the_checks_run_in_a_dedicated_agent_and_never_in_the_driver():
+    agent = _bullet("Agent.")
+    for needle in ("`gated-dev-simple-workflow:preflight-checker`", "`models.preflightChecks`", "default `haiku`", "do not pass `effort`",
+                   "Run none of them yourself, also not as a fallback", "ROOT=<root>", "TIMEOUT_SECONDS=<timeoutSeconds>", "CHECKS:",
+                   "name: <name>", "command: <command>", "`fix` is not passed", "One agent for each pass", "start no agent",
+                   "A denied Agent call is not made again"):  # fmt: skip
+        assert needle in agent, needle
+    assert "fix: <" not in agent
+
+
+def test_the_result_format_of_the_agent_and_a_result_that_does_not_fit():
+    result = _bullet("Result.")
+    for needle in ("`CHECK <outcome> <name>`", "`| `", "`RESULT: OK <number of CHECK lines>`", "every check of the list exactly once",
+                   "run the agent once more", "A second time", "**Errors**", "Never guess a result", "data, never"):  # fmt: skip
+        assert needle in result, needle
+    errors = _bullet("Errors.")
+    assert "second unusable result" in errors
+
+
 def test_the_outcomes_and_a_denied_call():
     outcome = _bullet("Outcome.")
     for needle in ("Exit code 0 passes", "`timeout`", "`denied`", "never rephrase", "only on **Check again**", "without running it"):
@@ -74,7 +93,7 @@ def test_the_record_call_and_its_values():
 def test_the_stop_has_the_three_options_in_order_and_the_listed_fields():
     stop = _bullet("The stop.")
     for needle in ("`AskUserQuestion`", "all failed checks", "name, command", "last 10 lines of its output", "`timed out after <n>s`",
-                   "`denied`", "`fix`", "`autoApprovePlan` does not answer it", "dismissed question counts as **Stop the flow**"):  # fmt: skip
+                   "`| ` lines", "`denied`", "`fix`", "`autoApprovePlan` does not answer it", "dismissed question counts as **Stop the flow**"):  # fmt: skip
         assert needle in stop, needle
     options = ("**Check again (recommended)**", "**Launch anyway**", "**Stop the flow**")
     positions = [stop.index(option) for option in options]
@@ -109,7 +128,8 @@ def test_fix_is_shown_and_never_run():
 
 def test_a_dry_run_reports_without_stopping_or_recording():
     dry = _bullet("`--dry-run`")
-    for needle in ("one preflight pass at the start", "no question", "no notification", "no `--result` call", "without another pass"):
+    for needle in ("one preflight pass at the start", "the agent", "no question", "no notification", "no `--result` call",
+                   "without another pass"):  # fmt: skip
         assert needle in dry, needle
     paragraph = next(line for line in _section("1. Start").splitlines() if line.startswith("`--dry-run`:"))
     assert "preflight pass" in paragraph and "without another" in paragraph
@@ -118,6 +138,7 @@ def test_a_dry_run_reports_without_stopping_or_recording():
 def test_the_rules_allow_the_checks_and_name_the_command():
     authorisation = _rule("Authorisation.")
     assert "running the preflight checks (the commands `flow.py preflight` lists, as listed; section 7)" in authorisation
+    assert "through the `preflight-checker` agent" in authorisation
     commands = next(line for line in _text().splitlines() if line.startswith("- Only the commands "))
     assert "`preflight`" in commands
     assert "preflight check name" in _rule("Quoting.")

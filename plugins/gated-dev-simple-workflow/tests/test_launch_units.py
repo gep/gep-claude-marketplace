@@ -306,6 +306,7 @@ def test_config_template_lists_every_key_with_the_defaults(tmp_path):
     assert set(template) == TicketProject.CONFIG_KEYS
     assert TicketProject(project(tmp_path / "t", config=template)).read_config() == TicketProject(project(tmp_path / "e", config={})).read_config()
     assert template["models"] == TicketProject.MODEL_DEFAULTS
+    assert template["models"]["preflightChecks"] == "haiku"
     assert template["design"] == DesignConfig.DEFAULTS
     assert template["telemetry"] == TelemetryConfig.DEFAULTS
     assert template["modes"] == TicketProject.MODE_DEFAULTS
@@ -955,7 +956,8 @@ def test_read_config_models_defaults_and_overrides(tmp_path):
     assert defaults["devWorkhorse"] == "sonnet"
     assert defaults["devPawn"] == "haiku"
     assert defaults["reviewRisk"] == "opus"
-    given = {"devPawn": "claude-haiku-4-5", "plan": "sonnet"}
+    assert defaults["preflightChecks"] == "haiku"
+    given = {"devPawn": "claude-haiku-4-5", "plan": "sonnet", "preflightChecks": "sonnet"}
     models = TicketProject(project(tmp_path / "set", config={"models": given})).read_config()["models"]
     assert models == {**defaults, **given}
 
@@ -968,6 +970,7 @@ def test_read_config_models_defaults_and_overrides(tmp_path):
         ({"devPawn": 3}, "models.devPawn must be opus, sonnet, haiku or a claude-"),
         ({"devPawn": "haiku; rm -rf /"}, "models.devPawn must be opus, sonnet, haiku or a claude-"),
         ({"plan": "claude-"}, "models.plan must be opus, sonnet, haiku or a claude-"),
+        ({"preflightChecks": "small"}, "models.preflightChecks must be opus, sonnet, haiku or a claude-"),
     ],
 )
 def test_read_config_models_invalid(tmp_path, models, message):

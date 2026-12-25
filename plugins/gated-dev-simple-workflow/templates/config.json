@@ -25,6 +25,7 @@
     "devGodzilla": "opus",
     "devWorkhorse": "sonnet",
     "devPawn": "haiku",
+    "preflightChecks": "haiku",
     "retro": "opus",
     "claudeMd": "sonnet",
     "bootstrap": "opus"

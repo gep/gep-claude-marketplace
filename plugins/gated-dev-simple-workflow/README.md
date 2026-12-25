@@ -14,7 +14,7 @@ What ships:
 | `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict: of the open PR, [on by default](#after-the-pr-is-open), or of an auto-merge when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A further agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
 | `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claudemd-review). |
-| `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent; with GitHub, the sub-issues of an issue, a milestone or a label) by launching a `/ticket` session for each. |
+| `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent; with GitHub, the sub-issues of an issue, a milestone or a label) by launching a `/ticket` session for each. Its preflight checks run in an agent of their own, `preflight-checker`. |
 | `/ticket-init` skill, `ticket-bootstrap` agent | The cold-start bootstrap, once per project: seeds the stage-agent guidance and proposes config values from what the repository already holds, delivered as a PR. See [Bootstrap](#bootstrap-ticket-init). |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
@@ -183,7 +183,7 @@ flowchart TD
     L --> F["Hard filter: To Do, not in flow state,<br/>no open 'is blocked by' link"]
     F --> J["Judge with flow.pickRules<br/>and the description"]
     J --> Q{"Free slot and<br/>a ready ticket?"}
-    Q -->|"yes"| PF["Preflight checks<br/>(flow.preflight)"]
+    Q -->|"yes"| PF["Preflight checks<br/>(preflight-checker agent)"]
     PF -->|"passed, or Launch anyway"| LA["launch.py: new /ticket KEY session<br/>in Orca or iTerm2"]
     PF -->|"Stop the flow"| E
     LA --> Q
@@ -402,8 +402,10 @@ of a run that already started gets no check). Three checks are built in (the
 GitHub CLI is logged in, `origin/<base>` can be fetched, the `gh` account may
 push to `origin`), and you add your own under `flow.preflight`
 ([config.md](skills/ticket/references/config.md#flow); `mode: "off"` turns all
-of them off). The driver session runs each command itself, so the approval gate
-and your permission rules see it. A failed check is one question: **Check
+of them off). A dedicated agent, `preflight-checker` (model
+`models.preflightChecks`, `haiku` by default), runs them, each command as a call
+of its own, so the approval gate and your permission rules see it. The driver
+session records the results and asks you. A failed check is one question: **Check
 again**, **Launch anyway** or **Stop the flow**. When it comes up before a
 launch after a wait, you also get a notification. The `fix` text of a check is
 shown and never run. `--status` shows the last recorded result of each check,
@@ -1127,6 +1129,7 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/run_record.py telemetry --key <KEY
 | `gated-dev-simple-workflow:ticket-dev-workhorse` | 3. implement / fix, the normal case | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-dev-pawn` | 3. implement / fix, mechanical steps only | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-reviewer` | 4. review | `review.md` |
+| `gated-dev-simple-workflow:preflight-checker` | preflight checks (`/ticket-flow` only, not a ticket stage) | nothing; returns the outcome of each check |
 | `gated-dev-simple-workflow:ticket-retrospective` | retrospective (`/ticket-retro` only, not a ticket stage) | `<workflowDir>/retro/retro-<n>.md`, guidance files and config proposals |
 | `gated-dev-simple-workflow:claude-md-steward` | CLAUDE.md review (not a ticket stage) | report + CLAUDE.md edits |
 | `gated-dev-simple-workflow:ticket-bootstrap` | cold-start bootstrap (`/ticket-init` only, not a ticket stage) | guidance files, `<workflowDir>/bootstrap/report.md` and a config proposal |

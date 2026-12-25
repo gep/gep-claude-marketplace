@@ -108,3 +108,22 @@ def test_the_root_claude_md_names_the_key_and_the_command():
     bullet = _row(_text(CLAUDE_MD), "- `skills/ticket-flow/SKILL.md`")
     assert "`flow.preflight`" in bullet
     assert "`flow.py preflight`" in bullet
+
+
+def test_the_docs_name_the_agent_that_runs_the_checks_and_its_model():
+    row = _row(_text(CONFIG), "| `models` |")
+    assert "`preflightChecks: haiku`" in row and "`preflight-checker`" in row
+    for text in (_section(CONFIG, "Flow"), _section(FLOW, "Preflight checks"), _section(README, "Running a whole parent"),
+                 _row(_text(CLAUDE_MD), "- `skills/ticket-flow/SKILL.md`")):  # fmt: skip
+        flat = _flat(text)
+        assert "`preflight-checker`" in flat and "`models.preflightChecks`" in flat
+        for claim in ("driver session runs each command", "session runs each command", "driver runs the preflight checks"):
+            assert claim not in flat, claim
+    assert _row(_section(README, "Agents"), "| `gated-dev-simple-workflow:preflight-checker` |")
+    assert "`preflight-checker`" in _row(_text(CLAUDE_MD), "- Agents in `agents/`")
+    assert "preflight-checker" in _row(_text(README), "| `/ticket-flow` skill")
+
+
+def test_flow_md_says_that_the_cli_takes_the_outcomes_as_reported():
+    limits = _flat(_section(FLOW, "Known limits"))
+    assert "`preflight-checker`" in limits and "cannot check" in limits
