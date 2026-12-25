@@ -182,3 +182,38 @@ For the orchestrator and the reviewer:
 ## Guidance applied
 
 - G-dev-1
+
+## Review fixes round 1
+
+| Finding (`review.md`) | Fix | Commit |
+| --- | --- | --- |
+| `requirements_pass.py:213`: a rewritten `input/` or `answers/` file became the baseline of the new fingerprint | After a scope failure `collect` deletes every changed file of the pass. A ticket of a later batch whose input file changed is refused in the same call, and the skill starts no agent for it. Tests with batches of one ticket, a deleted input file and changed answers | `0ddefe6` |
+| `skills/ticket-flow/SKILL.md:69`: a settled ticket was launched despite an unfinished dependency outside the flow | The exemption covers human work and dependencies on tickets of the flow; any other unfinished dependency drops the ticket as without the pass. Same in `references/flow.md`, pinned in `test_requirements_skill.py` | `a70739c` |
+| `test_requirements_store.py:272`: ticket keys that the hygiene check of the base refuses | `XPROJ-5`, `XPROJ-1`, `XPROJ-9` | `d49230f` |
+
+The minor findings are not changed.
+
+Choice for the first finding: the review also offered to end the pass when `scope` is not empty. The plan says that a scope failure hits its own batch only, and an existing test pins that, so the pass goes on.
+
+Kept sentences that the first fix made untrue were corrected in `references/flow.md`: how long an answer stays, what a failed scope check deletes, and which tickets run as without the pass.
+
+Verification, on `a70739c`:
+
+| Command | Result |
+| --- | --- |
+| `env -u TYPESAFE_API_KEY uv run pytest` | 5216 passed, 1 skipped, 64 deselected, exit 0 (16.5 minutes) |
+| `uv run ruff check .` | All checks passed |
+| `claude plugin validate .` | Validation passed |
+| `jq . .claude-plugin/marketplace.json` | exit 0 |
+| `git diff origin/main -- ... \| grep -E '^[+-].*"version"'` | Prints ten lines, the plan expects none: the base has newer releases. With `origin/main...HEAD` it prints nothing, so this branch changes no version |
+| `test_hygiene.py` and three requirements test files on the merged tree (a scratch copy of `git merge-tree`, conflict markers left in) | 270 passed |
+
+For the orchestrator and the reviewer:
+
+- **Not fixed, not in the review: a broken fingerprint skips the clean-up.** An agent that writes junk into `scope/<flow file stem>.json` and forges the stored result of another ticket makes `collect` stop with "no usable fingerprint". That error changes nothing, so the next listing takes the forged result as cached. Reproduced with a throwaway test. Before this round it was the same.
+- A changed file outside the pass (the checkout, the config, the flow state) is still only reported, and agents of later batches read the checkout with it. `flow.md`, "Known limits", says so.
+- The merge with `origin/main` now conflicts in `docs/history.md` as well as in `skills/ticket-flow/SKILL.md`. The conflict in `docs/history.md` was there before the commits of this round. The full suite has not run on a merged tree.
+
+## Guidance applied
+
+- G-dev-1
