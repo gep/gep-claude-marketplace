@@ -153,3 +153,47 @@ failure above), so the skill should print the message of the error.
 ## Guidance applied
 
 None
+
+## Task T5
+
+### Steps
+
+- Step 7, the feedback step (6b) and `--feedback` (section 11) in the
+  `ticket-retro` skill: `e6d31c2`
+
+### Checks
+
+- Step 7 check (`test_feedback_skill.py`, `test_retro_skill.py`,
+  `test_retro_triggers.py`, `test_run_sh.py`, `test_no_named_mcp.py`): 141 passed.
+- `env -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`:
+  4796 passed.
+- After that run two sentences of the skill and the line of the test that reads
+  one of them changed. Run again with the tests that read the skill, the hygiene
+  and the link tests: 250 passed.
+- `uv run ruff check .`: passed.
+
+The plan's `## Verification` commands run after the last task.
+
+### Deviations from the plan
+
+No other approach and no other files. Choices within the step:
+
+- Section 0 names both calls that reach GitHub, the read of `offer` and the post
+  of `send`; the plan names `send` only.
+- 6b step 3 says `--feedback` offers the notes again once the report is on the
+  base branch, because `offer --pending` reads the reports there.
+- 6b step 5 also handles the outcome `disabled`, and on exit 1 prints the
+  `message` of the error, which says when a note was sent but not recorded.
+- In section 11, **Abort** during delivery keeps the worktree and does not run
+  section 10, which would record a failed retrospective. No notification is sent.
+- Section 11 step 1 says that no `feedback.py` command runs, not "no command":
+  finding `<root>` runs `git`.
+
+One limit of section 11 step 2: it finds an interrupted session by the branch of
+its worktree. A session interrupted during the merge of section 8a, on a detached
+`HEAD`, is not found; its records stay on the `maint/feedback-*` branch, which
+`offer` and `send` read, but they are not delivered to the base branch.
+
+## Guidance applied
+
+- G-dev-1
