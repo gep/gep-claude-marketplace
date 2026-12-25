@@ -147,6 +147,14 @@ def test_numbers_use_stage_times_tokens_and_the_outcome():
         assert needle in numbers, needle
 
 
+def test_numbers_report_the_preflight_counts_next_to_the_stops():
+    numbers = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Numbers`"))
+    after = numbers.split("(`decisions.count`)", 1)[1].split(". From a version 2 record", 1)[0]
+    for needle in ("`preflight`", "`seeded`", "`provisional`", "`reopened`", "per ticket and in total", "zeros for a record without the key",
+                   "are not stops"):  # fmt: skip
+        assert needle in after, needle
+
+
 def test_effect_of_earlier_rules_reads_guidance_applied_over_two_consecutive_windows():
     effect = next(line for line in _section("Your task").splitlines() if line.startswith("- `## Effect of earlier rules`"))
     assert "guidance.applied" in effect

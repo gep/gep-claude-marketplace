@@ -114,6 +114,11 @@ The orchestrator asks H1/H3, records the answer in `state.json` and
 `DECISIONS:`. Output with both a result and this block counts as needing a
 decision. A dev question starting with `verification failed: ` is H6 (after
 promotion, §5b); one starting with `tier too low: ` promotes the dev tier.
+Two more prefixes belong to the preflight answers (SKILL.md section 4), and
+both are asked as H1 or H3: `preflight reopened:` (the code a stage reads
+contradicts a provisional answer; the new decision gets `reopens`) and
+`preflight question <id>:` (a question that was left without an answer; once
+answered, it leaves `state.preflightOpen`).
 
 ## 5. Stages
 
@@ -136,7 +141,7 @@ The mode can be raised during the run, never lowered
 
 | Stage | Who | Reads | Writes | Exit |
 | --- | --- | --- | --- | --- |
-| kickoff | orchestrator | `ticket.md`, config | worktree, `state.json`, `decisions.md` | worktree exists, setup ran |
+| kickoff | orchestrator | `ticket.md`, config, the collected preflight result of the ticket | worktree, `state.json`, `decisions.md`, both with the preflight answers when there are some (SKILL.md section 3c) | worktree exists, setup ran |
 | spec (heavy) | spec agent (read-only) | `ticket.md`, repo docs, code | `spec.md` (goal, context, in/out of scope, testable acceptance criteria, assumptions, open questions tagged blocking/non-blocking) | no blocking questions left |
 | design (optional) | designer (writes only `design.md` and `design/`) | `spec.md` (heavy) or `ticket.md`, `decisions.md`, repo UI code and design docs (`design.systemDocs`) | `design.md` (context, two or three concepts, recommendation, open questions; `Chosen: <letter>` appended by the orchestrator), with `design.mockups` one static `design/concept-<letter>.html` per concept | **H8 choice** (or `design.autoApprove`); a Revise runs the designer again |
 | plan | planner (read-only) | `spec.md` (heavy) or `ticket.md` (medium, light), `design.md` (when it exists, the chosen concept), `decisions.md`, repo | `plan.md` (steps with files and checks, gated operations table, verification, risks, `## Mode`; in medium and light also `## Acceptance criteria`) | **H2 approval**; then `ticket.md`, `spec.md` and `design.md` (with `design/`) when they exist, `plan.md`, `decisions.md` are committed |
@@ -320,8 +325,9 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "devTier": "godzilla | workhorse | pawn",
   "devTierReason": "planner: 6 steps, one schema change already decided",
   "devTierHistory": [{ "from": "pawn", "to": "workhorse", "reason": "tier too low: step 3 needs a choice", "stage": "dev", "at": "ISO-8601" }],
-  "decisions": [{ "stage": "plan", "question": "...", "answer": "...", "at": "ISO-8601" }],
-  "warnings": [{ "stage": "dev | dev-tier | guidance | telemetry", "command": "...", "reason": "...", "file": "docs/workflow/guidance/plan.md (guidance only)", "at": "ISO-8601" }],
+  "decisions": [{ "stage": "plan", "question": "...", "answer": "...", "at": "ISO-8601" }, { "stage": "preflight", "question": "...", "answer": "...", "at": "ISO-8601", "provisional": false }, { "stage": "dev", "question": "preflight reopened: ...", "answer": "...", "at": "ISO-8601", "reopens": "the question of the preflight entry" }],
+  "preflightOpen": [{ "id": "q1", "question": "...", "context": "...", "options": [{ "label": "...", "consequence": "..." }], "recommendation": "...", "blocking": true }],
+  "warnings": [{ "stage": "dev | dev-tier | guidance | preflight | telemetry", "command": "...", "reason": "...", "file": "docs/workflow/guidance/plan.md (guidance only)", "at": "ISO-8601" }],
   "prUrl": null,
   "autoMerge": false,
   "autoMergeSource": "--auto-merge | config | null",
@@ -337,6 +343,15 @@ hint; launched sessions carry `TICKET_FLOW_KEY` and are already named.
   "updatedAt": "ISO-8601"
 }
 ```
+
+A decision with `stage: "preflight"` is an answer the developer gave in the
+requirements pass of `/ticket-flow`, taken over at kickoff (SKILL.md section
+3c); `at` is the time of that answer. `reopens` is on a decision that answers a
+reopened preflight answer and repeats the question of that entry.
+`preflightOpen` holds the questions of the pass that had no answer. The key
+`preflightOpen` is absent without open questions, an entry is removed when it
+is answered, and every write of `state.json` keeps it, so a resumed run still
+has it. A warning with `stage: "preflight"` says why nothing was taken over.
 
 `startedAt` is the kickoff time (UTC). `guidanceCommit` is the last commit that
 changed `<workflowDir>/guidance/` in the worktree at kickoff (`null` when there
