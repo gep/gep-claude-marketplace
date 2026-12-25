@@ -1,7 +1,7 @@
-"""The requirements pass in `config.md` and `flow.md`.
+"""The requirements pass in `config.md`, `flow.md`, the README, the design history and the root CLAUDE.md.
 
 The behaviour is tested in `test_flow_requirements.py`, the instructions to the driver session in
-`test_requirements_skill.py`; here the references are checked against the code.
+`test_requirements_skill.py`; here the documents are checked against the code.
 """
 
 import re
@@ -10,11 +10,13 @@ from gated_dev.flow.flow_state import FlowState
 from gated_dev.launch.preflight_config import PreflightConfig
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.requirements.requirements_item import RequirementsItem
-from gd_testkit import GD
+from gd_testkit import GD, HISTORY
 
 REFERENCES = GD / "skills" / "ticket" / "references"
 CONFIG = REFERENCES / "config.md"
 FLOW = REFERENCES / "flow.md"
+README = GD / "README.md"
+CLAUDE_MD = GD.parents[1] / "CLAUDE.md"
 
 
 def _text(path) -> str:
@@ -144,3 +146,57 @@ def test_flow_md_names_the_limits_of_the_pass():
     for needle in ("scope check", "git-ignored", "outside the checkout", "other worktrees", "submodule", "`.claude/settings.local.json`",
                    "size and time", "during a batch", "`baseCommit`", "`origin/<base>`", "Jira flow", "what the driver copied"):  # fmt: skip
         assert needle in limits, needle
+
+
+def _readme_pass() -> str:
+    """The paragraphs from **Requirements pass.** up to the next one that starts with a bold title."""
+    paragraphs = _section(README, "Running a whole parent").split("\n\n")
+    start = next(index for index, part in enumerate(paragraphs) if part.startswith("**Requirements pass.**"))
+    assert paragraphs[start - 1].startswith("**Preflight checks.**")
+    end = next(index for index in range(start + 1, len(paragraphs)) if paragraphs[index].startswith("**"))
+    return _flat(" ".join(paragraphs[start:end]))
+
+
+def test_the_readme_describes_the_pass_after_the_checks():
+    paragraph = _readme_pass()
+    for needle in ('`flow.preflight.mode: "full"`', "`ticket-preflight`", "`models.preflight`", "`flow.preflight.parallel`", "`/ticket-flow PARENT --preflight`",
+                   "`--refresh-preflight`", "`--dry-run`", "launches nothing", "not passed to the ticket runs", "costs about as much",
+                   "permission prompt", "flow.md#requirements-pass"):  # fmt: skip
+        assert needle in paragraph, needle
+    order = ("failed checks", "**Run**, **Skip** or **Run last**", "**Accept** or **Ignore**", "**Decide later**")
+    positions = [paragraph.index(needle) for needle in order]
+    assert positions == sorted(positions)
+
+
+def test_the_readme_has_the_flags_the_agent_and_the_configuration():
+    usage = _section(README, "Running a whole parent")
+    for flag in ("--preflight", "--refresh-preflight"):
+        assert re.search(rf"^/ticket-flow [^\n]*{flag}\b", usage, re.MULTILINE), flag
+    assert _row(_section(README, "Agents"), "| `gated-dev-simple-workflow:ticket-preflight` |")
+    assert "`ticket-preflight`" in _row(_text(README), "| `/ticket-flow` skill")
+    configuration = _flat(_section(README, "Configuration"))
+    for needle in ('`mode: "full"`', "`flow.preflight.parallel`", "`models.preflight`"):
+        assert needle in configuration, needle
+
+
+def test_the_readme_diagram_has_the_pass_before_the_pick():
+    diagram = _text(README).split("### Running many tickets: `/ticket-flow`", 1)[1].split("```mermaid", 1)[1].split("```", 1)[0]
+    assert diagram.index("Requirements pass") < diagram.index("List candidates")
+
+
+def test_the_history_records_the_decisions():
+    found = re.search(r"^### Requirements pass \(December 2026\)\n(.*?)(?=^### |^## |\Z)", _text(HISTORY), re.DOTALL | re.MULTILINE)
+    assert found
+    notes = _flat(found.group(1))
+    for needle in ("the agent reads", "hash", "scope check", "`collect`", "question's text", "per flow", "not repeated before each launch"):
+        assert needle in notes, needle
+
+
+def test_the_root_claude_md_names_the_pass_the_commands_and_the_agent():
+    text = _text(CLAUDE_MD)
+    bullet = _row(text, "- `skills/ticket-flow/SKILL.md`")
+    for needle in ("requirements pass", "`flow.py requirements`", "`flow.py collect`", "`flow.py answer`", "`ticket-preflight`",
+                   "`models.preflight`", "`flow.preflight.parallel`"):  # fmt: skip
+        assert needle in bullet, needle
+    assert "`ticket-preflight`" in _row(text, "- Agents in `agents/`")
+    assert "`ticket-preflight`" in _row(text, "| `gated-dev-simple-workflow` |")

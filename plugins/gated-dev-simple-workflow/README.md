@@ -14,7 +14,7 @@ What ships:
 | `/ticket` skill | The orchestrator. Runs in your main session, never writes product code (except to resolve a merge conflict: of the open PR, [on by default](#after-the-pr-is-open), or of an auto-merge when you [opt in](#auto-merge-no-pr)), drives the stage agents and talks to you at stop points. |
 | Stage agents | `ticket-spec`, `ticket-designer` (optional), `ticket-planner`, three dev tiers (`ticket-dev-godzilla`, `ticket-dev-workhorse`, `ticket-dev-pawn`) and `ticket-reviewer`: one subagent per stage, each writing one file (dev: commits and `dev-report.md`). A further agent, `ticket-retrospective`, belongs to the retrospective, not to a ticket. |
 | `/claude-md-review` skill, `claude-md-steward` agent | Reviews the project's CLAUDE.md once a week in a maintenance session of its own: corrects it only with evidence, never touches protected sections, and delivers a PR (or, opt-in, a merge commit). Triggered by `/ticket` and `/ticket-flow`. See [CLAUDE.md review](#claudemd-review). |
-| `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent; with GitHub, the sub-issues of an issue, a milestone or a label) by launching a `/ticket` session for each. Its preflight checks run in an agent of their own, `preflight-checker`. |
+| `/ticket-flow` skill | Works through the ticket files of `ticketsDir` (or, with Jira, the subtasks of one parent; with GitHub, the sub-issues of an issue, a milestone or a label) by launching a `/ticket` session for each. Its preflight checks run in an agent of their own, `preflight-checker`; with `flow.preflight.mode: "full"` a `ticket-preflight` agent reads each open ticket before the first launch ([requirements pass](#running-a-whole-parent)). |
 | `/ticket-init` skill, `ticket-bootstrap` agent | The cold-start bootstrap, once per project: seeds the stage-agent guidance and proposes config values from what the repository already holds, delivered as a PR. See [Bootstrap](#bootstrap-ticket-init). |
 | Launcher (`scripts/launch.py`) | Opens one Claude Code session per ticket in a new Orca or iTerm2 tab. |
 | Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
@@ -173,13 +173,15 @@ Done), and the merge also closes the issue; see [GitHub issues](#github-issues).
 `/ticket-flow [PARENT]` is a driver session for a set of tickets. By default
 they are the ticket files of `ticketsDir`; with a Jira tracker they are the
 subtasks of one Jira parent; with a GitHub tracker the sub-issues of an issue, a
-milestone or a label. It reads tickets and launches sessions; all writes stay in
-the launched `/ticket` sessions. The diagram shows the Jira flow; a file or
+milestone or a label. It reads tickets and launches sessions; all writes to the
+tracker stay in the launched `/ticket` sessions. The diagram shows the Jira flow; a file or
 GitHub flow lists its candidates with `flow.py candidates` instead.
 
 ```mermaid
 flowchart TD
-    S["/ticket-flow PARENT"] --> L["List candidates<br/>flow.jql, ranked"]
+    S["/ticket-flow PARENT"] --> RP["Requirements pass (mode full only):<br/>ticket-preflight agents, one sitting"]
+    RP --> L["List candidates<br/>flow.jql, ranked"]
+    RP -->|"Stop the flow"| E
     L --> F["Hard filter: To Do, not in flow state,<br/>no open 'is blocked by' link"]
     F --> J["Judge with flow.pickRules<br/>and the description"]
     J --> Q{"Free slot and<br/>a ready ticket?"}
@@ -343,6 +345,8 @@ status: done          # never picked (also counts as done for blockedBy)
 /ticket-flow export                         # the tickets with parent: export
 /ticket-flow --max 1 --dry-run              # show the pick, launch nothing
 /ticket-flow --watch                        # stay open and wait for new tickets
+/ticket-flow export --preflight             # checks, requirements pass and questions; launches nothing
+/ticket-flow export --refresh-preflight     # read every eligible ticket again at the start
 ```
 
 A ticket is not picked when it says `status: done`, is already in the flow
@@ -414,6 +418,31 @@ again**, **Launch anyway** or **Stop the flow**. When it comes up before a
 launch after a wait, you also get a notification. The `fix` text of a check is
 shown and never run. `--status` shows the last recorded result of each check,
 and `--dry-run` runs the checks once and reports them without a question.
+
+**Requirements pass.** Opt in with `flow.preflight.mode: "full"` (`checks` is
+the default). At its start the flow has each ticket that is ready, or held back
+only by a blocker, and has no result yet, read by a `ticket-preflight` agent of
+its own (model `models.preflight`, `opus` by default; it reads the repository
+and writes one result file), at most `flow.preflight.parallel` (3) at a time.
+Then it asks what they found in one sitting, in this order: failed checks and missing access; work
+only a person can do (**Run**, **Skip** or **Run last**); dependencies nobody
+declared (**Accept** or **Ignore**); and questions, each with a recommended
+option, free text or **Decide later**. `autoApprovePlan` answers none of them.
+Skip, Run last and Accept steer the pick; the answers are not passed to the
+ticket runs, whose spec and plan stages still ask their own questions.
+
+With the pass on, a failed built-in check still asks before each launch. A
+failed check of your own asks before a launch when the ticket needs it, has no
+result or was read before the check was declared. A result is kept while the ticket text is
+unchanged, so a later start reads the tickets that have none for their current
+text, and `--refresh-preflight` reads every eligible ticket again.
+`/ticket-flow PARENT --preflight` runs the checks, the pass and the sitting and
+launches nothing: no ticket and no maintenance session, and it asks about no
+config proposal. `--dry-run` lists the tickets that would be read, and
+`--status` also shows the tickets put last and the accepted dependencies.
+Reading a ticket costs about as much as a spec stage, and the write of its
+result under `.git` can raise a permission prompt. Details:
+[flow.md](skills/ticket/references/flow.md#requirements-pass).
 
 **New tickets while the flow runs.** While a slot is free, the wait checks the
 ticket source every `flow.sourcePollSeconds` (default 300) and wakes the driver
@@ -547,7 +576,9 @@ open PR without asking; `false` leaves them to you. `maxConflictRounds`
 the session asks. See [After the PR is open](#after-the-pr-is-open).
 
 `flow.preflight` sets the checks that `/ticket-flow` runs at its start and before
-each ticket launch (by default the three built-in ones):
+each ticket launch (by default the three built-in ones). With `mode: "full"` it
+also turns on the [requirements pass](#running-a-whole-parent), which takes
+`flow.preflight.parallel` (3) and `models.preflight` (`opus`):
 [config.md](skills/ticket/references/config.md#flow).
 
 `tracker` (unset by default) takes the tickets from [Jira](#jira) or
@@ -1134,6 +1165,7 @@ bash <plugin>/scripts/run.sh <plugin>/scripts/run_record.py telemetry --key <KEY
 | `gated-dev-simple-workflow:ticket-dev-pawn` | 3. implement / fix, mechanical steps only | commits + `dev-report.md` |
 | `gated-dev-simple-workflow:ticket-reviewer` | 4. review | `review.md` |
 | `gated-dev-simple-workflow:preflight-checker` | preflight checks (`/ticket-flow` only, not a ticket stage) | nothing; returns the outcome of each check |
+| `gated-dev-simple-workflow:ticket-preflight` | requirements pass (`/ticket-flow` only, not a ticket stage) | one result file for its ticket, under the git common dir |
 | `gated-dev-simple-workflow:ticket-retrospective` | retrospective (`/ticket-retro` only, not a ticket stage) | `<workflowDir>/retro/retro-<n>.md`, guidance files and config proposals |
 | `gated-dev-simple-workflow:claude-md-steward` | CLAUDE.md review (not a ticket stage) | report + CLAUDE.md edits |
 | `gated-dev-simple-workflow:ticket-bootstrap` | cold-start bootstrap (`/ticket-init` only, not a ticket stage) | guidance files, `<workflowDir>/bootstrap/report.md` and a config proposal |
