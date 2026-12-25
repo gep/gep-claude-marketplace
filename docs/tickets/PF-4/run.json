@@ -1,0 +1,152 @@
+{
+  "version": 2,
+  "ticket": "PF-4",
+  "title": "Allow-list hygiene test: CI fails on anything outside the placeholder vocabulary",
+  "baseBranch": "main",
+  "startedAt": "2026-12-25T16:03:46Z",
+  "completedAt": "2026-12-25T18:31:53Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "workhorse",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 2,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 1,
+      "important": 0,
+      "minor": 2,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 2,
+      "critical": 0,
+      "important": 0,
+      "minor": 4,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 1,
+    "byStage": {
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-25T16:03:46Z",
+      "finishedAt": "2026-12-25T16:05:02Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-25T16:05:09Z",
+      "finishedAt": "2026-12-25T16:15:58Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-25T16:16:23Z",
+      "finishedAt": "2026-12-25T16:33:15Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-25T16:33:16Z",
+      "finishedAt": "2026-12-25T16:46:26Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-25T16:46:26Z",
+      "finishedAt": "2026-12-25T17:16:30Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-25T17:16:30Z",
+      "finishedAt": "2026-12-25T17:18:38Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 1,
+      "startedAt": "2026-12-25T17:18:48Z",
+      "finishedAt": "2026-12-25T17:54:07Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 2,
+      "startedAt": "2026-12-25T17:54:07Z",
+      "finishedAt": "2026-12-25T17:57:24Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "6e921f5bcead298dfa4ca05a9f0f6f3305420eb3",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-2",
+        "G-plan-4"
+      ],
+      "dev": [
+        "G-dev-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.9.0"
+}

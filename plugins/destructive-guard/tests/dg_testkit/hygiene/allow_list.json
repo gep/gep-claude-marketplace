@@ -1,0 +1,27 @@
+{
+  "ticketPrefixes": ["PROJ"],
+  "lookAlikes": ["UTF-8", "ISO-8601", "SHA-256"],
+  "hosts": [
+    "localhost",
+    "127.0.0.1",
+    "::1",
+    ".example.com",
+    ".example",
+    ".test",
+    ".invalid",
+    "host",
+    "h",
+    "bucket",
+    "api.typesafe.ai",
+    "code.claude.com"
+  ],
+  "githubRepositories": ["gep/gep-claude-marketplace"],
+  "emails": ["author@example.com"],
+  "paths": ["/tmp/gate.jsonl", "/tmp/g.log", "/tmp/build.log", "/var/lib"],
+  "mcpServers": ["db", "files", "plugin_dbhost_dbhost", "tracker", "x"],
+  "providers": ["supabase", "gcp", "gcloud", "google cloud"],
+  "exemptions": [
+    {"file": "plugins/destructive-guard/tests/test_jev_prompt.py", "rule": "provider", "text": "supabase", "reason": "The test that forbids these names"},
+    {"file": "plugins/destructive-guard/tests/test_jev_prompt.py", "rule": "provider", "text": "gcloud", "reason": "The test that forbids these names"}
+  ]
+}
