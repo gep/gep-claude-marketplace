@@ -1263,14 +1263,15 @@ auto-approval answers for you. `feedback.py send` builds the text again and
 posts it only when repository, action, issue, account, title and body are those
 of the offer. **Turn feedback off** sets `pluginFeedback.enabled` to `false`,
 and nothing more is sent. Treat what you send as public: it shows your GitHub
-account and cannot be fully taken back. The retrospective waits for your answer; when nobody
-can answer (a CI job, a scheduled task), it sends nothing and lists the notes.
+account and cannot be fully taken back. The retrospective waits for your answer;
+when nobody can answer (a CI job, a scheduled task), it sends nothing and lists
+the notes.
 
 **Which issue.** An issue with exactly the title
 `[plugin-feedback] <area>: <pattern>` is looked for, open or closed, labelled or
 not. For an open one the offer is a comment; a closed one is shown with its link
-and nothing is sent; without one the offer is a new issue. The search sends no text of the
-note: the issues are listed and compared on your machine.
+and nothing is sent; without one the offer is a new issue. The search sends no
+text of the note: the issues are listed and compared on your machine.
 
 **What is sent.** `Area` and `Pattern slug` come from the note's heading,
 `Plugin version` is the installed one, and the other four fields are the note's
