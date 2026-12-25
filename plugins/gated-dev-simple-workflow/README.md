@@ -20,6 +20,7 @@ What ships:
 | Run record (`scripts/run_record.py`) | `write` records the committed `run.json` of a finished run (version 2: stage times, tokens when known, the guidance rules each stage applied); later tools read it through `RunRecord`. `outcome` reads what happened to a merged ticket afterwards, for the retrospective. `telemetry` sends the anonymous numbers of a merged run, off by default (see [Telemetry](#telemetry)). |
 | `/ticket-retro` skill | The retrospective: every `retro.every` finished tickets (the first time after `retro.firstAfter`) it reads the run records and stage files of the window, writes a report and adjusts the project guidance, delivered as one merge commit or a PR. See [Retrospective](#retrospective). |
 | Maintenance CLI (`scripts/maint.py`) | The base of the maintenance sessions (retrospective, CLAUDE.md review, bootstrap): due check, ticket corpus, committed log and local state of past runs, the check of a CLAUDE.md review, the merged PRs and config proposal of a bootstrap, and `audit`, what each stage, mode and tier changed lately; `launch.py --maint KIND` opens a session in its own worktree. `telemetry` sends the anonymous numbers of a closing session, off by default (see [Telemetry](#telemetry)). See [Maintenance sessions](#maintenance-sessions). |
+| Plugin feedback (`scripts/feedback.py`) | Offers the retrospective's notes about the plugin as issues in the plugin's repository: off by default, each note is checked on your machine, and `/ticket-retro` sends one only after your answer. See [Sending notes of the retrospective](#sending-notes-of-the-retrospective). |
 | PR watcher (`scripts/watch_pr.py`) | Polls the PR in the background and wakes the session on feedback, a merge conflict, merge or close. |
 | `Notification` hook | Desktop notification when a launched session needs you. |
 
@@ -577,6 +578,10 @@ anonymous numbers about finished runs and maintenance sessions to a collector
 you configure; it is off by default, and an existing config gets it with those
 defaults. See [Telemetry](#telemetry).
 
+`pluginFeedback` (`{"enabled": false, "repo": null}`) lets `/ticket-retro` offer
+the notes of its report about the plugin as issues; it is off by default. See
+[Sending notes of the retrospective](#sending-notes-of-the-retrospective).
+
 The [retrospective](#retrospective) may propose changes to seven of these keys.
 Nothing changes in your file until you accept a proposal, when `/ticket` or
 `/ticket-flow` asks or with `launch.py --apply-proposals`.
@@ -878,6 +883,7 @@ failures, PR feedback rounds, stops for the developer. It writes
 /ticket-retro --force       # run it although it is not due (also with retro.enabled: false)
 /ticket-retro --dry-run     # show the report, the proposed guidance change and proposals; change nothing
 /ticket-retro --status      # last run, running launch, open PR, due or not
+/ticket-retro --feedback    # offer the pending notes about the plugin (needs pluginFeedback.enabled)
 ```
 
 It also reads the stage times and tokens of the run records, the rules each
@@ -901,8 +907,9 @@ of the plugin itself can solve (its agent files, skills, scripts or defaults):
 `None`, or notes that each describe a pattern in neutral words and name at least
 two tickets of the window. `guidance.py check --retro` rejects a report without
 the section or with an incomplete note; it reads the form, not the wording. The
-notes stay in your project's report: the plugin has no step that sends them
-anywhere else. The format:
+notes stay in your project's report unless you turn `pluginFeedback` on and send
+one: see [Sending notes of the
+retrospective](#sending-notes-of-the-retrospective). The format:
 [guidance.md](skills/ticket/references/guidance.md#the-retrospective-writes-guidance).
 
 With `retro.autoApply: true` (default) it pushes one `--no-ff` merge commit
@@ -1194,6 +1201,115 @@ by these rules:
   new issue when the author is not an owner, member or collaborator or when the
   comments carry reported text (a run copies recent comments of owners, members
   and collaborators into `ticket.md`).
+
+### Sending notes of the retrospective
+
+The [retrospective](#retrospective) writes what only a change of the plugin can
+solve into its report, under `## Notes for the plugin`. `/ticket-retro` can
+offer each of these notes as an issue in the plugin's repository, or as a
+comment on an existing one. Off by default: without `pluginFeedback.enabled` the
+skill runs no command of this step. To turn it on, set it in
+`.claude/gated-dev-simple-workflow/config.json` of the main checkout:
+
+```json
+{
+  "pluginFeedback": { "enabled": true, "repo": null }
+}
+```
+
+`pluginFeedback.repo` is the target, `"<owner>/<name>"` on github.com; `null`
+means the GitHub repository of the marketplace you installed the plugin from.
+
+**When.** After the report passed `guidance.py check --retro`, before the run is
+recorded. A dry run, `--status` and **Deliver the report only** offer nothing.
+
+**The local check.** Before a note is offered, its slug, the plugin version and
+its four texts are searched on your machine for:
+
+- the repository and owner names and the addresses of your remotes (GitHub's
+  host names excepted), and the directory name of the main checkout;
+- the committed top-level directories; one named like a word of the plugin
+  (`docs`, `tests`, `scripts`, ...) counts only when written as a path, such as
+  `docs/`;
+- the author names and e-mail addresses of the commits in your clone, and your
+  git `user.name` and `user.email`;
+- your user name, the host name of your machine and `tracker.site`;
+- ticket keys: the names of your ticket directories, other keys with their
+  prefixes, `#<number>` and, when `keyPattern` tells a key from a word, what it
+  matches;
+- what the plugin's hygiene rules report: a ticket key, URL, e-mail address or
+  MCP server name that the plugin's allow-list does not hold, a local absolute
+  path, and a provider the plugin excludes.
+
+The names in the first four points are found in any case, as whole words. A note
+with a hit is not offered, and the step shows each hit. The list itself is not
+sent.
+
+**What the check does not read:** a name joined to other letters
+(`billingService`), split by markup inside the word, or written in look-alike
+letters or character escapes; a first name alone; a relative path without a
+top-level directory name; an `@mention`; a host name written without a scheme
+(GitHub paths and the hosts of your remotes are read); and whatever the list
+above does not hold, such as a product or customer name, a branch name or a file
+name. With the default `keyPattern`, a lower-case ticket key whose prefix none
+of your ticket directories has passes too. You are the last check: read the text
+before you answer.
+
+**The stop.** For each note that is left, the skill shows the target repository,
+whether it is a new issue or a comment on which issue, the account `gh` is
+logged in with and the complete title and body, and asks **Send** · **Skip this
+note** · **Turn feedback off**. Only **Send** sends; no config key, flag or
+auto-approval answers for you. `feedback.py send` builds the text again and
+posts it only when repository, action, issue, account, title and body are those
+of the offer. **Turn feedback off** sets `pluginFeedback.enabled` to `false`,
+and nothing more is sent. Treat what you send as public: it shows your GitHub
+account and cannot be fully taken back. The retrospective waits for your answer; when nobody
+can answer (a CI job, a scheduled task), it sends nothing and lists the notes.
+
+**Which issue.** An issue with exactly the title
+`[plugin-feedback] <area>: <pattern>` is looked for, open or closed, labelled or
+not. For an open one the offer is a comment; a closed one is shown with its link
+and nothing is sent; without one the offer is a new issue. The search sends no text of the
+note: the issues are listed and compared on your machine.
+
+**What is sent.** `Area` and `Pattern slug` come from the note's heading,
+`Plugin version` is the installed one, and the other four fields are the note's
+texts. The `Evidence:` line, with your ticket keys, stays in your report.
+
+| Field | New issue | Comment |
+| --- | --- | --- |
+| `Title` | yes | no |
+| `Area` | yes | no |
+| `Pattern slug` | yes | no |
+| `Plugin version` | yes | yes |
+| `What happened` | yes | no |
+| `Numbers` | yes | yes |
+| `Suggested change` | yes | no |
+| `Why guidance or config cannot solve it` | yes | no |
+| `Label` | yes | no |
+
+The label is `plugin-feedback`. GitHub drops it when your account may not set
+labels in the target repository; a maintainer then adds it at triage.
+
+**Later.** `/ticket-retro --feedback` offers what is still pending: the notes of
+the reports on the base branch whose slug is not recorded as sent, a skipped one
+included.
+
+**Record.** A sent note is recorded (slug, issue URL, time) in
+`<workflowDir>/maint/log.json`, committed with the retrospective or, for
+`--feedback`, in a commit of its own, delivered like a retrospective. A recorded
+slug is not offered again, even when a later report has new numbers; records on
+the base branch and on local and fetched `maint/retro-*` and `maint/feedback-*`
+branches count.
+
+**Failures.** `gh` missing, not logged in or refusing, or a target repository
+that cannot be told: one warning, the notes stay pending and the retrospective
+is delivered as before. A post that reaches GitHub although `gh` reports a
+failure (a timeout) leaves no record: a new issue is found by its title at the
+next offer, which then proposes a comment that you can skip, but a comment could
+be sent twice.
+
+The step creates no pull request, fork, branch or code in the target repository.
 
 ## Design decisions and history
 

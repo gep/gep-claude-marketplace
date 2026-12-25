@@ -271,9 +271,13 @@ Evidence: PROJ-1, PROJ-2
 `flow`, `maint`, `config` and `docs`; `<short-pattern>` is kebab case. A long
 item continues on indented lines, `Evidence:` is one line, and it names at least
 two tickets of the window. The note text names no project, ticket key, path or
-quote: that is a rule of the agent, which no check enforces. The keys stand in
-the `Evidence:` line, so the text can be read without them. The notes stay in
-the project's report; the plugin has no step that sends them anywhere else.
+quote: that is a rule of the agent, which `guidance.py check --retro` does not
+check (it reads the form only). The keys stand in the `Evidence:` line, so the
+text can be read without them. The notes stay in the project's report unless the
+developer turns `pluginFeedback` on and sends a note: a local check for the
+project's names runs first, and the `Evidence:` line is never sent
+([Sending notes of the
+retrospective](../../../README.md#sending-notes-of-the-retrospective)).
 
 Before delivery the session runs `guidance.py check --retro` (below). The
 change arrives as one merge commit or as a PR; undo it with

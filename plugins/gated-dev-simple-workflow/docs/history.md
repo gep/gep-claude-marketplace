@@ -1062,3 +1062,28 @@ Decisions:
 - **Earlier reports are not checked again;** the check reads the report of the
   run.
 - **Nothing is sent:** this change only records the notes.
+
+### Plugin feedback issues (December 2026)
+
+The notes of a retrospective about the plugin stayed in each project's report,
+so a pattern that several projects saw reached nobody. `/ticket-retro` can now
+send a note to the plugin's repository as an issue or a comment; config key
+`pluginFeedback`, off by default. Decisions:
+
+- **A script of its own** (`scripts/feedback.py`), not a part of the agent or of
+  `maint.py`: the step reads only the note texts, never the corpus, and its
+  calls to GitHub are in one class.
+- **A digest instead of a stored draft:** `send` builds the text again from the
+  report and fresh answers of `gh` and posts only when the digest is that of the
+  offer, so there is no file of drafts to go stale.
+- **The exact title instead of the label** finds an existing issue, because an
+  account without push access cannot set a label.
+- **The plugin's own words count only as a path:** a top-level directory named
+  `docs` or `tests` would otherwise block many notes.
+- **REST instead of `gh issue create`:** the REST call drops a label the account
+  cannot set instead of failing.
+- **Records in the committed log** (`pluginFeedback` in
+  `<workflowDir>/maint/log.json`), so other clones see what was sent; open
+  maintenance branches count too.
+- **A person answers for each note:** no config key, flag or auto-approval does,
+  and a run without a person sends nothing.
