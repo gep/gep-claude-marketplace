@@ -280,7 +280,7 @@ the subtasks of a parent; with a GitHub tracker the sub-issues of an issue
   "remoteControl": true,
   "sourcePollSeconds": 300,
   "watchNew": false,
-  "preflight": { "mode": "checks", "timeoutSeconds": 30, "checks": [] }
+  "preflight": { "mode": "checks", "timeoutSeconds": 30, "parallel": 3, "checks": [] }
 }
 ```
 

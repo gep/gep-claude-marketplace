@@ -48,6 +48,7 @@ class TicketProject:
         "devWorkhorse": "sonnet",
         "devPawn": "haiku",
         "preflightChecks": "haiku",
+        "preflight": "opus",
         **MaintKinds.MODEL_DEFAULTS,
     }
     # Models of sessions (not subagents): haiku is refused, like for `modes.*.session`.

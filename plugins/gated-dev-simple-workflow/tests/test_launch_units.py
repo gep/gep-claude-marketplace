@@ -307,6 +307,7 @@ def test_config_template_lists_every_key_with_the_defaults(tmp_path):
     assert TicketProject(project(tmp_path / "t", config=template)).read_config() == TicketProject(project(tmp_path / "e", config={})).read_config()
     assert template["models"] == TicketProject.MODEL_DEFAULTS
     assert template["models"]["preflightChecks"] == "haiku"
+    assert template["models"]["preflight"] == "opus"
     assert template["design"] == DesignConfig.DEFAULTS
     assert template["telemetry"] == TelemetryConfig.DEFAULTS
     assert template["modes"] == TicketProject.MODE_DEFAULTS
@@ -348,7 +349,7 @@ def test_ensure_config_fills_missing_keys_without_changing_set_values_or_meaning
     [
         ({"flow": None}, None),
         ({"flow": {}}, {}),
-        ({}, {"preflight": {"mode": "checks", "timeoutSeconds": 30, "checks": []}}),
+        ({}, {"preflight": {"mode": "checks", "timeoutSeconds": 30, "parallel": 3, "checks": []}}),
     ],
 )
 def test_ensure_config_adds_flow_only_when_the_file_lacks_the_key(tmp_path, config, flow):
@@ -554,7 +555,7 @@ FLOW_DEFAULTS = {
     "remoteControl": True,
     "sourcePollSeconds": 300,
     "watchNew": False,
-    "preflight": {"mode": "checks", "timeoutSeconds": 30, "checks": []},
+    "preflight": {"mode": "checks", "timeoutSeconds": 30, "parallel": 3, "checks": []},
 }
 
 
@@ -595,6 +596,7 @@ def test_read_config_flow_defaults_and_overrides(tmp_path):
         "preflight": {
             "mode": "full",
             "timeoutSeconds": 600,
+            "parallel": 10,
             "checks": [{"name": "cloud login", "command": "cloudctl auth status", "fix": "cloudctl auth login"}],
         },
     }
@@ -604,7 +606,7 @@ def test_read_config_flow_defaults_and_overrides(tmp_path):
 
 @pytest.mark.parametrize(
     "preflight",
-    [None, {}, {"mode": None}, {"timeoutSeconds": None}, {"checks": None}],
+    [None, {}, {"mode": None}, {"timeoutSeconds": None}, {"parallel": None}, {"checks": None}],
 )
 def test_read_config_flow_preflight_null_reads_as_the_default(tmp_path, preflight):
     config = TicketProject(project(tmp_path, config={"flow": {"preflight": preflight}})).read_config()
@@ -621,6 +623,7 @@ def test_read_config_flow_preflight_checks_without_a_fix_and_single_lines_with_a
     assert config["flow"]["preflight"] == {
         "mode": "off",
         "timeoutSeconds": 30,
+        "parallel": 3,
         "checks": [{**checks[0], "fix": None}, checks[1], checks[2]],
     }
 
@@ -629,7 +632,7 @@ def test_preflight_config_returns_new_objects(tmp_path):
     first = PreflightConfig(None, tmp_path).checked()
     first["checks"].append({"name": "a"})
     assert PreflightConfig(None, tmp_path).checked()["checks"] == []
-    assert PreflightConfig.DEFAULTS == {"mode": "checks", "timeoutSeconds": 30, "checks": []}
+    assert PreflightConfig.DEFAULTS == {"mode": "checks", "timeoutSeconds": 30, "parallel": 3, "checks": []}
     assert PreflightConfig.MODES == ("off", "checks", "full")
     assert PreflightConfig.BUILT_IN == ("GitHub CLI login", "fetch origin", "push access to origin")
 
@@ -648,6 +651,7 @@ def test_preflight_config_returns_new_objects(tmp_path):
         ({"timeoutSeconds": 30.5}, r"flow\.preflight\.timeoutSeconds"),
         ({"timeoutSeconds": True}, r"flow\.preflight\.timeoutSeconds"),
         ({"timeoutSeconds": "30"}, r"flow\.preflight\.timeoutSeconds"),
+        *[({"parallel": value}, r"flow\.preflight\.parallel") for value in (0, 11, -1, 2.5, 3.0, True, "3", [3])],
         ({"checks": {}}, r"flow\.preflight\.checks"),
         ({"checks": ["cloudctl auth status"]}, r"flow\.preflight\.checks"),
         ({"checks": [{"name": "a", "command": "b", "run": "c"}]}, r'flow\.preflight\.checks\[0\] has unknown key "run"'),
@@ -957,7 +961,8 @@ def test_read_config_models_defaults_and_overrides(tmp_path):
     assert defaults["devPawn"] == "haiku"
     assert defaults["reviewRisk"] == "opus"
     assert defaults["preflightChecks"] == "haiku"
-    given = {"devPawn": "claude-haiku-4-5", "plan": "sonnet", "preflightChecks": "sonnet"}
+    assert defaults["preflight"] == "opus"
+    given = {"devPawn": "claude-haiku-4-5", "plan": "sonnet", "preflightChecks": "sonnet", "preflight": "haiku"}
     models = TicketProject(project(tmp_path / "set", config={"models": given})).read_config()["models"]
     assert models == {**defaults, **given}
 
@@ -971,6 +976,7 @@ def test_read_config_models_defaults_and_overrides(tmp_path):
         ({"devPawn": "haiku; rm -rf /"}, "models.devPawn must be opus, sonnet, haiku or a claude-"),
         ({"plan": "claude-"}, "models.plan must be opus, sonnet, haiku or a claude-"),
         ({"preflightChecks": "small"}, "models.preflightChecks must be opus, sonnet, haiku or a claude-"),
+        ({"preflight": "small"}, "models.preflight must be opus, sonnet, haiku or a claude-"),
     ],
 )
 def test_read_config_models_invalid(tmp_path, models, message):
