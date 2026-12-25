@@ -81,3 +81,31 @@ Sentences kept that are not fully true:
 ## Guidance applied
 
 - G-dev-1
+
+## PR feedback round 1
+
+### Items
+
+- 8072022606 (run the preflight checks in a dedicated subagent): `50ddf60`.
+  - New agent `agents/preflight-checker.md` (tools `Bash`, `TaskStop`). It gets the main checkout, the timeout and the checks (name and command, no `fix`), runs each command as its own Bash call and returns one `CHECK <outcome> <name>` line per check, with the last output lines of a failed one, then `RESULT: OK <count>`.
+  - `skills/ticket-flow/SKILL.md` section 7: the driver starts one agent per pass, runs no check itself, checks the result, starts the agent once more on an unusable one, then ends the pass as an error. A denied Agent call is not made again. Listing, recording, the question, the notification and the memory of denied checks stay with the driver.
+  - New config key `models.preflightChecks` (default `haiku`) in the model defaults, the template and `config.md`.
+  - `flow.md`, `config.md`, the README (diagram and agent table), `docs/history.md`, `CLAUDE.md` and one docstring updated; no version change; the CLI behaves as before.
+
+This changes the approach of the approved plan and the spec ("the driver runs each command as its own Bash call"), at the request of the PR comment. No entry in `decisions.md` records that change. The comment asks for a separate dedicated subagent; the agent's name and tools, the new config key and its `haiku` default come from the item's `Plan`.
+
+### Verification
+
+- `env -u TYPESAFE_API_KEY uv run pytest`: 4794 passed, 1 skipped, 64 deselected.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `git diff origin/main -- plugins/*/.claude-plugin/plugin.json .claude-plugin/marketplace.json | grep -E '^[+-].*"version"'`: prints nothing.
+
+The agent and the skill are instructions to a session: their tests check the text. No live `/ticket-flow` run was made, so the agent has not been exercised.
+
+Sentences kept that are no longer true: `spec.md`, `plan.md` and the task sections above still say that the driver session runs the commands; they are the record of the earlier stages.
+
+## Guidance applied
+
+- G-dev-1
