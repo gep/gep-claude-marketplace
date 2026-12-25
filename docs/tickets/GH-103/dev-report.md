@@ -112,3 +112,44 @@ as `plugin_root`, and `FeedbackRepo` lists the issues once per object.
 ## Guidance applied
 
 - G-dev-1
+
+## Task T4
+
+### Steps
+
+- Step 6, `scripts/feedback.py` with `offer`, `send` and `off`: `ddd2d33`
+
+### Checks
+
+- Step 6 check (`test_feedback_cli.py`, `test_entry_stubs.py`, `test_run_sh.py`,
+  `test_one_class_per_file.py`), run with `test_hygiene.py`: 136 passed.
+- `uv run ruff check .`: passed.
+- `env -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`:
+  4768 passed.
+
+The plan's `## Verification` commands run after the last task.
+
+### Deviations from the plan
+
+No other approach and no other files. Choices within the step:
+
+- The stub `scripts/feedback.py` has two `noqa` comments (UP036, UP031), the one
+  difference from `scripts/maint.py` besides the import. The other stubs are
+  exempted by name in `pyproject.toml`, which the plan does not list, so that file
+  was left alone. Adding `scripts/feedback` there would replace the comments.
+- `off` prints the outcome `ok`; the plan names none.
+- `send` for a note that is missing from the report or incomplete is an error (exit
+  1). Of several notes with one slug it takes the first complete one, which is the
+  one `offer` offers.
+- A note that was sent but could not be written to the log is an error (exit 1)
+  whose message holds the issue URL and says not to send the note again.
+- A target repository that cannot be told gives `send` the outcome `failed`, like a
+  failing `gh`.
+- An option given twice is a usage error.
+
+For task T5: exit 1 of `send` is not proof that nothing was sent (see the log
+failure above), so the skill should print the message of the error.
+
+## Guidance applied
+
+None
