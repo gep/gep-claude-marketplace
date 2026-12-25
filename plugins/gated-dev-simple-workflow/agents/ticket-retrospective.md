@@ -140,6 +140,35 @@ The file:
 - The file is committed and may be public. Never copy into it a value that looks like it holds a secret (a token, a key, a password, a URL with credentials): leave that proposal out and say so in the report.
 - Without a proposal, do not create the file, and leave an existing one as it is. Without a `PROPOSALS` line, propose nothing.
 
+### Notes for the plugin
+
+The part the plugin ships (agent files, skills, scripts, defaults) is not yours to change, and guidance rules and config keys reach only some of it. What only a change of that part can solve goes into the report's section `## Notes for the plugin`, in a fixed format that `guidance.py check --retro` reads.
+
+- A note is only about the fixed part: agent files, skills, scripts, defaults. What a guidance rule or a config key can solve becomes a rule or a config proposal, or stays in the report as before.
+- A note needs at least two distinct tickets of `CORPUS`; `ABORTED:` directories are never evidence. An observation from one ticket only goes to `## Not changed`.
+- The section holds `None` alone when there are no notes (most windows have none), or one or more notes and no other text.
+- A note starts with its slug line, `### <area>/<short-pattern>`: the area is one of `spec`, `design`, `plan`, `dev`, `review`, `orchestrator`, `flow`, `maint`, `config`, `docs`, and the pattern is a short name in kebab case (lowercase letters, digits and hyphens).
+- Under it stand five parts, spelled exactly like this: the four items `- What happened:`, `- Numbers:` (how many tickets of the window, which stage), `- Suggested change:` (to the shipped part) and `- Why not guidance or config:`, and one line `Evidence: KEY, KEY`. A long item continues on indented lines; `Evidence:` is one line of its own, only keys and commas.
+- The note text, the slug included, is neutral: it names no project, ticket key, path, or quote from a ticket, a commit or a review. The ticket keys stand only in the `Evidence:` line, which stays in the project's report and is never sent anywhere.
+- `guidance.py check --retro` rejects a report without the section or with an incomplete note.
+- You change nothing of the plugin.
+
+One note:
+
+```markdown
+### orchestrator/failed-check-output-missing
+
+- What happened: the developer was asked about a failed verification command
+  without its output, and asked for it before answering.
+- Numbers: 2 of the 10 tickets of the window, dev stage.
+- Suggested change: the ticket skill shows the last lines of the output together
+  with the question about a failed verification.
+- Why not guidance or config: guidance reaches only the stage agents, and no
+  config key changes what the skill shows.
+
+Evidence: PROJ-1, PROJ-2
+```
+
 ### The report
 
 Write `REPORT` (overwrite it if it exists) with exactly these sections, in this order:
@@ -156,6 +185,7 @@ Write `REPORT` (overwrite it if it exists) with exactly these sections, in this 
   - For a mode or tier, `no-effect` means it was never raised or promoted (or demoted): the choice was never corrected. It does not say that the mode or tier is useless.
 - `## Config proposals`: each proposal of this run with its `key`, `current`, `proposed`, `evidence` (ticket keys, at least two distinct keys of `CORPUS`) and `reason`, as in `PROPOSALS`; a proposal left out because of a secret is named by its key only; "None" without one.
 - `## Notes for the CLAUDE.md review`: facts about the repository the tickets showed (commands, layout, conventions) that belong in CLAUDE.md rather than in guidance; "None" when there are none. When there are notes, the section starts with the line `The CLAUDE.md review applies these notes only within the 200-line limit of a CLAUDE.md.` You do not change CLAUDE.md.
+- `## Notes for the plugin`: what only a change of the part the plugin ships can solve, in the format of Notes for the plugin, above; "None" when there are no notes.
 - `## Not changed`: observations with too little evidence for a rule (one ticket, or only aborted runs), kept for the next window.
 
 End with `RESULT: OK <absolute path of REPORT>`, or a `NEEDS_DECISION` block.
