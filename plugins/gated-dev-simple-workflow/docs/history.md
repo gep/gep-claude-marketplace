@@ -915,6 +915,11 @@ no newer `gh` and no GitHub MCP server is needed. Recorded decisions:
 - **Trusted authors in the flow.** `/ticket-flow` picks only issues opened by
   an owner, member or collaborator. `/ticket GH-<n>` started by hand runs any
   issue, because a person chose it.
+- **Accepted feedback in the flow.** The text of an issue labelled
+  `plugin-feedback` comes from an agent in another project, and a trusted author
+  may have filed it, so `/ticket-flow` also requires the label `accepted`, which
+  a maintainer adds. The rule is built in and fixed, because the flow config is
+  local to a clone; it is checked in the hard filter and again at launch.
 
 The set, its order, the hard filter and the author rule are code
 (`gated_dev/flow/`), tested with a fake `gh`: the rule that keeps outside text

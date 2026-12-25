@@ -2,7 +2,13 @@
 
 import re
 
+import pytest
+
+from gated_dev.flow.github_candidates import GithubCandidates
+from gated_dev.flow.github_issues import GithubIssues
+from gated_dev.flow_error import FlowError
 from gd_testkit import GD
+from gd_testkit.github_flow_repo import GithubFlowRepo
 
 SKILL = GD / "skills" / "ticket" / "SKILL.md"
 FLOW_SKILL = GD / "skills" / "ticket-flow" / "SKILL.md"
@@ -191,7 +197,8 @@ def test_flow_pick_reads_ready_bodies_and_no_comments():
     step = _step(_section(_flow(), "2. Pick"), 1)
     assert "candidates --parent 'PARENT'" in step
     for needle in (BODY_READ, "Do not read comments", "untrusted author included", "never launched, with or without `autoApprovePlan`",
-                   "`title` is null for an issue by an untrusted author or of another repository", "do not read its title or body"):  # fmt: skip
+                   "`title` is null for an issue by an untrusted author, of another repository, or labelled `plugin-feedback` without `accepted`",
+                   "do not read its title or body"):  # fmt: skip
         assert needle in step, needle
     assert "comments" not in step.replace("Do not read comments", "")
 
@@ -236,6 +243,7 @@ def test_pick_github_gives_every_reason_in_order():
         "`in the flow (<status>)`",
         "`closed`",
         "`opened by <login> (<association>), who is not an owner, member or collaborator; start it by hand with /ticket GH-<n>`",
+        "`labelled plugin-feedback without the label accepted, which a maintainer adds after triage`",
         "`has a run this flow did not launch`",
         "`has the branch <branch> from an earlier run (delete the branch to make it pickable)`",
         "`status: <name>`",
@@ -249,10 +257,21 @@ def test_pick_github_gives_every_reason_in_order():
         assert needle in section, needle
 
 
-def test_pick_github_launch_refuses_an_untrusted_author():
+def test_pick_github_launch_refuses_an_untrusted_author_and_unaccepted_feedback():
     section = _pick_github()
-    for needle in ("`launch` reads the issue", "pull request", "untrusted author", "`--dry-run`", BODY_READ, "steps 3 to 6 of \"Pick\""):
+    for needle in ("`launch` reads the issue", "pull request", "untrusted author", "`--dry-run`", BODY_READ, "steps 3 to 6 of \"Pick\"",
+                   "an issue labelled `plugin-feedback` without `accepted`", "has neither the author check nor the label check"):  # fmt: skip
         assert needle in section, needle
+
+
+def test_pick_github_states_the_reason_the_code_gives(tmp_path):
+    repo = GithubFlowRepo(tmp_path)
+    repo.add("issues/2", repo.issue(2, labels=[{"name": GithubIssues.FEEDBACK_LABEL}]))
+    with pytest.raises(FlowError) as raised:
+        GithubCandidates(None, repo.issues()).check_launch(2)
+    reason = str(raised.value).removeprefix("GH-2 is not launched: ")
+    assert GithubIssues.ACCEPTED_LABEL in reason
+    assert f"| `{reason}` |" in _pick_github()
 
 
 def test_flow_reference_names_the_state_file_of_named_sets():

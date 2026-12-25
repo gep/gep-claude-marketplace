@@ -391,8 +391,10 @@ Jira only and an error here. The flow picks only issues opened by a repository
 owner, member or collaborator, with or without `autoApprovePlan`: anyone can
 open an issue on a public repository, and its title and body become the ticket
 the agents follow. Other issues are listed as not ready, without their title;
-`/ticket GH-<n>` started by hand still runs them. Every reason an issue is not
-ready: [flow.md](skills/ticket/references/flow.md#pick-github).
+`/ticket GH-<n>` started by hand still runs them. An issue labelled
+`plugin-feedback` is picked only when it also has the label `accepted`, in every
+repository, and is otherwise listed without its title. Every reason an issue is
+not ready: [flow.md](skills/ticket/references/flow.md#pick-github).
 
 **New tickets while the flow runs.** While a slot is free, the wait checks the
 ticket source every `flow.sourcePollSeconds` (default 300) and wakes the driver
