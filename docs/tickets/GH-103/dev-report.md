@@ -69,3 +69,46 @@ For task T4: `TextScrub` gets a ready `TextCheck`, so an `AllowListError` of
 ## Guidance applied
 
 None
+
+## Task T3
+
+### Steps
+
+- Step 4, the log of sent notes and the notes to offer: `699a7bf`
+- Step 5, the target repository, the `gh` client and the draft: `c33c0fe`
+
+### Checks
+
+- Step 4 check (`test_feedback_notes.py`, `test_maint_units.py`,
+  `test_maint_cli.py`): 213 passed.
+- Step 5 check (`test_feedback_repo.py`, `test_marketplace_source.py`,
+  `test_hygiene.py`, run with `test_one_class_per_file.py`): 144 passed.
+- `uv run ruff check .`: passed.
+- `env -u TYPESAFE_API_KEY uv run pytest plugins/gated-dev-simple-workflow`
+  (with the content of both steps): 4693 passed.
+
+The plan's `## Verification` commands run after the last task.
+
+### Deviations from the plan
+
+No other approach and no other files. Choices within the two steps:
+
+- `FeedbackNotes` raises `FeedbackError` for every log or report it cannot read,
+  an invalid log included (the `MaintError` is wrapped).
+- `installed_plugins.json` is read as `{"plugins": {"<name>@<marketplace>":
+  [{"installPath": ...}]}}`; a single object instead of the list counts too. The
+  files of a real Claude Code installation are outside the worktree and were not
+  read, so this shape rests on the plan and on the test fixtures.
+- A git address is read with `.git` appended, so `RemoteReference` does not cut a
+  `_` or `.` at the end of a repository name.
+- A message of the runner that does not start with the command line is not
+  repeated; the error line then names only the class of the error.
+
+For task T4: `FeedbackDraft.NEW` and `.COMMENT` are the two values of `action`;
+the dict `find` returns (with `state`) can be passed as `issue` as it is.
+`MarketplaceSource` takes the directory that holds `.claude-plugin/plugin.json`
+as `plugin_root`, and `FeedbackRepo` lists the issues once per object.
+
+## Guidance applied
+
+- G-dev-1
