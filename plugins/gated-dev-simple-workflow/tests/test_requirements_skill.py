@@ -140,9 +140,18 @@ def test_a_settled_ticket_is_defined():
     for needle in ("`settled`", "`collect` accepted", "no `humanWork` and no `dependsOn`", "were just answered"):
         assert needle in settled, needle
     step = _step("2. Pick", 2)
-    for needle in ("settled", "does not drop it for human work or for an unfinished dependency", "`flow.pickRules` still apply",
-                   "judged as today"):  # fmt: skip
+    for needle in ("settled", "does not drop it for human work or for an unfinished dependency on another ticket of the flow",
+                   "`flow.pickRules` still apply", "judged as today"):  # fmt: skip
         assert needle in step, needle
+
+
+def test_a_dependency_outside_the_flow_still_drops_a_settled_ticket():
+    outside = "An unfinished dependency on anything outside the flow (another epic, milestone or team)"
+    assert f"{outside} drops it as without the pass" in _step("2. Pick", 2)
+    flow_md = (GD / "skills" / "ticket" / "references" / "flow.md").read_text(encoding="utf-8")
+    judgement = next(line for line in flow_md.splitlines() if line.startswith("3. **Judgement**"))
+    assert "unfinished dependency on another ticket of the flow" in judgement
+    assert f"{outside} still drops it" in judgement
 
 
 def test_the_smaller_stop_for_a_ticket_that_appears_later():
