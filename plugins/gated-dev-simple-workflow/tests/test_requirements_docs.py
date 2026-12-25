@@ -1,0 +1,146 @@
+"""The requirements pass in `config.md` and `flow.md`.
+
+The behaviour is tested in `test_flow_requirements.py`, the instructions to the driver session in
+`test_requirements_skill.py`; here the references are checked against the code.
+"""
+
+import re
+
+from gated_dev.flow.flow_state import FlowState
+from gated_dev.launch.preflight_config import PreflightConfig
+from gated_dev.launch.ticket_project import TicketProject
+from gated_dev.requirements.requirements_item import RequirementsItem
+from gd_testkit import GD
+
+REFERENCES = GD / "skills" / "ticket" / "references"
+CONFIG = REFERENCES / "config.md"
+FLOW = REFERENCES / "flow.md"
+
+
+def _text(path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _section(path, heading: str) -> str:
+    match = re.search(rf"^## {re.escape(heading)}[^\n]*\n(.*?)(?=\n## |\Z)", _text(path), re.DOTALL | re.MULTILINE)
+    assert match, heading
+    return match.group(1)
+
+
+def _row(text: str, start: str) -> str:
+    found = next((line for line in text.splitlines() if line.startswith(start)), None)
+    assert found, start
+    return found
+
+
+def test_config_md_has_the_model_of_the_agent():
+    row = _row(_text(CONFIG), "| `models` |")
+    model = TicketProject.MODEL_DEFAULTS["preflight"]
+    for needle in (f"`preflight: {model}`", "`ticket-preflight`", "[requirements pass](flow.md#requirements-pass)"):
+        assert needle in row, needle
+
+
+def test_config_md_has_the_parallel_sub_key_and_the_default_of_the_flow_key():
+    row = _row(_section(CONFIG, "Flow"), "| `parallel` |")
+    for needle in (f"`{PreflightConfig.DEFAULTS['parallel']}`", "1 to 10", '`mode: "full"`'):
+        assert needle in row, needle
+    assert f'"parallel": {PreflightConfig.DEFAULTS["parallel"]}' in _row(_text(CONFIG), "| `flow` |")
+
+
+def test_config_md_says_what_the_pass_costs_and_that_its_write_can_prompt():
+    flat = _flat(_section(CONFIG, "Flow"))
+    for needle in ("`checks` is the default", "about as much as a spec stage", "once for each ticket text", "`--refresh-preflight`",
+                   "`.git`", "permission prompt", "adds no permission rule", "[flow.md](flow.md#requirements-pass)"):  # fmt: skip
+        assert needle in flat, needle
+
+
+def test_flow_md_has_the_pass_between_the_checks_and_the_state():
+    text = _text(FLOW)
+    assert text.index("## Preflight checks") < text.index("## Requirements pass") < text.index("## Flow state")
+
+
+def test_flow_md_says_which_tickets_are_read_and_what_their_text_is():
+    flat = _flat(_section(FLOW, "Requirements pass"))
+    for needle in ('`flow.preflight.mode: "full"`', "section 8", "held back only by a blocker", "origin-only", "title and body",
+                   "not the comments", "summary and description", "owner, member or collaborator", "`ticket-preflight`"):  # fmt: skip
+        assert needle in flat, needle
+
+
+def test_flow_md_has_the_files_and_the_hash_rule():
+    section = _section(FLOW, "Requirements pass")
+    for name in ("`<KEY>.json`", "`input/<KEY>.json`", "`answers/<KEY>.json`", "`scope/<flow file stem>.json`"):
+        assert _row(section, f"| {name} |"), name
+    flat = _flat(section)
+    for needle in ("gated-dev/flow/preflight/", "never committed", "SHA-256", "line endings", "trailing spaces and tabs", "blank lines"):
+        assert needle in flat, needle
+
+
+def test_flow_md_has_the_three_commands_and_every_item_form():
+    section = _section(FLOW, "Requirements pass")
+    for needle in ("flow.py requirements --parent 'PARENT'", "flow.py collect --parent 'PARENT'", "flow.py answer --parent 'PARENT' KEY --item",
+                   "`--tickets`", "`--refresh`", "`--before-launch`", "`--dry-run`", "`--failed", "`needs-decision`", "`no-result`",
+                   "`denied`"):  # fmt: skip
+        assert needle in section, needle
+    items = re.findall(r"`((?:needs|humanWork|dependsOn|question) [^`]+)`", section)
+    filled = {"<OTHER>": "PROJ-2", "<id>": "q1", "<n>": "2", "<words>": "as CSV"}
+    forms = set()
+    for item in items:
+        for placeholder, value in filled.items():
+            item = item.replace(placeholder, value)
+        parsed = RequirementsItem(item)
+        forms.add((parsed.group, parsed.option is not None, item.split()[-1] if parsed.group in ("humanWork", "dependsOn") else None))
+    assert forms == {
+        ("needs", False, None),
+        ("humanWork", False, "run"), ("humanWork", False, "skip"), ("humanWork", False, "last"),
+        ("dependsOn", False, "accept"), ("dependsOn", False, "ignore"),
+        ("question", True, None), ("question", False, None),
+    }  # fmt: skip
+
+
+def test_flow_md_says_how_to_undo_an_accepted_edge_and_that_a_failed_reading_is_tried_again():
+    flat = _flat(_section(FLOW, "Requirements pass"))
+    for needle in ("`dependsOn <OTHER> ignore`", "current result", "tried again at the next start", "not before a later launch"):
+        assert needle in flat, needle
+
+
+def test_flow_md_names_accepted_edges_and_run_last_in_the_three_pick_sections():
+    for heading in ("Pick", "Pick: files", "Pick: GitHub"):
+        flat = _flat(_section(FLOW, heading))
+        for needle in ("accepted dependency", "Run last"):
+            assert needle in flat, (heading, needle)
+    jira = _flat(_section(FLOW, "Pick"))
+    for needle in ("`runLast`", "`dependencies`", "after every other ready ticket", "settled"):
+        assert needle in jira, needle
+
+
+def test_flow_md_says_which_failed_checks_stop_a_ticket():
+    section = _flat(_section(FLOW, "Preflight checks"))
+    for needle in ("`--for KEY`", "`stops`", "no current result", "`needs`", "declared after the ticket was read", "`--preflight`"):
+        assert needle in section, needle
+
+
+def test_flow_md_documents_the_new_keys_of_the_state():
+    section = _section(FLOW, "Flow state")
+    for needle in ('"runLast": {', '"dependencies": {', '"requirements": {', '"eligible"', '"failed": {', "`runLast`", "`dependencies`",
+                   "`requirements`"):  # fmt: skip
+        assert needle in section, needle
+    older = _row(section, "- A file of an older version")
+    for name in ("`runLast`", "`dependencies`", "`requirements`"):
+        assert name in older, name
+    assert FlowState.VERSION == 1 and '"version": 1' in section
+
+
+def test_flow_md_notifies_the_smaller_stop():
+    row = _row(_section(FLOW, "Wait outcomes"), "The driver sends a desktop notification")
+    assert "questions before the next launch" in row
+
+
+def test_flow_md_names_the_limits_of_the_pass():
+    limits = _flat(_section(FLOW, "Known limits"))
+    for needle in ("scope check", "git-ignored", "outside the checkout", "other worktrees", "submodule", "`.claude/settings.local.json`",
+                   "size and time", "during a batch", "`baseCommit`", "`origin/<base>`", "Jira flow", "what the driver copied"):  # fmt: skip
+        assert needle in limits, needle

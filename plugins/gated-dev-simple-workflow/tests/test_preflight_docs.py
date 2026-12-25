@@ -37,8 +37,9 @@ def test_config_md_describes_the_key_its_sub_keys_defaults_and_limits():
     section = _section(CONFIG, "Flow")
     assert _row(section, "| `preflight` |")
     mode = _row(section, "| `mode` |")
-    for needle in ("`checks`", "`off`", "`full`", "neither built-in nor declared"):
+    for needle in ("`checks`", "`off`", "`full`", "neither built-in nor declared", "[requirements pass](flow.md#requirements-pass)"):
         assert needle in mode, needle
+    assert "for now" not in mode
     timeout = _row(section, "| `timeoutSeconds` |")
     assert "`30`" in timeout and "1 to 600" in timeout
     checks = _row(section, "| `checks` |")
