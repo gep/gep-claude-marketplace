@@ -51,3 +51,21 @@ For the later tasks: `reopened` counts a `reopens` value only when it equals the
 ## Guidance applied
 
 None
+
+## Task T4
+
+The orchestrator skill and the stage agents.
+
+- Step 6 (the orchestrator skill, new section 3c): `6ea37d5`. Check `uv run pytest plugins/gated-dev-simple-workflow/tests -q -k "skill or triggers or launch_units or wait or github or guidance or doc_links"`: 1813 passed. One sentence of section 3c was tightened while that run was going; `test_preflight_answers_skill.py`, `test_ticket_init_triggers.py` and `test_run_record_skill.py` were run again after it: 49 passed.
+- Step 7 (the stage agents): `b704a00`. Check `uv run pytest plugins/gated-dev-simple-workflow/tests -q -k "agent or no_named_mcp or hygiene or doc_links"`: 524 passed.
+- `uv run ruff check .`: passed. The test runs used `env -u TYPESAFE_API_KEY`. The plan's `## Verification` runs after the last task.
+
+Deviations from the plan: None.
+
+For the review: the bullet of the seven agents, taken word for word from the plan, says a `provisional: true` answer "was given while a ticket that this one depends on was not done". That is one of its two causes: the flag is also `true` when the result the answer belongs to was marked `provisional` (spec, "Provisional answers"). The rule the agent follows is the same for both.
+
+For task T5: `preflight_seed.py` is run by section 3c of `SKILL.md`, at the **Preflight answers** paragraph of kickoff step 6. A preflight warning is in `state.warnings`, so the PR body lists it under "Skipped checks" like the `guidance` and `maint` ones; the plan does not exclude it.
+
+## Guidance applied
+
+None
