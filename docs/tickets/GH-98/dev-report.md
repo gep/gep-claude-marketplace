@@ -140,3 +140,45 @@ Deviations from the plan: None.
 ## Guidance applied
 
 - G-dev-1
+
+## Steps done
+
+- Step 1 (config keys): `31cc74a`
+- Step 2 (flow state, dependency graph): `35d5c38`
+- Step 3 (candidates): `655ec33`
+- Step 4 (result, answers, store): `8adb3cb`
+- Step 5 (scope check): `acf5352`
+- Step 6 (flow commands): `1f2e3c7`
+- Step 7 (agent `ticket-preflight`): `08ba6b7`, `4addb02`
+- Step 8 (driver skill): `3dba4a5`
+- Step 9 (`config.md`, `flow.md`): `946d5c2`
+- Step 10 (README, history, `CLAUDE.md`): `17bc85a`, `18008d3`
+
+## Verification
+
+Run after step 10.
+
+| Command | Result |
+| --- | --- |
+| `env -u TYPESAFE_API_KEY uv run pytest` | 5210 passed, 1 skipped, 64 deselected, exit 0 (18.5 minutes). `18008d3` (one README sentence) was committed while it ran; the requirements, preflight and doc link tests were run again on it: 61 passed |
+| `uv run ruff check .` | All checks passed |
+| `claude plugin validate .` | Validation passed |
+| `jq . .claude-plugin/marketplace.json` | exit 0 |
+| `git diff origin/main -- plugins/*/.claude-plugin/plugin.json .claude-plugin/marketplace.json \| grep -E '^[+-].*"version"'` | **Prints six lines, the plan expects none.** `origin/main` moved after the branch was created (PR #105, then the release commit `2fce5ea`), so the two-dot diff shows the newer versions of the base. The same command with `origin/main...HEAD` prints nothing: this branch changes no version |
+
+## Deviations from the plan
+
+Deviations of the earlier tasks are in their sections above. Task T5:
+
+- The README says in the "Preflight checks" paragraph that not every failed check asks with the pass on, and in the diagram text that writes to the tracker (not all writes) stay in `/ticket`: both kept sentences would no longer be true.
+- `flow.md` also changes its first lines (`--preflight` prints no guidance hint), the judgement step of "Pick" (a settled ticket) and lists one limit the plan does not name (the cycle check of a GitHub flow).
+
+For the orchestrator and the reviewer:
+
+- **The base branch moved and the merge conflicts.** `git merge-tree` of `HEAD` and `origin/main` reports one conflict, in `skills/ticket-flow/SKILL.md`; the other shared files merge by themselves. Nothing was merged, and no test has run on the merged result.
+- **GH-102 meets this ticket in `GithubCandidates.sources`.** The base now holds back `plugin-feedback` issues without the label `accepted`. By reading the code, such an issue is not ready, so not eligible: no input file and no agent for it, and its title is empty. `sources` still keeps it in the listing (key with an empty title, also in `others`), while its docstring says it lists issues whose title may be shown. The merge may want `not self.issues.awaits_acceptance(issue)` in that filter.
+- `maintenance.md` (not a planned file) says that the CLAUDE.md review and the retrospective are triggered at the start of `/ticket-flow`; it does not name `--preflight`, which triggers neither.
+
+## Guidance applied
+
+- G-dev-1
