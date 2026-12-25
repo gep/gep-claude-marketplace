@@ -234,3 +234,140 @@ def test_launch_dry_run_takes_the_title_of_a_ticket_only_on_origin(repo):
     assert (result["plan"]["mode"], result["plan"]["title"]) == ("main-checkout", "T-1 \u00b7 Merged on GitHub")
     assert not (repo.tmp / "docs" / "tickets" / "T-1").exists()
     assert [c[0] for c in repo.calls].count("fetch") == 1  # the launcher reads what `candidates` fetched
+
+
+# --- accepted dependencies, run last, the tickets of the requirements pass ----
+
+
+def depend(repo, key, *others):
+    """A saved flow state in which the developer accepted "`key` needs `others`"."""
+    state = repo.state()
+    state.load()
+    state.dependencies[key] = {other: {"at": "2026-12-22T09:00:00Z", "reason": "same table"} for other in others}
+    state.save()
+    return state
+
+
+def reading(repo, parent="all", state=None):
+    project = TicketProject(repo.tmp, repo.git)
+    config = project.read_config()
+    candidates = FileCandidates(project, auto_merged=lambda key: key in repo.merged, origin=OriginTickets(project, config))
+    return candidates.sources(parent=parent, config=config, state=state or repo.state())
+
+
+def test_an_entry_says_whether_only_a_blocker_holds_it_back(repo):
+    repo.ticket("A")
+    repo.ticket("B", blockedBy=["A"])
+    repo.ticket("C", status="done", blockedBy=["A"])
+    repo.ticket("D", title=None, blockedBy=["A"])
+    repo.ticket("E")
+    repo.ticket("F")
+    repo.merged.add("F")
+    state = repo.state()
+    state.skip("E", "later")
+    state.save()
+    _, result = repo.cli("candidates", "--parent", "all")
+    flags = {t["key"]: (t["ready"], t["blocked"], t["done"], t["runLast"], t["acceptedBlockers"]) for t in result["tickets"]}
+    assert flags == {
+        "A": (True, False, False, False, []),
+        "B": (False, True, False, False, []),
+        "C": (False, False, True, False, []),
+        "D": (False, False, False, False, []),
+        "E": (False, False, False, False, []),
+        "F": (True, False, True, False, []),
+    }
+    assert all("text" not in t and "Body." not in str(t) for t in result["tickets"])
+
+
+@pytest.mark.parametrize("how", ["merged in the flow", "status: done", "auto-merged"])
+def test_an_accepted_dependency_holds_a_ticket_back_until_the_other_is_done(repo, how):
+    repo.ticket("A")
+    repo.ticket("B")
+    depend(repo, "B", "A")
+    _, result = repo.cli("candidates", "--parent", "all")
+    assert summary(result) == [("A", None), ("B", "blocked by A (not done; accepted dependency)")]
+    b = result["tickets"][1]
+    assert (b["blocked"], b["blockedBy"], b["acceptedBlockers"]) == (True, [], ["A"])
+    if how == "merged in the flow":
+        state = repo.state()
+        state.load()
+        state.add_launched("A", summary="s", reason="r")
+        state.tickets["A"]["status"] = "merged"
+        state.save()
+    elif how == "status: done":
+        repo.ticket("A", status="done")
+    else:
+        repo.merged.add("A")
+    _, result = repo.cli("candidates", "--parent", "all")
+    b = result["tickets"][1]
+    assert (b["ready"], b["reason"], b["acceptedBlockers"]) == (True, None, [])
+
+
+def test_a_declared_blocker_is_the_reason_before_an_accepted_one(repo):
+    repo.ticket("A")
+    repo.ticket("B", blockedBy=["Z"])
+    depend(repo, "B", "A")
+    _, result = repo.cli("candidates", "--parent", "all")
+    b = result["tickets"][1]
+    assert (b["reason"], b["blockedBy"], b["acceptedBlockers"]) == ("blocked by Z (no ticket file)", ["Z"], ["A"])
+
+
+def test_run_last_tickets_come_after_all_others(repo):
+    repo.ticket("A", rank=1)
+    repo.ticket("B", rank=2)
+    repo.ticket("C")
+    repo.ticket("D")
+    state = repo.state()
+    state.run_last = {"A": "2026-12-22T09:00:00Z", "C": "2026-12-22T09:00:00Z"}
+    state.save()
+    _, result = repo.cli("candidates", "--parent", "all")
+    assert result["ready"] == ["B", "D", "A", "C"]
+    assert [t["runLast"] for t in result["tickets"]] == [False, False, True, True]
+    assert [t.key for t in reading(repo, state=state)] == ["B", "D", "A", "C"]
+
+
+def test_the_requirements_tickets_of_a_file_flow(repo):
+    repo.ticket("A")
+    repo.ticket("B", blockedBy=["A"])
+    repo.ticket("C", blockedBy=["Z"])
+    repo.ticket("D")
+    repo.ticket("done", status="done")
+    repo.ticket("closed", status="Closed")
+    repo.ticket("launched")
+    repo.ticket("merged")
+    repo.ticket("aborted")
+    repo.ticket("skipped")
+    repo.ticket("foreign")
+    repo.ticket("branch")
+    repo.origin_ticket("origin", title="From GitHub")
+    repo.runs["foreign"] = "foreign/work"
+    repo.branches.append("branch/old-run")
+    state = depend(repo, "D", "A")
+    for key in ("launched", "merged", "aborted"):
+        state.add_launched(key, summary="s", reason="r")
+    state.tickets["merged"]["status"] = "merged"
+    state.tickets["aborted"]["status"] = "aborted"
+    state.skip("skipped", "later")
+    state.save()
+    repo.git("git", ["fetch", "origin", "main"])
+    tickets = {t.key: t for t in reading(repo, state=state)}
+    assert {key for key, t in tickets.items() if t.eligible} == {"A", "B", "C", "D", "origin"}
+    assert {key for key, t in tickets.items() if t.done} == {"done", "closed", "merged"}
+    assert {key: t.blocked_by for key, t in tickets.items() if t.blocked_by} == {"B": ["A"], "C": ["Z"]}
+    assert (tickets["origin"].title, tickets["origin"].text) == ("From GitHub", repo.text("From GitHub", {}))
+    assert tickets["A"].text == (repo.tmp / "docs" / "tickets" / "A" / "ticket.md").read_text()
+    assert len(tickets) == 13
+
+
+def test_a_named_parent_reads_only_its_own_tickets(repo):
+    repo.ticket("EPIC")
+    repo.ticket("T-1", parent="EPIC")
+    repo.ticket("T-2")
+    assert [t.key for t in reading(repo, parent="EPIC")] == ["T-1"]
+
+
+def test_an_unreadable_ticket_is_not_eligible(repo):
+    repo.ticket("T-1")
+    (repo.tmp / "docs" / "tickets" / "T-1" / "ticket.md").write_bytes(b"# caf\xe9\n")
+    [ticket] = reading(repo)
+    assert (ticket.title, ticket.text, ticket.eligible, ticket.done) == ("", "", False, False)

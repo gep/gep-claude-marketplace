@@ -125,6 +125,10 @@ class GithubFlowRepo:
         project = TicketProject(str(self.tmp), self.git)
         return GithubCandidates(project, self.issues()).list(flow_set=GithubFlowSet(name), config=project.read_config(), state=state or self.state(name))
 
+    def sources(self, name="GH-1", state=None):
+        project = TicketProject(str(self.tmp), self.git)
+        return GithubCandidates(project, self.issues()).sources(flow_set=GithubFlowSet(name), config=project.read_config(), state=state or self.state(name))
+
     def cli(self, *argv, clock: FlowClock | None = None):
         out: list[str] = []
         code = FlowCli.main(
