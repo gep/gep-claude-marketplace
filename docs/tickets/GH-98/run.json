@@ -1,0 +1,204 @@
+{
+  "version": 2,
+  "ticket": "GH-98",
+  "title": "[PF-2] Preflight requirements pass: one agent per ticket, one stop at the start",
+  "baseBranch": "main",
+  "startedAt": "2026-12-25T18:29:09Z",
+  "completedAt": "2026-12-25T20:57:25Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "godzilla",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T3",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T4",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T5",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 3,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 3,
+      "minor": 3,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 2,
+      "critical": 0,
+      "important": 1,
+      "minor": 5,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 3,
+      "critical": 0,
+      "important": 0,
+      "minor": 8,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 1,
+    "byStage": {
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-25T18:29:32Z",
+      "finishedAt": "2026-12-25T18:30:38Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-25T18:30:47Z",
+      "finishedAt": "2026-12-25T18:37:24Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-25T18:37:48Z",
+      "finishedAt": "2026-12-25T18:45:17Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-25T18:45:20Z",
+      "finishedAt": "2026-12-25T18:54:05Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-25T18:54:08Z",
+      "finishedAt": "2026-12-25T19:02:11Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 4,
+      "startedAt": "2026-12-25T19:02:14Z",
+      "finishedAt": "2026-12-25T19:09:26Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 5,
+      "startedAt": "2026-12-25T19:09:29Z",
+      "finishedAt": "2026-12-25T19:37:24Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-25T19:37:30Z",
+      "finishedAt": "2026-12-25T19:43:01Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 1,
+      "startedAt": "2026-12-25T19:43:05Z",
+      "finishedAt": "2026-12-25T20:03:01Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 2,
+      "startedAt": "2026-12-25T20:03:06Z",
+      "finishedAt": "2026-12-25T20:08:31Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 2,
+      "startedAt": "2026-12-25T20:08:35Z",
+      "finishedAt": "2026-12-25T20:34:44Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 3,
+      "startedAt": "2026-12-25T20:34:48Z",
+      "finishedAt": "2026-12-25T20:39:53Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "6e921f5bcead298dfa4ca05a9f0f6f3305420eb3",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-2",
+        "G-plan-3",
+        "G-plan-4"
+      ],
+      "dev": [
+        "G-dev-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.18.1"
+}
