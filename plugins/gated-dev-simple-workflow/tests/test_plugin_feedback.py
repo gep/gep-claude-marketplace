@@ -11,6 +11,7 @@ from gd_testkit import GD
 
 REPO = GD.parents[1]
 FORM = REPO / ".github" / "ISSUE_TEMPLATE" / "plugin-feedback.yml"
+PR_TEMPLATE = REPO / ".github" / "pull_request_template.md"
 
 # PF-6 builds an issue body and compares it with these fields: (id, type, label), in the order of the form.
 FIELDS = [
@@ -110,3 +111,14 @@ def test_the_placeholders_name_no_real_version(form):
     fields = {form.value(e, "id"): e for e in form.fields()}
     assert form.value(fields["pattern-slug"], "placeholder") == "plan/repeated-question"
     assert form.value(fields["plugin-version"], "placeholder") == "X.Y.Z"
+
+
+def test_the_pull_request_template_asks_the_three_questions_for_a_plugin_change():
+    text = PR_TEMPLATE.read_text(encoding="utf-8")
+    assert "## For a change to a plugin" in text
+    assert "Delete this section when nothing under `plugins/` changes" in text
+    assert re.findall(r"^### \d\. (.+)$", text.partition("## For a change to a plugin")[2], re.MULTILINE) == [
+        "Why is this not project guidance or config?",
+        "What is the evidence: which feedback issues, and how many projects?",
+        "Do the public repo hygiene rules of `CLAUDE.md` hold, and does `uv run pytest` pass?",
+    ]
