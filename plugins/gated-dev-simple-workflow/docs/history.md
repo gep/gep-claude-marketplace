@@ -1039,7 +1039,10 @@ first launch, and what was found is asked in one sitting. Decisions:
 - **A scope failure refuses the whole batch:** its agents run at the same time,
   so the culprit is unknown. A changed file of the pass is deleted, because the
   new fingerprint would accept it, and a ticket of a later batch whose input file
-  changed is refused too, so a rewritten input leads to no accepted result.
+  changed is refused too, so a rewritten input leads to no accepted result. An
+  agent can also write to the fingerprint and the flow state, so a scope check
+  that cannot run counts as failed: `collect` deletes every file of the pass and
+  asks for a check of the checkout and the git hooks.
 - **Answers are matched by the question's text** (human work by its set of
   `what`), so a new reading of the same ticket text asks about what is new or
   reworded.

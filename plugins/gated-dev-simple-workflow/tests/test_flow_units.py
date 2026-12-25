@@ -90,6 +90,8 @@ def test_round_trip_of_the_requirements_fields(tmp_path):
         {"requirements": {"tickets": {"K-1": "x"}}},
         {"requirements": {"tickets": {"K-1": {"blockedBy": "K-2"}}}},
         {"requirements": {"tickets": {"K-1": {"blockedBy": [2]}}}},
+        {"requirements": {"tickets": {"K-1": {}}}},
+        {"requirements": {"tickets": {"K-1": {"title": "x", "blockedBy": [], "hash": "a", "eligible": 1, "done": False}}}},
         {"requirements": {"failed": []}},
         {"requirements": {"failed": {"K-1": "no-result"}}},
     ],

@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from gated_dev.flow.flow_cli import FlowCli
+from gated_dev.flow_error import FlowError
 from gated_dev.launch.ticket_launcher import TicketLauncher
+from gated_dev.launch_error import LaunchError
 from gated_dev.process_runner import ProcessRunner
 from gated_dev.requirements.requirements_store import RequirementsStore
 from gd_testkit.file_flow_repo import FileFlowRepo
@@ -361,6 +363,113 @@ def test_collect_without_a_fingerprint_accepts_nothing(repo):
     store(repo).scope_path("all").unlink()
     assert "fingerprint" in refused(repo, "collect", "K-1")
     assert requirements(repo, "--dry-run")["cached"] == []
+
+
+def reread(repo):
+    """K-1 waits for a result again; K-2 and K-3 have accepted ones."""
+    read_all(repo, K_3={"needs": ["vpn"]})
+    repo.ticket("K-1", "Do more")
+    assert keys(requirements(repo)["read"]) == ["K-1"]
+
+
+def forge(repo, key):
+    """The stored result of `key`, rewritten by the agent of another ticket; it keeps the stamps and the hash."""
+    path = store(repo).result_path(key)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "needs": []}))
+
+
+def pass_files(repo):
+    return [path for path in store(repo).directory.rglob("*") if path.is_file()]
+
+
+@pytest.mark.parametrize("junk", ["", "{", "[]", "null", '{"a": 1}'])
+def test_an_agent_that_breaks_the_fingerprint_does_not_hide_what_it_changed(repo, junk):
+    reread(repo)
+    write(repo, "K-1")
+    forge(repo, "K-3")
+    store(repo).scope_path("all").write_text(junk)
+    message = refused(repo, "collect", "K-1")
+    for needle in ("no usable fingerprint", "check the main checkout and the config and hooks of its git dir", "was deleted"):
+        assert needle in message
+    assert pass_files(repo) == []
+    line = requirements(repo)
+    assert (keys(line["read"]), line["cached"]) == (["K-1", "K-2", "K-3"], [])
+
+
+def test_a_scope_check_that_cannot_run_is_a_scope_failure(repo, monkeypatch):
+    reread(repo)
+    write(repo, "K-1")
+    forge(repo, "K-3")
+    git = repo.git
+
+    def broken(file, argv):
+        if "status" in argv:
+            raise LaunchError("git failed: fatal: bad config value")
+        return git(file, argv)
+
+    monkeypatch.setattr(repo, "git", broken)
+    message = refused(repo, "collect", "K-1")
+    assert "bad config value" in message and "check the main checkout" in message
+    assert pass_files(repo) == []
+
+
+@pytest.mark.parametrize("fields", [{"requirements": {}}, {"requirements": {"tickets": {"K-1": {}}}}, {"version": 99}, None])
+def test_an_agent_that_rewrites_the_flow_state_does_not_keep_a_forged_result(repo, fields):
+    reread(repo)
+    state = repo.state().path
+    saved = state.read_text()
+    write(repo, "K-1")
+    forge(repo, "K-3")
+    state.write_text("{" if fields is None else json.dumps({**json.loads(saved), **fields}))
+    refused(repo, "collect", "K-1")
+    assert not store(repo).result_path("K-3").exists()
+    state.write_text(saved)
+    assert "K-3" in keys(requirements(repo)["read"])
+
+
+def test_a_file_below_the_own_result_path_does_not_stop_the_clean_up(repo):
+    reread(repo)
+    store(repo).result_path("K-1").mkdir()
+    (store(repo).result_path("K-1") / "x.json").write_text("{}")
+    forge(repo, "K-3")
+    line = flow(repo, "collect", "K-1")
+    assert line["scope"] == [f".git/gated-dev/flow/preflight/{name}" for name in ("K-1.json/x.json", "K-3.json")]
+    assert (line["accepted"], keys(line["refused"])) == ([], ["K-1"])
+    assert not store(repo).result_path("K-1").exists() and not store(repo).result_path("K-3").exists()
+    line = requirements(repo)
+    assert (keys(line["read"]), line["cached"]) == (["K-1", "K-3"], ["K-2"])
+    for key in ("K-1", "K-3"):
+        write(repo, key)
+    assert flow(repo, "collect", "K-1", "K-3")["accepted"] == ["K-1", "K-3"]
+
+
+def test_a_directory_in_the_place_of_an_input_file_does_not_block_the_next_listing(repo):
+    reread(repo)
+    write(repo, "K-1")
+    store(repo).input_path("K-2").mkdir()
+    (store(repo).input_path("K-2") / "x.json").write_text("{}")
+    flow(repo, "collect", "K-1")
+    repo.ticket("K-2", "Another table")
+    assert keys(requirements(repo)["read"]) == ["K-1", "K-2"]
+    assert store(repo).input_path("K-2").is_file()
+
+
+def test_a_refused_result_that_cannot_be_deleted_does_not_count(repo, monkeypatch):
+    reread(repo)
+    write(repo, "K-1", acceptedAt="2026-12-25T10:00:00Z", checks=[])
+    forge(repo, "K-3")
+    remove, stuck = RequirementsStore.remove, store(repo).result_path("K-1")
+
+    def failing(self, path):
+        if path == stuck:
+            raise FlowError(f"cannot delete {path}")
+        remove(self, path)
+
+    monkeypatch.setattr(RequirementsStore, "remove", failing)
+    assert f"cannot delete {stuck}" in refused(repo, "collect", "K-1")
+    assert not store(repo).result_path("K-3").exists()
+    line = requirements(repo, "--dry-run")
+    assert (keys(line["read"]), line["cached"]) == (["K-1", "K-3"], ["K-2"])
 
 
 def test_a_result_is_provisional_while_the_ticket_waits_for_another(repo):

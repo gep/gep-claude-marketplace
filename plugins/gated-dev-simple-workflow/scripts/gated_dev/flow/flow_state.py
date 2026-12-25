@@ -150,8 +150,14 @@ class FlowState:
         for part in (value.get("tickets", {}), value.get("failed", {})):
             if not isinstance(part, dict) or not all(isinstance(entry, dict) for entry in part.values()):
                 return False
-        blockers = [entry.get("blockedBy", []) for entry in value.get("tickets", {}).values()]
-        return all(isinstance(keys, list) and all(isinstance(key, str) for key in keys) for keys in blockers)
+        return all(self._is_listed_ticket(entry) for entry in value.get("tickets", {}).values())
+
+    def _is_listed_ticket(self, entry: dict) -> bool:
+        keys = entry.get("blockedBy")
+        if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
+            return False
+        flags = (entry.get("eligible"), entry.get("done"))
+        return "title" in entry and isinstance(entry.get("hash"), str) and all(isinstance(flag, bool) for flag in flags)
 
     def to_dict(self) -> dict:
         return {

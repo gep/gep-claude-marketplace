@@ -25,8 +25,8 @@ class RequirementsPass:
     """The pass of the flow `state`, which the caller has loaded and, for anything but a dry run, locked.
 
     It starts no agent and asks nothing: the driver session does, between `list`, `collect` and `answer`. The flow state is
-    written before the files of the pass, so that after a crash a ticket is read, or an item asked, once more. The
-    fingerprint of the scope check is written last, because it covers both.
+    written before the files of the pass, so that after a crash a ticket is read, or an item asked, once more; only files the
+    scope check reports are deleted before that. The fingerprint of the scope check is written last, because it covers both.
     """
 
     NOTHING: ClassVar[dict[str, Any]] = {
@@ -104,10 +104,7 @@ class RequirementsPass:
 
     def _prepare(self, tickets: Sequence[RequirementsTicket], read: Sequence[str], *, stale: set[str], commit: str) -> None:
         """The input files of the tickets in `read`. Their old results go first, so a result found later is new."""
-        for key in read:
-            self.store.remove(self.store.result_path(key))
-        for key in stale:
-            self.store.remove(self.store.input_path(key))
+        self.store.remove_all([*map(self.store.result_path, read), *map(self.store.input_path, stale)])
         for ticket in tickets:
             if ticket.key in read:
                 self.store.write(
@@ -147,6 +144,9 @@ class RequirementsPass:
         stay as they are, except for the files of the pass: nobody checked what is in them now, and the new fingerprint would
         make them the baseline, so they are deleted. A ticket whose result is gone is read again, one whose answers are gone is
         asked again, and one of a later batch whose input is gone is refused with this call: its agent must not start.
+
+        The agents can write to what this method reads, so the changed files go before the listing is used, and a scope check
+        that fails raises what `discard` returns. Any other error about the call itself changes nothing.
         """
         reasons = [self._failure(value) for value in failed]
         call = [*keys, *(key for key, _ in reasons)]
@@ -154,9 +154,20 @@ class RequirementsPass:
         for key in call:
             if call.count(key) > 1:
                 raise FlowError(f"{key} is given twice")
-            if key not in listed or not self.store.input_path(key).exists():
-                raise FlowError(f"{key} is not waiting for a result; run flow.py requirements first")
-        changed = self.scope.changed(self.store.read_or_none(self._fingerprint_path()), [self.store.result_path(key) for key in call])
+        absent = [key for key in call if key not in listed or not self.store.input_path(key).exists()]
+        not_waiting = FlowError(f"{absent[0]} is not waiting for a result; run flow.py requirements first") if absent else None
+        if not_waiting and not self._fingerprint_path().exists():  # no pass is open
+            raise not_waiting
+        try:
+            changed = self.scope.changed(self.store.read_or_none(self._fingerprint_path()), [self.store.result_path(key) for key in call])
+        except FlowError as error:
+            raise self.discard(error) from error
+        paths = [Path(self.project.root) / path for path in changed]
+        if not_waiting and self.state.path not in paths:
+            raise not_waiting
+        self.store.remove_all(entry for entry in map(self.store.entry, paths) if entry)
+        if not_waiting:
+            raise FlowError(f"{not_waiting}; files changed while the agents ran, the flow state too: {', '.join(changed)}")
         given = dict(reasons)
         accepted: dict[str, tuple[dict, Mapping]] = {}
         refused, messages = [], []
@@ -173,12 +184,11 @@ class RequirementsPass:
             else:
                 accepted[key] = (result, source)
                 messages += [{"key": key, "message": message} for message in dropped]
-        paths = [Path(self.project.root) / path for path in changed]
         for key, entry in listed.items():
             if key not in call and entry["eligible"] and self.store.input_path(key) in paths:
                 refused.append({"key": key, "reason": "its input file changed while the agents of another batch ran"})
         self._record(accepted, refused, listed)
-        self._store(accepted, refused, paths)
+        self._store(accepted, refused)
         return {
             "accepted": list(accepted),
             "refused": refused,
@@ -186,6 +196,15 @@ class RequirementsPass:
             "messages": messages,
             "open": self._with_items([self._open(key, result, listed) for key, (result, _) in accepted.items()]),
         }
+
+    def discard(self, error: Exception) -> FlowError:
+        """Deletes every file of the pass, because `error` leaves open what the agents changed. Returns the error to raise."""
+        message = f"{error}. So nothing tells what the agents changed: check the main checkout and the config and hooks of its git dir"
+        try:
+            self.store.clear()
+        except FlowError as left:
+            return FlowError(f"{message}. Not every stored result and answer could be deleted: {left}")
+        return FlowError(f"{message}. Every stored result and answer was deleted")
 
     def _failure(self, value: str) -> tuple[str, str]:
         found = self.FAILED_FORM.fullmatch(value)
@@ -211,13 +230,10 @@ class RequirementsPass:
                 self.state.run_last.pop(key, None)
         self.state.save()
 
-    def _store(self, accepted: Mapping[str, tuple[dict, Mapping]], refused: Sequence[Mapping[str, str]], changed: Sequence[Path]) -> None:
-        for entry in refused:
-            self.store.remove(self.store.result_path(entry["key"]))
-            self.store.remove(self.store.input_path(entry["key"]))
-        for path in changed:
-            if path.is_relative_to(self.store.directory):
-                self.store.remove(path)
+    def _store(self, accepted: Mapping[str, tuple[dict, Mapping]], refused: Sequence[Mapping[str, str]]) -> None:
+        """The input files go last: while one is there, a refused result that could not be deleted does not count."""
+        self.store.remove_all(self.store.result_path(entry["key"]) for entry in refused)
+        self.store.remove_all(self.store.input_path(entry["key"]) for entry in refused)
         for key, (result, source) in accepted.items():
             self.store.accept(key, result, at=self._now(), checks=source["checks"])
         self._take_fingerprint()

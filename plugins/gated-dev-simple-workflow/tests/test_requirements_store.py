@@ -113,6 +113,39 @@ def test_reading(store):
     assert not path.exists()
 
 
+def test_a_directory_in_the_place_of_a_file_is_deleted(store):
+    path = store.result_path("K-1")
+    path.mkdir(parents=True)
+    (path / "x.json").write_text("{}")
+    store.remove_all([path])
+    assert not path.exists()
+
+
+def test_a_failed_removal_stops_none_of_the_others(store):
+    first, last = store.result_path("K-1"), store.result_path("K-3")
+    for path in (first, last):
+        store.write(path, {})
+    with pytest.raises(FlowError, match="cannot delete"):
+        store.remove_all([first / "below", first, last])
+    assert not first.exists() and not last.exists()
+
+
+def test_clear_deletes_every_file(store):
+    for path in (store.result_path("K-1"), store.input_path("K-1"), store.answers_path("K-1"), store.scope_path("all")):
+        store.write(path, {})
+    store.clear()
+    store.clear()
+    assert not store.directory.exists()
+
+
+def test_the_entry_of_a_path(store, tmp_path):
+    assert store.entry(store.result_path("K-1") / "a" / "b") == store.result_path("K-1")
+    assert store.entry(store.input_path("K-1") / "a") == store.input_path("K-1")
+    assert store.entry(store.answers_path("K-1")) == store.answers_path("K-1")
+    assert store.entry(store.directory / "answers") == store.directory / "answers"
+    assert store.entry(tmp_path / "flow" / "all.json") is None
+
+
 def test_a_write_leaves_no_other_file(store):
     store.write(store.answers_path("K-1"), {"a": 1})
     assert [p.name for p in store.directory.rglob("*") if p.is_file()] == ["K-1.json"]

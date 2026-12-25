@@ -1,6 +1,7 @@
 """The files of the requirements pass, in the git common dir and never committed."""
 
-from collections.abc import Mapping, Sequence
+import shutil
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ class RequirementsStore:
     """
 
     STAMPS = ("acceptedAt", "checks")
+    FOLDERS = ("input", "answers", "scope")
 
     def __init__(self, flow_dir: str | Path) -> None:
         self.directory = Path(flow_dir) / "preflight"
@@ -58,6 +60,34 @@ class RequirementsStore:
             path.unlink(missing_ok=True)
         except OSError as error:
             raise FlowError(f"cannot delete {path}: {error}") from error
+
+    def remove_all(self, paths: Iterable[Path]) -> None:
+        """Deletes each of `paths`, a directory with its content: a file written below the path of a file makes it one.
+
+        A failure is raised after the last path, so that it stops none of the others.
+        """
+        errors: list[str] = []
+        for path in paths:
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, onexc=lambda function, name, error: errors.append(f"cannot delete {name}: {error}"))
+                continue
+            try:
+                self.remove(path)
+            except FlowError as error:
+                errors.append(str(error))
+        if errors:
+            raise FlowError("; ".join(errors))
+
+    def clear(self) -> None:
+        """Deletes every file of the pass, those of the other flows included."""
+        self.remove_all([self.directory])
+
+    def entry(self, path: Path) -> Path | None:
+        """The place of a file of the pass that `path` is or lies below, None for a path outside the pass."""
+        if not path.is_relative_to(self.directory):
+            return None
+        parts = path.relative_to(self.directory).parts
+        return self.directory.joinpath(*parts[: 2 if parts[0] in self.FOLDERS else 1])
 
     def accept(self, key: str, result: Mapping[str, Any], *, at: str, checks: Sequence[str]) -> None:
         """Stamps `result` (`RequirementsResult.trimmed`) with the time and the declared check names, then drops the input file."""

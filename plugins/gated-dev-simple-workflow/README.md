@@ -435,7 +435,7 @@ ticket runs, whose spec and plan stages still ask their own questions.
 With the pass on, a failed built-in check still asks before each launch. A
 failed check of your own asks before a launch when the ticket needs it, has no
 result or was read before the check was declared. A result is kept while the ticket text is
-unchanged, so a later start reads the tickets that have none for their current
+unchanged, unless the scope check after a batch deletes it, so a later start reads the tickets that have none for their current
 text, and `--refresh-preflight` reads every eligible ticket again.
 `/ticket-flow PARENT --preflight` runs the checks, the pass and the sitting and
 launches nothing: no ticket and no maintenance session, and it asks about no

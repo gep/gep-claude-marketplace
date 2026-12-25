@@ -603,8 +603,16 @@ class FlowCli:
 
     def _collect(self, state: FlowState, project: TicketProject, config: Mapping, opts: Mapping) -> int:
         """Accepts or refuses the results of one batch of agents; a refusal is no failure of the command."""
-        with state.transaction():
-            collected = RequirementsPass(project, config, state).collect(opts["keys"], opts["failed"])
+        requirements = RequirementsPass(project, config, state)
+        state.acquire()
+        try:
+            try:
+                state.load()
+            except (FlowError, RecursionError) as error:  # it was readable when the agents started
+                raise requirements.discard(error) from error
+            collected = requirements.collect(opts["keys"], opts["failed"])
+        finally:
+            state.release()
         self._emit({"command": "collect", "parent": state.parent, **collected})
         return 0
 

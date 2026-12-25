@@ -148,6 +148,15 @@ def test_flow_md_says_which_files_a_failed_scope_check_deletes():
         assert needle in limits, needle
 
 
+def test_flow_md_says_what_happens_when_the_scope_check_cannot_run():
+    section = _flat(_section(FLOW, "Requirements pass"))
+    for needle in ("no usable fingerprint", "deletes every file of the pass", "check the main checkout and the config and hooks of its git dir"):
+        assert needle in section, needle
+    limits = _flat(_section(FLOW, "Known limits"))
+    for needle in ("When no `collect` gets as far as the scope check", "delete `gated-dev/flow/preflight/`"):
+        assert needle in limits, needle
+
+
 def test_flow_md_names_the_limits_of_the_pass():
     limits = _flat(_section(FLOW, "Known limits"))
     for needle in ("scope check", "git-ignored", "outside the checkout", "other worktrees", "submodule", "`.claude/settings.local.json`",
