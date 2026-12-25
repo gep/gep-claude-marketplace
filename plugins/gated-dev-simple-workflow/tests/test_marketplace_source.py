@@ -138,7 +138,7 @@ def test_a_plugin_root_reached_through_a_link_counts(records, tmp_path):
         None,
         {"other-plugin@market": [{"installPath": "relative/path"}]},
         {f"{PLUGIN}@market": []},
-        {f"{PLUGIN}@market": [{"version": "1.1.0"}, {"installPath": ""}, {"installPath": 5}, None]},
+        {f"{PLUGIN}@market": [{"scope": "user"}, {"installPath": ""}, {"installPath": 5}, None]},
         {PLUGIN: [{"installPath": "relative/path"}]},
     ],
 )
