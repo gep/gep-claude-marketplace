@@ -1,9 +1,12 @@
 """The results the driver session reports after a preflight pass."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from gated_dev.flow_error import FlowError
+from gated_dev.launch.check_name import CheckName
+from gated_dev.launch.preflight_config import PreflightConfig
 
 
 class PreflightResults:
@@ -34,6 +37,21 @@ class PreflightResults:
             if code != 0:
                 failed.append({**check, "reason": reasons[outcome] if code is None else f"exit code {code}"})
         return failed
+
+    def stops(self, result: Mapping[str, Any] | None) -> list[str]:
+        """The names of the failed checks that stop a ticket with the requirements result `result`.
+
+        Without a result every one of them does. With one, a built-in check does, and a declared one that the ticket needs or
+        that was declared after the ticket was read, so that nobody judged it.
+        """
+        failed = [check["name"] for check in self.failed()]
+        if result is None:
+            return failed
+        judged = self._folded(result["checks"]) - self._folded(PreflightConfig.BUILT_IN) - self._folded(result["needs"])
+        return [name for name in failed if CheckName(name).folded not in judged]
+
+    def _folded(self, names: Sequence[str]) -> set[str]:
+        return {CheckName(name).folded for name in names}
 
     def _code(self, outcome: str) -> int | None:
         return int(outcome) if outcome.isdigit() else None

@@ -20,6 +20,7 @@ class GithubFlowRepo:
     CLOCK = datetime(2026, 12, 22, 9, 0, 0, tzinfo=UTC)
     REPO = "acme/web"
     HOST = "github.com"
+    HEAD = "0123abc"
 
     def __init__(self, tmp_path, *, tracker=None, **config):
         self.tmp = tmp_path
@@ -97,6 +98,10 @@ class GithubFlowRepo:
     def git(self, file, argv):
         if argv[-1] == "--git-common-dir":
             return CompletedRun(f"{self.tmp / '.git'}\n", "")
+        if "rev-parse" in argv:  # HEAD, and origin/main as last fetched
+            return CompletedRun(f"{self.HEAD}\n", "")
+        if "status" in argv:
+            return CompletedRun("", "")
         if "get-url" in argv:
             return CompletedRun(f"{self.origin}\n", "")
         if "for-each-ref" in argv:
@@ -124,6 +129,10 @@ class GithubFlowRepo:
     def candidates(self, name="GH-1", state=None):
         project = TicketProject(str(self.tmp), self.git)
         return GithubCandidates(project, self.issues()).list(flow_set=GithubFlowSet(name), config=project.read_config(), state=state or self.state(name))
+
+    def sources(self, name="GH-1", state=None):
+        project = TicketProject(str(self.tmp), self.git)
+        return GithubCandidates(project, self.issues()).sources(flow_set=GithubFlowSet(name), config=project.read_config(), state=state or self.state(name))
 
     def cli(self, *argv, clock: FlowClock | None = None):
         out: list[str] = []

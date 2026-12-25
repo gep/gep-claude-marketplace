@@ -54,6 +54,55 @@ def test_round_trip(tmp_path):
     assert again.picks == [{"at": "2026-11-22T09:00:00Z", "key": None, "reason": "PROJ-103 blocked by PROJ-101"}]
 
 
+def test_round_trip_of_the_requirements_fields(tmp_path):
+    at = "2026-11-22T09:00:00Z"
+    state = new_state(tmp_path)
+    state.run_last = {"PROJ-102": at}
+    state.dependencies = {"PROJ-103": {"PROJ-101": {"at": at, "reason": "same table"}}}
+    state.requirements = {
+        "at": at,
+        "tickets": {"PROJ-101": {"title": "Export", "blockedBy": ["PROJ-9"], "hash": "a" * 64, "eligible": True, "done": False}},
+        "failed": {"PROJ-102": {"hash": "b" * 64, "reason": "no-result", "at": at}},
+    }
+    state.save()
+    saved = json.loads(state.path.read_text())
+    assert (saved["version"], saved["runLast"], saved["dependencies"]) == (1, state.run_last, state.dependencies)
+    assert saved["requirements"] == state.requirements
+    again = new_state(tmp_path)
+    assert again.load() is True
+    assert (again.run_last, again.dependencies, again.requirements) == (state.run_last, state.dependencies, state.requirements)
+    assert again.to_dict() == state.to_dict()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"runLast": []},
+        {"runLast": None},
+        {"runLast": {"K-1": 5}},
+        {"dependencies": []},
+        {"dependencies": {"K-1": ["K-2"]}},
+        {"dependencies": {"K-1": {"K-2": "yes"}}},
+        {"requirements": []},
+        {"requirements": None},
+        {"requirements": {"at": 5}},
+        {"requirements": {"tickets": []}},
+        {"requirements": {"tickets": {"K-1": "x"}}},
+        {"requirements": {"tickets": {"K-1": {"blockedBy": "K-2"}}}},
+        {"requirements": {"tickets": {"K-1": {"blockedBy": [2]}}}},
+        {"requirements": {"tickets": {"K-1": {}}}},
+        {"requirements": {"tickets": {"K-1": {"title": "x", "blockedBy": [], "hash": "a", "eligible": 1, "done": False}}}},
+        {"requirements": {"failed": []}},
+        {"requirements": {"failed": {"K-1": "no-result"}}},
+    ],
+)
+def test_a_wrongly_typed_requirements_field_is_refused(tmp_path, extra):
+    (tmp_path / "flow").mkdir()
+    (tmp_path / "flow" / "PROJ-100.json").write_text(json.dumps({"version": 1, "parent": "PROJ-100", **extra}))
+    with pytest.raises(FlowError, match=f"invalid {next(iter(extra))}"):
+        new_state(tmp_path).load()
+
+
 def test_new_flow_has_nothing_to_load(tmp_path):
     state = new_state(tmp_path)
     assert state.load() is False
@@ -123,6 +172,7 @@ def test_a_state_file_without_the_new_fields_loads(tmp_path, status, idle_report
     assert state.load() is True
     assert (state.seen, state.idle_reported) == ({}, idle_reported)
     assert state.preflight == []
+    assert (state.run_last, state.dependencies, state.requirements) == ({}, {}, {})
 
 
 def test_idle_is_reported_for_a_new_flow_until_something_is_launched(tmp_path):

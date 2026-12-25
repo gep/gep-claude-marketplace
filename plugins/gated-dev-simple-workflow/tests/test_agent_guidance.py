@@ -28,8 +28,10 @@ def _section(text: str, heading: str) -> str:
 
 def test_agent_files_are_the_guidance_agents():
     """Every stage agent takes project guidance; maintenance agents (`claude-md-steward`, `ticket-retrospective`,
-    `ticket-bootstrap`) take none: the last two write guidance, they do not read it as PROJECT_GUIDANCE."""
-    assert sorted(path.stem for path in AGENTS.glob("ticket-*.md")) == sorted([*NAMES, "ticket-retrospective", "ticket-bootstrap"])
+    `ticket-bootstrap`) take none: the last two write guidance, they do not read it as PROJECT_GUIDANCE. `ticket-preflight`, the
+    agent of the requirements pass of /ticket-flow, is no stage of a ticket run and takes none either."""
+    others = ["ticket-retrospective", "ticket-bootstrap", "ticket-preflight"]
+    assert sorted(path.stem for path in AGENTS.glob("ticket-*.md")) == sorted([*NAMES, *others])
 
 
 @pytest.mark.parametrize("name", NAMES)

@@ -26,6 +26,7 @@
     "devWorkhorse": "sonnet",
     "devPawn": "haiku",
     "preflightChecks": "haiku",
+    "preflight": "opus",
     "retro": "opus",
     "claudeMd": "sonnet",
     "bootstrap": "opus"
@@ -53,7 +54,7 @@
     "autoApprove": false
   },
   "tracker": null,
-  "flow": { "preflight": { "mode": "checks", "timeoutSeconds": 30, "checks": [] } },
+  "flow": { "preflight": { "mode": "checks", "timeoutSeconds": 30, "parallel": 3, "checks": [] } },
   "retro": { "enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14 },
   "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
   "bootstrap": { "prs": 30 },

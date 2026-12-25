@@ -1062,3 +1062,36 @@ Decisions:
 - **Earlier reports are not checked again;** the check reads the report of the
   run.
 - **Nothing is sent:** this change only records the notes.
+
+### Requirements pass (December 2026)
+
+A flow runs for hours or days, and each ticket run asks its own questions when
+its spec or plan stage reaches them, so the developer is interrupted again and
+again. With `flow.preflight.mode: "full"` the open tickets are read before the
+first launch, and what was found is asked in one sitting. Decisions:
+
+- **The CLI decides, the agent reads.** Which tickets are read, the hash of
+  their text, the scope check, the check of a result and its acceptance are code
+  (`scripts/gated_dev/requirements/`). The `ticket-preflight` agent reads the
+  repository and one input file and writes one result file; it has no shell, no
+  MCP tool and no subagent. The driver starts the agents and asks.
+- **Ticket text goes to the agent in a file,** not in its prompt. An issue by an
+  untrusted author is not listed, so its text reaches no agent.
+- **A result is untrusted until `collect` accepted it.** `collect` stamps it and
+  removes the input file; a result without the stamps, or with its input file
+  still there, is no result, so stamps an agent wrote itself do not count.
+- **A scope failure refuses the whole batch:** its agents run at the same time,
+  so the culprit is unknown. A changed file of the pass is deleted, because the
+  new fingerprint would accept it, and a ticket of a later batch whose input file
+  changed is refused too, so a rewritten input leads to no accepted result. An
+  agent can also write to the fingerprint and the flow state, so a scope check
+  that cannot run counts as failed: `collect` deletes every file of the pass and
+  asks for a check of the checkout and the git hooks.
+- **Answers are matched by the question's text** (human work by its set of
+  `what`), so a new reading of the same ticket text asks about what is new or
+  reworded.
+- **Effects are per flow.** Human work and dependencies are answered for each
+  flow, because their effect is in that flow's state.
+- **A failed reading is not repeated before each launch,** only at the next
+  start, so that a ticket that fails does not start an agent before every launch.
+- **The answers are not passed to the ticket runs yet.**
