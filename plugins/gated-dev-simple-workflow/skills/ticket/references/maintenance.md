@@ -545,7 +545,8 @@ The session:
    from git (the stage times, tokens and `guidance.applied` of version 2 run
    records, `outcomes.json` as `OUTCOMES` and `audit.md` as `AUDIT`), writes
    `<workflowDir>/retro/retro-<n>.md` (sections `Window`, `Numbers`, `Patterns`, `Effect of earlier rules`, `Changes`, `Scaffolding`, `Config proposals`, `Notes for the
-   CLAUDE.md review`, `Not changed`) and edits only the files in
+   CLAUDE.md review`, `Notes for the plugin`, `Not changed`) and edits only the
+   files in
    `<workflowDir>/guidance/` and `<workflowDir>/config-proposals.json`, never
    the config. `(manual)` rules are never edited; changes to them are proposals
    in the report. Settings that only the developer may change go to
@@ -554,6 +555,10 @@ The session:
    (`_None._` without one). Nothing is switched off; a config change goes only
    through the config proposals, and a suggestion they refuse (lowering a mode,
    dropping a stage or tier) stays in that section.
+   `## Notes for the plugin` holds what only a change of the shipped plugin
+   solves (`None` without one). The notes stay in the project's report: the PR
+   body leaves them out, and the plugin has no step that sends them anywhere
+   else.
 3. **Check.** `guidance.py check --retro --corpus FILE --report PATH` compares
    the worktree with its merge base on `origin/<base>` and fails on a change
    outside the report, the log, the guidance files and
@@ -564,8 +569,11 @@ The session:
    outside the corpus or with forbidden wording (skipping a check, answering a
    stop point, getting around the gate, changing the final line, widening the
    scope, lowering a mode, removing a check, naming a model; the list catches
-   obvious wording only). One retry with the output; then **Deliver the report
-   only** (without the guidance files and the proposals file) or **Abort**.
+   obvious wording only). It also fails on a report that is not UTF-8 text,
+   lacks its `## Notes for the plugin` section or has an incomplete note in it
+   ([guidance.md](guidance.md#guidancepy-check---retro)). One retry with the
+   output; then **Deliver the report only** (without the guidance files and the
+   proposals file) or **Abort**.
 4. **Record and commit.** `maint.py record --kind retro`, then one commit
    `docs(retro): retrospective <n>` with the report, the log, the guidance
    files and the proposals file, by explicit paths.

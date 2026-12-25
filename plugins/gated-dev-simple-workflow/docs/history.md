@@ -1018,3 +1018,22 @@ run hit it. Whether a login is live is a fact a command can answer. Decisions:
 - **The flow CLI stores no output,** only the name, the exit code and the time
   of each check.
 - **No login by the plugin:** it never logs in. `fix` is text for the developer.
+
+### Notes for the plugin (December 2026)
+
+A retrospective may change guidance and propose config values, not the part the
+plugin ships. What only a change of that part can solve ended in `## Not
+changed` or nowhere. The report now has a section `## Notes for the plugin`.
+Decisions:
+
+- **A fixed format that `guidance.py check --retro` checks,** because a later
+  step is to read the notes.
+- **The ticket keys stand in the `Evidence:` line,** so the text of a note can
+  leave the project without them.
+- **Neutral wording is a rule of the agent, not a check:** `PluginNotes` reads
+  the form only.
+- **A line the format does not know is a problem,** so a note that passes the
+  check holds nothing beside its parts.
+- **Earlier reports are not checked again;** the check reads the report of the
+  run.
+- **Nothing is sent:** this change only records the notes.
