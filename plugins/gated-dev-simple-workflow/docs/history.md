@@ -915,6 +915,11 @@ no newer `gh` and no GitHub MCP server is needed. Recorded decisions:
 - **Trusted authors in the flow.** `/ticket-flow` picks only issues opened by
   an owner, member or collaborator. `/ticket GH-<n>` started by hand runs any
   issue, because a person chose it.
+- **Accepted feedback in the flow.** The text of an issue labelled
+  `plugin-feedback` comes from an agent in another project, and a trusted author
+  may have filed it, so `/ticket-flow` also requires the label `accepted`, which
+  a maintainer adds. The rule is built in and fixed, because the flow config is
+  local to a clone; it is checked in the hard filter and again at launch.
 
 The set, its order, the hard filter and the author rule are code
 (`gated_dev/flow/`), tested with a fake `gh`: the rule that keeps outside text
@@ -998,6 +1003,26 @@ decisions:
   would also stop the PR watcher and the flow wait.
 - **`finishedAt` of a stage run is the time of the result,** not of the call's
   return.
+
+### Preflight checks (December 2026)
+
+A flow runs for hours or days, and an expired login was found only when a ticket
+run hit it. Whether a login is live is a fact a command can answer. Decisions:
+
+- **A dedicated agent runs the commands,** `preflight-checker`, on a small
+  model (`models.preflightChecks`, `haiku`): the work is mechanical and its
+  output stays out of the driver's context. The first version of this change had
+  the driver session run them; review of the PR asked for an agent of their own.
+  Each command is still a call of its own, so the approval gate and the
+  permission rules see each exact command. The driver keeps the list, the
+  record and the question, runs no check itself, and does not give the agent
+  `fix`. `flow.py preflight` lists and records the checks and runs none.
+- **Push access is read from GitHub,** from the permission of the `gh` account,
+  not by `git push --dry-run`, which runs local hooks and is likely to raise a
+  gate prompt at every launch.
+- **The flow CLI stores no output,** only the name, the exit code and the time
+  of each check.
+- **No login by the plugin:** it never logs in. `fix` is text for the developer.
 
 ### Allow-list hygiene test (December 2026)
 

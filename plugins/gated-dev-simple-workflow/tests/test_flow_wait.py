@@ -641,6 +641,9 @@ def test_flow_settings_come_from_the_config_and_flags_win(repo, cli):
         (["launch", "--parent", "PROJ-100", "PROJ-1", "--max", "1.5"], "max must be"),
         (["wait", "--parent", "PROJ-100", "--poll-seconds", "5"], "pollSeconds must be"),
         (["wait", "--parent", "PROJ-100", "--stale-hours", "abc"], "must be a number"),
+        (["preflight", "--parent", "PROJ-100", "PROJ-1"], "takes no ticket key"),
+        (["preflight", "--parent", "PROJ-100", "--max", "2"], "does not apply"),
+        (["status", "--parent", "PROJ-100", "--result", "x"], "does not apply"),
     ],
 )
 def test_usage_errors_exit_2_with_a_clear_message(repo, cli, argv, message):

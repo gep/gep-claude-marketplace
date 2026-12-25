@@ -165,8 +165,21 @@ def test_the_design_history_records_the_github_tracker_without_a_version():
     assert found
     notes = README.flat(found.group(1))
     for needle in ("Native status only", "Native relations only", "Three flow sets", "Trusted comments",
-                   "Trusted titles of related issues", "Trusted authors", "are code", "manual acceptance"):  # fmt: skip
+                   "Trusted titles of related issues", "Trusted authors", "Accepted feedback in the flow", "are code",
+                   "manual acceptance"):  # fmt: skip
         assert needle in notes, needle
+
+
+def test_config_readme_and_history_name_both_feedback_labels():
+    history = HISTORY.read_text(encoding="utf-8").split("### GitHub tracker (December 2026)", 1)[1].split("\n### ", 1)[0]
+    texts = {
+        "config.md": CONFIG.flat(CONFIG.section("Tracker: GitHub")),
+        "README.md": README.flat(README.section("Running a whole parent").split("**GitHub flow.**", 1)[1]),
+        "history.md": README.flat(history),
+    }
+    for name, text in texts.items():
+        assert "`plugin-feedback`" in text and "`accepted`" in text, name
+    assert "no config key turns that off" in texts["config.md"]
 
 
 def test_manifests_name_github_issues_and_the_flow_sets():

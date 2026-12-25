@@ -6,6 +6,7 @@
     flow.py skip   --parent P KEY [--reason TEXT]
     flow.py retry  --parent P KEY
     flow.py pass   --parent P KEY... [--reason TEXT]
+    flow.py preflight --parent P [--result 'OUTCOME NAME']...
     flow.py wait   --parent P [--watch] [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
 
 P names the set: a Jira parent; with a GitHub tracker GH-<n> (the sub-issues of an issue), milestone:<title> or
@@ -34,6 +35,8 @@ from gated_dev.flow.flow_waiter import FlowWaiter
 from gated_dev.flow.github_candidates import GithubCandidates
 from gated_dev.flow.github_flow_set import GithubFlowSet
 from gated_dev.flow.github_issues import GithubIssues
+from gated_dev.flow.preflight_checks import PreflightChecks
+from gated_dev.flow.preflight_results import PreflightResults
 from gated_dev.flow.source_watch import SourceWatch
 from gated_dev.flow_error import FlowError
 from gated_dev.launch.origin_tickets import OriginTickets
@@ -48,7 +51,7 @@ from gated_dev.watch.pr_client import PrClient
 class FlowCli:
     """Parses the arguments and runs one flow command."""
 
-    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "pass", "wait")
+    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "pass", "wait", "preflight")
     DEFAULTS: ClassVar[dict[str, float]] = {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10, "sourcePollSeconds": 300}
     """Used when the config file has no `flow` section (or no such key)."""
     LIMITS: ClassVar[dict[str, tuple[float, float]]] = {"max": (1, 10), "pollSeconds": (15, 3600)}
@@ -59,6 +62,7 @@ class FlowCli:
         "--reason": "reason",
         "--mode": "mode",
         "--candidate": "candidates",
+        "--result": "results",
         "--poll-seconds": "pollSeconds",
         "--stale-hours": "staleHours",
         "--lost-watch-minutes": "lostWatchMinutes",
@@ -72,6 +76,7 @@ class FlowCli:
         "retry": frozenset(("parent", "cwd")),
         "pass": frozenset(("parent", "reason", "cwd")),
         "wait": frozenset(("parent", "max", "pollSeconds", "staleHours", "lostWatchMinutes", "watch", "cwd")),
+        "preflight": frozenset(("parent", "results", "cwd")),
     }
     EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "idle": 0, "error": 1}
 
@@ -83,11 +88,15 @@ class FlowCli:
     launch  KEY [--summary TEXT] [--reason TEXT] [--max N] [--mode heavy|medium|light]
                   [--[no-]remote-control] [--dry-run]
                                              open the session of KEY (with that pipeline mode) and record it as launched;
-                                             a GitHub issue only when its author is an owner, member or collaborator
+                                             a GitHub issue only when its author is an owner, member or collaborator,
+                                             and one labelled plugin-feedback only with the label accepted
     skip    KEY [--reason TEXT]              never pick KEY
     retry   KEY                              forget a skipped, aborted or passed-over KEY
     pass    KEY... [--reason TEXT]           record ready KEYs as passed over: they wake no wait, the next pick
                                              still considers them
+    preflight [--result 'OUTCOME NAME']...   list the checks of a preflight pass (flow.preflight) without running one;
+                                             with one --result per check (OUTCOME: the exit code, timeout or denied)
+                                             record the pass
     wait    [--watch] [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
                                              poll until slot-free, lost-watch, merged-orphan, stale, new-ready (new
                                              ready tickets; idle-check in a Jira flow), idle (nothing runs or is in
@@ -102,7 +111,7 @@ class FlowCli:
     @classmethod
     def parse_args(cls, argv: Sequence[str]) -> dict:
         """Raises LaunchError with a usage message."""
-        opts: dict = {"command": None, "keys": [], "candidates": [], "help": False, "dryRun": False, "watch": False, "remoteControl": None}
+        opts: dict = {"command": None, "keys": [], "candidates": [], "results": [], "help": False, "dryRun": False, "watch": False, "remoteControl": None}
         seen: set[str] = set()
         i = 0
         while i < len(argv):
@@ -124,8 +133,8 @@ class FlowCli:
                 if i >= len(argv) or not argv[i] or argv[i].startswith("--"):
                     raise LaunchError(f"{a} needs a value")
                 seen.add(name)
-                if name == "candidates":
-                    opts["candidates"].append(argv[i])
+                if name in ("candidates", "results"):
+                    opts[name].append(argv[i])
                 else:
                     opts[name] = argv[i]
             elif a.startswith("-"):
@@ -285,11 +294,13 @@ class FlowCli:
             return self._github_candidates(state, project, flow_set, config) if flow_set else self._candidates(state, project, observer, config)
         if command == "launch":
             if flow_set:
-                self._github(project).check_author(int(opts["keys"][0].removeprefix("GH-")))
+                self._github(project).check_launch(int(opts["keys"][0].removeprefix("GH-")))
             parent = state.parent if flow_set is None or flow_set.kind == "parent" else None
             return self._launch(state, project, config, opts, root, parent)
         if command == "pass":
             return self._pass(state, opts)
+        if command == "preflight":
+            return self._preflight(state, project, config, opts)
         return self._change(state, command, opts)
 
     def _ready_keys(self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping) -> list[str]:
@@ -365,6 +376,7 @@ class FlowCli:
                 "seen": state.seen,
                 "foreign": report["foreign"],
                 "lastPick": state.picks[-1] if state.picks else None,
+                "preflight": {"checks": state.preflight},
                 "errors": report["errors"],
             }
         )
@@ -463,6 +475,22 @@ class FlowCli:
                 state.mark_seen(key, by="passed", reason=opts.get("reason", ""))
             state.save()
         self._emit({"command": "pass", "parent": state.parent, "keys": keys, "ok": True})
+        return 0
+
+    def _preflight(self, state: FlowState, project: TicketProject, config: Mapping, opts: Mapping) -> int:
+        """Without results lists the checks and writes no flow state; with them records the pass. Runs no check."""
+        checks = PreflightChecks(project, config).list()
+        settings = config["flow"]["preflight"]
+        head = {"command": "preflight", "parent": state.parent}
+        if not opts["results"]:
+            self._emit({**head, "mode": settings["mode"], "timeoutSeconds": settings["timeoutSeconds"], "checks": checks})
+            return 0
+        results = PreflightResults(checks, opts["results"], settings["timeoutSeconds"])
+        with state.transaction():
+            state.record_preflight(results.pairs())
+            state.save()
+        failed = results.failed()
+        self._emit({**head, "ok": not failed, "checks": state.preflight, "failed": failed})
         return 0
 
     @classmethod
