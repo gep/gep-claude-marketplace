@@ -18,6 +18,7 @@ class EntryStubs:
         (GD / "scripts" / "maint.py", "maint"),
         (GD / "scripts" / "guidance.py", "guidance"),
         (GD / "scripts" / "run_record.py", "run_record"),
+        (GD / "scripts" / "feedback.py", "feedback"),
         (GD / "hooks" / "notify.py", "notify"),
     ]
     TOO_OLD = re.compile(r"^Requires Python 3\.14\+, found 3\.\d+ at .+\. Fix: bash (?P<script>.+)\n$")
