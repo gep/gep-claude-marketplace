@@ -144,7 +144,7 @@ def test_frontmatter_and_usage():
     front = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL).group(1)
     assert "name: ticket-retro\n" in front + "\n"
     assert "/ticket-retro" in front
-    for flag in ("--status", "--force", "--dry-run"):
+    for flag in ("--status", "--force", "--dry-run", "--feedback"):
         assert flag in front, flag
         assert flag in _section("1. Arguments"), flag
 
