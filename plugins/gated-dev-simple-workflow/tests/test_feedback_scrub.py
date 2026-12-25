@@ -214,6 +214,46 @@ def test_a_name_of_two_words_is_found_over_any_white_space(project, between):
     assert found(project, f"Reported by Test{between}Author.") == [("person", "Test Author")]
 
 
+@pytest.mark.parametrize("name", ["acme-shop", "acme_shop", "Acme Shop", "acme - shop"])
+@pytest.mark.parametrize("text", ["acme-shop", "acme_shop", "Acme Shop", "AcmeShop", "acme\nshop", "acme\u2011shop", "old-acme_shop-2"])
+def test_the_words_of_a_name_are_found_with_any_separator_or_none(name, text):
+    assert ScrubEntry("repository", name).matches(f"It failed for {text}, twice.")
+
+
+@pytest.mark.parametrize("text", ["acme-shops", "myacme shop", "acme.shop", "acme/shop", "acme", "the shop of acme"])
+def test_the_words_of_a_name_need_their_order_and_whole_words(text):
+    assert not ScrubEntry("repository", "acme-shop").matches(f"It failed for {text}, twice.")
+
+
+def test_a_separator_at_the_edge_of_a_name_is_part_of_it():
+    entry = ScrubEntry("directory", "__two-words__")
+    assert entry.matches("in __two_words__ only")
+    assert not entry.matches("in two words only")
+
+
+def test_a_path_only_name_of_two_words_needs_the_path_with_any_separator():
+    entry = ScrubEntry("directory", "two-words", path_only=True)
+    assert entry.matches("in two_words/ only")
+    assert entry.matches("in apps/Two Words only")
+    assert not entry.matches("in two words only")
+
+
+@pytest.mark.parametrize("text", ["acme-shop", "acme_shop", "Acme Shop", "AcmeShop"])
+def test_an_owner_and_a_repository_are_blocked_in_other_spellings(repo, text):
+    repo.git("remote", "set-url", "origin", "https://git.example.com/acme-shop/first_app.git")
+    assert found(repo, f"It failed for {text}.") == [("repository", "acme-shop")]
+    assert found(repo, "It failed for First App.") == [("repository", "first_app")]
+
+
+@pytest.mark.parametrize("text", ["test-author", "test_author", "TestAuthor"])
+def test_an_author_is_blocked_as_a_handle(project, text):
+    assert found(project, f"Reported by {text}.") == [("person", "Test Author")]
+
+
+def test_an_author_as_a_handle_in_the_pattern_half_of_the_slug(project):
+    assert hits(project, CLEAN, slug="plan/test-author-flag") == [ScrubHit("person", "Test Author", "Pattern slug")]
+
+
 def test_a_name_in_the_pattern_half_of_the_slug(project):
     assert hits(project, CLEAN, slug="plan/billing-flag") == [ScrubHit("directory", "billing", "Pattern slug")]
 

@@ -12,9 +12,11 @@ from gated_dev.hygiene.text_check import TextCheck
 class TextScrub:
     """Looks for the names `entries`, the ticket keys `keys` and the findings of the hygiene rules `check`.
 
-    Not read, and so passed without a hit: a name joined to other letters (`billingService`), split by markup inside the
-    word, or spelled in look-alike letters or character escapes; a first name alone; a relative path without a top-level
-    directory name; an `@mention`. The person who reads the text before it is sent is the last check.
+    Not read, and so passed without a hit: a name joined to other letters (`billingService`), a one-word name written as
+    several words, a name with another character between its words (`acme.shop` for `acme-shop`) or without the `-` or `_`
+    at its edge, split by markup inside the word, or spelled in look-alike letters or character escapes; a first name
+    alone; a relative path without a top-level directory name; an `@mention`. The person who reads the text before it is
+    sent is the last check.
     """
 
     USER_INFORMATION = re.compile(r"(?<=://)[^/\s]*@")

@@ -1241,14 +1241,17 @@ its four texts are searched on your machine for:
   MCP server name that the plugin's allow-list does not hold, a local absolute
   path, and a provider the plugin excludes.
 
-The names in the first four points are found in any case, as whole words. A note
-with a hit is not offered, and the step shows each hit. The list itself is not
-sent.
+The names in the first four points are found in any case, as whole words. The
+words of a name may be joined or separated by white space, `-` or `_`: for
+`acme-shop`, `Acme Shop` and `AcmeShop` are hits too. A note with a hit is not
+offered, and the step shows each hit. The list itself is not sent.
 
 **What the check does not read:** a name joined to other letters
 (`billingService`), split by markup inside the word, or written in look-alike
-letters or character escapes; a first name alone; a relative path without a
-top-level directory name; an `@mention`; a host name written without a scheme
+letters or character escapes; a one-word name written as several words, or a
+name with another character between its words (`acme.shop` for `acme-shop`) or
+without the `-` or `_` at its edge; a first name alone; a relative path without
+a top-level directory name; an `@mention`; a host name written without a scheme
 (GitHub paths and the hosts of your remotes are read); and whatever the list
 above does not hold, such as a product or customer name, a branch name or a file
 name. With the default `keyPattern`, a lower-case ticket key whose prefix none
