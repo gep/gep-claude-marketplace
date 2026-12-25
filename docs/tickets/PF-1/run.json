@@ -4,7 +4,7 @@
   "title": "Preflight checks: logins and tools checked by commands, at the start and before each launch",
   "baseBranch": "main",
   "startedAt": "2026-12-25T16:03:41Z",
-  "completedAt": "2026-12-25T17:12:32Z",
+  "completedAt": "2026-12-25T18:21:40Z",
   "mode": "heavy",
   "modeHistory": [],
   "planAutoApproved": true,
@@ -31,7 +31,7 @@
     }
   ],
   "devTierHistory": [],
-  "reviewRounds": 1,
+  "reviewRounds": 3,
   "findings": [
     {
       "round": 1,
@@ -39,16 +39,31 @@
       "important": 0,
       "minor": 4,
       "verdict": "PASS"
+    },
+    {
+      "round": 2,
+      "critical": 0,
+      "important": 1,
+      "minor": 2,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 3,
+      "critical": 0,
+      "important": 0,
+      "minor": 2,
+      "verdict": "PASS"
     }
   ],
   "decisions": {
-    "count": 1,
+    "count": 2,
     "byStage": {
+      "addressing_review": 1,
       "plan": 1
     }
   },
   "warnings": [],
-  "prFeedbackRounds": 0,
+  "prFeedbackRounds": 1,
   "stages": [
     {
       "stage": "spec",
@@ -100,6 +115,42 @@
       "round": 1,
       "startedAt": "2026-12-25T16:52:03Z",
       "finishedAt": "2026-12-25T16:54:57Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-pr",
+      "round": 1,
+      "startedAt": "2026-12-25T17:15:45Z",
+      "finishedAt": "2026-12-25T17:39:09Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 2,
+      "startedAt": "2026-12-25T17:39:12Z",
+      "finishedAt": "2026-12-25T17:42:05Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 1,
+      "startedAt": "2026-12-25T17:42:05Z",
+      "finishedAt": "2026-12-25T18:01:35Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 3,
+      "startedAt": "2026-12-25T18:01:35Z",
+      "finishedAt": "2026-12-25T18:04:21Z",
       "model": "sonnet",
       "tier": null,
       "tokens": null
