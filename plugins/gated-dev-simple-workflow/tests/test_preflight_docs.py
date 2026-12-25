@@ -96,6 +96,15 @@ def test_the_readme_describes_the_checks():
     assert "`flow.preflight`" in _section(README, "Configuration")
 
 
+def test_config_md_and_the_readme_say_that_a_search_or_test_command_ends_with_or_false():
+    readme = next(part for part in _section(README, "Running a whole parent").split("\n\n") if part.startswith("**Preflight checks.**"))
+    for text in (_section(CONFIG, "Flow"), readme):
+        flat = _flat(text)
+        for needle in ("`grep`", "`rg`", "`test`/`[`", "`find`", "`diff`", "exit code 1 as success", "must end with `|| false`",
+                       "reported as `Exit code 1`"):  # fmt: skip
+            assert needle in flat, needle
+
+
 def test_the_history_records_the_decisions():
     found = re.search(r"^### Preflight checks \(December 2026\)\n(.*?)(?=^### |^## |\Z)", _text(HISTORY), re.DOTALL | re.MULTILINE)
     assert found

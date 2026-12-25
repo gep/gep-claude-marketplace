@@ -404,7 +404,11 @@ push to `origin`), and you add your own under `flow.preflight`
 ([config.md](skills/ticket/references/config.md#flow); `mode: "off"` turns all
 of them off). A dedicated agent, `preflight-checker` (model
 `models.preflightChecks`, `haiku` by default), runs them, each command as a call
-of its own, so the approval gate and your permission rules see it. The driver
+of its own, so the approval gate and your permission rules see it. The Bash
+tool can report exit code 1 as success when the last part of a command is a
+search or a test, so a command of your own ending in `grep`, `rg`, `test`/`[`,
+`find` or `diff` (`git grep` and `git diff` included) must end with `|| false`,
+which makes the failure reported as `Exit code 1`. The driver
 session records the results and asks you. A failed check is one question: **Check
 again**, **Launch anyway** or **Stop the flow**. When it comes up before a
 launch after a wait, you also get a notification. The `fix` text of a check is

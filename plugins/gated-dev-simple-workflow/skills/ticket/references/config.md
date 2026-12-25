@@ -326,6 +326,12 @@ default, and so does a missing or `null` `preflight`:
   `models.preflightChecks`, `haiku` by default), runs each `command` as a call
   of its own in the main checkout, so the approval gate and your permission
   rules see the exact command.
+- The exit code is the one the Bash tool reports, and the tool can report exit
+  code 1 as success when the last part of a command is a search or a test. A
+  declared command ending in `grep`, `rg`, `test`/`[`, `find` or `diff` (`git
+  grep` and `git diff` included) must end with `|| false`, or a failed check can
+  pass: `cloudctl auth status | grep -q my-account || false`. The failure is then
+  reported as `Exit code 1`.
 - `fix` is only shown with its failed check; it is never run.
 - The plugin does not judge what a declared command does, so write read-only
   ones. A command must not ask for input.
