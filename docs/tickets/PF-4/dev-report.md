@@ -111,3 +111,28 @@ The points under the three task sections above. None changes the approach, and n
 ## Guidance applied
 
 - G-dev-1
+
+## Review fixes round 1
+
+### Findings fixed
+
+- Critical, `review.md:7` (`remote_finder.py:14`, only the first URL of a run of characters was checked): `43e4d6b`. A URL ends at a Markdown link target, and the next search starts where the authority of the last match ends. The copy in `destructive-guard` has the same change. New cases in `test_hygiene_rules.py`: 8 rejected and 3 accepted, all 11 failing before the fix.
+
+One addition to the suggested fix: a URL also ends where a further scheme starts. Without it, two comma-joined URLs whose first one has a port and no path still hid the second, because it starts before the first authority ends and the first host reads as allowed. So a URL inside the query or path of another is now checked on its own.
+
+No sentence that describes the check in `CLAUDE.md`, `docs/history.md` or the docstrings became untrue, and the lists did not change. The minor findings are left as they are.
+
+### Verification
+
+- `uv sync`: ok
+- `uv run ruff check .`: clean
+- `env -u TYPESAFE_API_KEY uv run pytest`: 4875 passed, 1 skipped, 64 deselected
+- `env -u TYPESAFE_API_KEY uv run pytest plugins/destructive-guard`: 682 passed, 1 skipped, 64 deselected
+- `uv run pytest plugins/gated-dev-simple-workflow`: 4014 passed
+- `claude plugin validate .`: passed
+- Version lines in the manifest diff (criterion 14): none
+- Changes to `test_no_named_mcp.py` and `test.yml` (criteria 11 and 12): none
+
+## Guidance applied
+
+- G-dev-1
