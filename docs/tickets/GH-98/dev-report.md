@@ -27,3 +27,50 @@ Choices the plan left open, for the later tasks:
 ## Guidance applied
 
 None
+
+## Task T2
+
+Steps:
+
+- Step 4 (result, answers, store, items, Jira ticket file): `8adb3cb`
+- Step 5 (scope check): `acf5352`
+
+Each step's `Check:` passed, and `uv run ruff check .` passed. The plan's `## Verification` runs after the last task.
+
+Signatures (package `gated_dev.requirements`; every failure is a `FlowError`):
+
+- `RequirementsText(raw).clean`, `.line`: the cleaning shared by results and free text.
+- `RequirementsResult(data)`: `checked() -> dict` (shape only); `trimmed(source, tickets) -> tuple[dict, list[str]]`, with `source` the content of the input file and `tickets` the value of `FlowState.requirements["tickets"]`. `trimmed` is the one that refuses a foreign `ticketHash` or `baseCommit` and that returns the messages, those about unknown fields included.
+- `RequirementsStore(flow_dir)`, `flow_dir` as from `FlowState.flow_dir`: `result_path(key)`, `input_path(key)`, `answers_path(key)`, `scope_path(stem)`; `read(path)` (None: no file; raises when unreadable), `read_or_none(path)`, `write(path, data)`, `remove(path)`; `accept(key, result, *, at, checks)` (stamps the result, then removes the input file); `current(key, ticket_hash) -> dict | None`, the result with `acceptedAt` and `checks`.
+- `RequirementsItem(text)`: `group`, `key`, `id`, `option`; `answer(result, accepted=()) -> str` (the word, the option's label or the free text; raises when the result has nothing it answers); `question(result) -> dict`.
+- `RequirementsAnswers(store, key, ticket_hash)`: `question_answer(question)`, `human_work_answer(flow, items)`, `dependency_answer(flow, other)` (each the answer or None), `has_seen(need)`; `answer_question(question_id, question, answer, *, at)`, `answer_human_work(flow, answer, items, *, at)`, `answer_dependency(flow, other, answer, *, at)`, `see_needs(needs, *, at)`; `save()`.
+- `JiraTicketsFile(path, config).tickets() -> list[RequirementsTicket]`.
+- `RequirementsScope(root, common_dir, run, state_path)`: `snapshot() -> dict[str, str]`, `changed(before, allowed=()) -> list[str]`; `allowed` takes the paths of `result_path`. A `before` that is no snapshot (None for a missing file) raises.
+
+For the later tasks:
+
+- `current` is None while the input file of the ticket exists: such a result was never collected, so its stamps may be the agent's own. `collect` has to remove the input file (`accept` does) before it asks for the open items.
+- `trimmed` trusts the input file, so the scope check of `collect` comes first.
+- `see_needs` gets the uncovered needs only; the answers do not know the declared checks.
+- After `flow.py retry` the stored `skip` of `human_work_answer` is still there. `open` has to treat it as unanswered when the state no longer has the ticket as skipped.
+- Pass the accepted edges of the ticket as `accepted`, so that `ignore` can undo one that a new result no longer names.
+- The agent file (step 7) should say that no option may be labelled "Decide later" and that `context` and `reason` cannot be blank: both refuse the result.
+
+Deviations from the plan:
+
+- New files that step 4 does not list: `requirements_text.py` (one class per file; two classes use it) and `tests/test_requirements_store.py` (the split the plan allows, made earlier than 400 lines).
+- An option labelled "Decide later" is refused, which the plan does not list: the question gets that place from the driver, and two equal labels could not be told apart.
+- `RequirementsStore.current` also needs the input file to be gone (see above), and `ignore` also takes an edge accepted earlier.
+- The scope check also covers `config.worktree` of the git dir, which can set the hooks path like `config`.
+
+Choices the plan left open:
+
+- A needed check name that the config accepts passes through the cleaning unchanged, so `CheckName` still matches it; the invisible characters that are not format characters (variation selectors, fillers) therefore stay, but a text of nothing else counts as blank.
+- A second `dependsOn` entry for the same key is dropped with a message.
+- Refusals name the field and quote nothing the agent wrote; messages show a name escaped and cut to 40 characters.
+- In the Jira file a blocker may have a key outside `keyPattern` (another project); a ticket that is both `eligible` and `done` is refused; unknown fields are ignored.
+- The scope check does not see `.claude/settings.local.json` when it is git-ignored. It is left out on purpose: Claude Code writes it when the developer allows a permission for good, which is likely during a batch. It also does not see the rest of the git dir (`HEAD`, refs) or the inside of a submodule; step 9 should name these limits.
+
+## Guidance applied
+
+None
