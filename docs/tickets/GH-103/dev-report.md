@@ -197,3 +197,63 @@ its worktree. A session interrupted during the merge of section 8a, on a detache
 ## Guidance applied
 
 - G-dev-1
+
+## Steps done
+
+- Step 1, the config key `pluginFeedback`: `b05fbf3`
+- Step 2, from a note to the issue text: `29b8ce4`
+- Step 3, the local scrub: `cd29bf1`
+- Step 4, the log of sent notes and the notes to offer: `699a7bf`
+- Step 5, the target repository, the `gh` client and the draft: `c33c0fe`
+- Step 6, `scripts/feedback.py`: `ddd2d33`
+- Step 7, the feedback step and `--feedback` in the `ticket-retro` skill: `e6d31c2`
+- Step 8, documentation and descriptions (task T6): `77cf351`, followed by
+  `a257e6b` (rewrap of two README lines) and `c5f0cfc` (see below)
+- A fix found by the verification: `feb81b8`
+
+## Verification
+
+On `c5f0cfc`:
+
+- `env -u TYPESAFE_API_KEY uv run pytest`: 5698 passed, 1 skipped, 64
+  deselected.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `git diff origin/main...HEAD | grep -E '^[+-].*"version": "[0-9]+\.[0-9]+\.[0-9]+"'`:
+  prints nothing.
+- `git diff --name-only origin/main...HEAD -- .github plugins/destructive-guard release`:
+  prints nothing.
+
+Two things failed first and were fixed:
+
+- The `version` grep printed one line, a fixture of
+  `tests/test_marketplace_source.py`. The entry now holds `scope` instead of a
+  version number; what the test case checks is the same (`feb81b8`).
+- One test of the full run failed: `test_ticket_init_docs.py` pins a sentence of
+  `references/config.md` that step 8 had reworded. The sentence is back and
+  `pluginFeedback` is named after it; the test is unchanged (`c5f0cfc`).
+
+## Deviations from the plan
+
+No other approach. Task T6:
+
+- `tests/test_marketplace_source.py`, a file of step 5, changed for the
+  verification (above).
+- Besides what step 8 lists, sentences of the planned files that the feature
+  made untrue were corrected: `references/maintenance.md` said that only
+  `maint.py record` writes the log, that every log entry has a `baseCommit` and
+  that a question nobody can answer ends as its Abort option;
+  `references/guidance.md` said that no check enforces the neutral wording of a
+  note.
+
+Not changed, for the review:
+
+- `skills/ticket-retro/SKILL.md`, introduction: "the session never changes the
+  config" is written about config proposals. Read on its own it is not true
+  after **Turn feedback off**, which runs `feedback.py off`. The file is not one
+  of step 8.
+
+## Guidance applied
+
+- G-dev-1
