@@ -1,6 +1,7 @@
 """`flow.py preflight`: the list of checks, recording their results, and what `status` shows. The CLI runs no check."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -109,6 +110,7 @@ def test_recording_gives_the_stored_entries_and_the_failed_checks(tmp_path):
         {**BUILT_IN[2], "reason": "timed out after 7s"},
         {**CLOUD, "reason": "denied"},
     ]
+    assert line["stops"] == [FETCH, PUSH, "cloud"]
     state = repo.state()
     assert state.load() is True
     saved = json.loads(state.path.read_text())["preflight"]
@@ -188,6 +190,52 @@ def test_launch_skip_pass_and_retry_keep_the_stored_results(tmp_path, monkeypatc
         state = repo.state()
         state.load()
         assert state.preflight == recorded["checks"], argv
+
+
+FAILED = [f"0 {LOGIN}", f"0 {FETCH}", f"0 {PUSH}", "1 cloud"]
+
+
+def read_ticket(repo, needs, *, declared=(CLOUD,)):
+    """K-1 with an accepted requirements result; `declared` are the checks of the config when it was read."""
+    config = repo.tmp / ".claude/gated-dev-simple-workflow/config.json"
+    now = config.read_text()
+    config.write_text(json.dumps(preflight(mode="full", checks=list(declared))))
+    repo.ticket("K-1")
+    (ticket,) = repo.cli("requirements", "--parent", "all")[1]["read"]
+    source = json.loads(Path(ticket["input"]).read_text())
+    result = {"questions": [], "dependsOn": [], "needs": needs, "humanWork": [], "provisional": False}
+    Path(ticket["result"]).write_text(json.dumps({**result, "ticketHash": source["ticketHash"], "baseCommit": source["baseCommit"]}))
+    assert repo.cli("collect", "--parent", "all", "K-1")[1]["accepted"] == ["K-1"]
+    config.write_text(now)
+
+
+@pytest.mark.parametrize(
+    ("needs", "declared", "stops"),
+    [([], [CLOUD], []), (["vpn"], [CLOUD], []), (["CLOUD "], [CLOUD], ["cloud"]), ([], [], ["cloud"])],
+    ids=["not-needed", "other-need", "needed", "declared-after-the-reading"],
+)
+def test_in_mode_full_a_declared_check_stops_only_a_ticket_that_needs_it(tmp_path, needs, declared, stops):
+    repo = FileFlowRepo(tmp_path, preflight(mode="full", checks=[CLOUD]))
+    read_ticket(repo, needs, declared=declared)
+    _, line = record(repo, *FAILED)
+    assert (line["ok"], line["stops"]) == (False, ["cloud"])
+    _, line = run(repo, *[part for result in FAILED for part in ("--result", result)], "--for", "K-1")
+    assert (line["ok"], [check["name"] for check in line["failed"]], line["stops"]) == (False, ["cloud"], stops)
+
+
+def test_in_mode_full_a_built_in_check_stops_every_ticket(tmp_path):
+    repo = FileFlowRepo(tmp_path, preflight(mode="full", checks=[CLOUD]))
+    read_ticket(repo, [])
+    results = [f"0 {LOGIN}", f"1 {FETCH}", f"0 {PUSH}", "1 cloud"]
+    assert run(repo, *[part for result in results for part in ("--result", result)], "--for", "K-1")[1]["stops"] == [FETCH]
+
+
+@pytest.mark.parametrize("mode", ["checks", "full"])
+def test_a_ticket_without_a_result_and_mode_checks_need_every_check(tmp_path, mode):
+    repo = FileFlowRepo(tmp_path, preflight(mode=mode, checks=[CLOUD]))
+    read_ticket(repo, [])
+    key = "K-1" if mode == "checks" else "K-2"
+    assert run(repo, *[part for result in FAILED for part in ("--result", result)], "--for", key)[1]["stops"] == ["cloud"]
 
 
 def test_no_command_and_no_fix_is_executed(tmp_path, monkeypatch):

@@ -24,6 +24,8 @@ class FileFlowRepo:
         self.pushed: dict[str, str] = {}  # path -> text on the remote
         self.fetched: dict[str, str] = {}  # path -> text of origin/<base> as last fetched
         self.fetch_fails = False
+        self.checkout = self.HEAD  # the commit of the main checkout
+        self.dirty = ""  # what `git status --porcelain=v1 -z` prints
         self.calls: list[list[str]] = []  # git arguments, without the leading `-C <dir>`
         self.err: list[str] = []
         cfg = tmp_path / ".claude" / "gated-dev-simple-workflow"
@@ -50,6 +52,10 @@ class FileFlowRepo:
         self.calls.append(list(args))
         if args[-1] == "--git-common-dir":  # absolute, as `rev-parse --path-format=absolute` answers
             return CompletedRun(f"{self.tmp / '.git'}\n", "")
+        if args == ["rev-parse", "HEAD"]:
+            return CompletedRun(f"{self.checkout}\n", "")
+        if "status" in args:
+            return CompletedRun(self.dirty, "")
         if args[0] in ("remote", "fetch", "symbolic-ref", "rev-parse", "ls-tree", "show") or args[:1] == ["-c"]:
             return CompletedRun(self._origin(args), "")
         if "for-each-ref" in args:
