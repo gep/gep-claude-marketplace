@@ -35,6 +35,10 @@ class Entrypoints:
         return cls._script(GD / "scripts" / "run_record.py")
 
     @classmethod
+    def preflight_seed(cls) -> list[str]:
+        return cls._script(GD / "scripts" / "preflight_seed.py")
+
+    @classmethod
     def watch_pr(cls, fast: bool = False) -> list[str]:
         """The watcher command line; `fast` makes every poll interval elapse at once (see fast_sleep.py)."""
         script = GD / "scripts" / "watch_pr.py"
