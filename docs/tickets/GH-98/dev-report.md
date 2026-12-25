@@ -74,3 +74,41 @@ Choices the plan left open:
 ## Guidance applied
 
 None
+
+## Task T3
+
+Steps:
+
+- Step 6 (the commands `requirements`, `collect`, `answer`, `preflight --for`, additions to `status`): `1f2e3c7`
+
+The step's `Check:` passed, and `uv run ruff check .` passed. `test_flow_skill.py::test_the_docs_name_flow_commands` and `::test_the_skill_documents_every_command` fail until step 8, as the plan says. The plan's `## Verification` runs after the last task.
+
+Output that the plan left open:
+
+- `answer` prints `{"command", "parent", "key", "recorded": [{"item", "answer"}], "open": [...]}`; `open` is what is still open for that ticket, in the form of the other two commands.
+- The reasons of `--failed` in `refused`: `the agent stopped with NEEDS_DECISION`, `the agent ended without a result line`, `the agent was denied`.
+- `stops` is in every output of `preflight` with `--result`, also without `--for`; the listing without `--result` is unchanged.
+
+For the later tasks:
+
+- One `collect` call per batch, with all its keys: a call for a part of a batch reports the results of the others as `scope` paths and refuses the part.
+- While the agents of a batch run, the driver may run no command that saves the flow state (`status` and `preflight --result` included): the scope check would report the state file.
+- `collect` takes only `--failed` values when every agent of the batch failed. An error (no fingerprint, a key that is not waiting) changes nothing.
+- `settled` is part of `requirements` only. A ticket that `collect` accepted and that has no `humanWork` or `dependsOn` in the `open` list of that call is settled too.
+- `answer` refuses a whole call when one item is invalid or closes a cycle, so an edge is best sent in a call of its own.
+- `--tickets` is an error in a file or GitHub flow with `mode: "full"`, and required in a Jira flow with it. A Jira ticket that is in the flow state is not read, whatever its `eligible` says.
+- `--dry-run` does not fetch: it uses `origin/<base>` as last fetched.
+- The input file is JSON with non-ASCII characters escaped (`\uXXXX`), and the ticket text is one string in one line. The agent file (step 7) should say that `text` is a JSON string to be decoded.
+- The input's `others` has every other ticket of the flow that is not done, declared blockers included. `checks` has the declared check names, not the built-in ones.
+
+Deviations from the plan:
+
+- "Nothing is reverted" has one exception: a result file of a ticket outside the call that the scope check reports is deleted, and that ticket is read again. Its content was never checked, and it could otherwise count as a current result.
+- When an accepted result has no `humanWork`, the ticket's `runLast` is removed: `humanWork run`, the only way to take it back, is refused for such a result.
+- An answer with an effect (`skip`, `last`, `accept`) counts as answered only while its effect is in the flow state. This gives "a retried ticket shows its open items again" and also covers a deleted state file.
+- `provisional` also becomes true for an accepted dependency that is not done.
+- Two items of one `answer` call that answer the same thing are refused.
+
+## Guidance applied
+
+None
