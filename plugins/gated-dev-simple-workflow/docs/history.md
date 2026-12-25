@@ -998,3 +998,23 @@ decisions:
   would also stop the PR watcher and the flow wait.
 - **`finishedAt` of a stage run is the time of the result,** not of the call's
   return.
+
+### Allow-list hygiene test (December 2026)
+
+The repository is public, and the tests checked little of what gets committed
+to it. Tests of both plugins now report, in the tracked text files, the ticket
+keys, URLs, email addresses, local paths and MCP server names that an
+allow-list does not hold, and the excluded providers. Recorded decisions:
+
+- **An allow-list, not a deny-list.** A public deny-list of private names would
+  publish the names it is meant to keep out. The excluded providers are the one
+  deny-list, because `CLAUDE.md` names them already.
+- **The rules ship with the plugin** (`scripts/gated_dev/hygiene/`), although so
+  far only tests use them: the planned feedback step is to check outgoing text
+  with them.
+- **Copies, not an import across plugins.** Each plugin's tests run on their
+  own, so `destructive-guard` holds a copy of the rule classes and test helpers
+  in its testkit, and `tests/test_hygiene_copies.py` keeps the two equal.
+- **Exemptions per file and text, not markers.** A comment on a line suppresses
+  nothing; an exemption is an entry of the list, with a reason, and holds in its
+  file only.
