@@ -25,9 +25,9 @@ with two-space indentation when keys are added. Sub-keys of `tracker` and
 `flow` are not added to an existing section: a missing optional one reads as its
 default. For `flow.preflight` that means the built-in preflight checks run
 without a change to the file. Unlike those, the
-sub-keys of `retro`, `claudeMd`, `bootstrap`, `telemetry` and
-`pluginFeedback` are added with their defaults (a section set to `null` stays
-`null` and reads as the defaults).
+sub-keys of `retro`, `claudeMd`, `bootstrap` and `telemetry` are added with
+their defaults, and so are those of `pluginFeedback` (a section set to `null`
+stays `null` and reads as the defaults).
 `launch.py --ensure-config` does only this step. Two commands write chosen keys
 into the file: `maint.py config-proposal --apply`
 ([maintenance.md](maintenance.md#maintpy)), which `/ticket-init` runs for the
