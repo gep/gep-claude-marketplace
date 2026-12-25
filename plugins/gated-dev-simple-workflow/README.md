@@ -414,7 +414,8 @@ search or a test, so a command of your own ending in `grep`, `rg`, `test`/`[`,
 `find` or `diff` (`git grep` and `git diff` included) must end with `|| false`,
 which makes the failure reported as `Exit code 1`. The driver
 session records the results and asks you. A failed check is one question: **Check
-again**, **Launch anyway** or **Stop the flow**. When it comes up before a
+again**, **Launch anyway** or **Stop the flow** (with the requirements pass
+below, not every failed check asks before a launch). When it comes up before a
 launch after a wait, you also get a notification. The `fix` text of a check is
 shown and never run. `--status` shows the last recorded result of each check,
 and `--dry-run` runs the checks once and reports them without a question.
