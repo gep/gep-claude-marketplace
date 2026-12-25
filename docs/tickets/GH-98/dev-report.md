@@ -217,3 +217,38 @@ For the orchestrator and the reviewer:
 ## Guidance applied
 
 - G-dev-1
+
+## Review fixes round 2
+
+| Finding (`review.md`) | Fix | Commit |
+| --- | --- | --- |
+| `requirements_pass.py:159`: the clean-up after a scope check failed open when `collect` itself errors | (a) When the scope check cannot run (missing or unusable fingerprint, `git status` fails), `collect` deletes every file of the pass and ends with an error that asks for a check of the checkout and the git config and hooks. (b) The changed files are deleted first, before the listing is used, then the refused results, then their input files; a directory in the place of a file is deleted too, and one failed removal stops none of the others. Both cases are in `test_flow_requirements.py` | `64907e2` |
+
+The minor findings are not changed.
+
+Choices for this finding:
+
+- The same agent can also rewrite the flow state, which made `collect` stop in the same way. A state that cannot be read is now handled like an unusable fingerprint. When the state changed and a ticket of the call is no longer in its listing, the changed files of the pass are deleted before the error, which names the changed paths. `FlowState.load` now checks the fields of each listed ticket, so a damaged listing is an error line and not a traceback.
+- "Every file of the pass" includes the results and answers of the other flows of the clone: they are read, or asked, again.
+- A wrong call (a key that is not waiting, given twice, a wrong `--failed`) still changes nothing.
+- An input file is deleted only after its refused result: while it is there, a result that could not be deleted does not count.
+
+**Not closed: a `collect` that never reaches the scope check.** When the session ends during a batch, or an agent breaks the plugin's `config.json`, `.git/config` or the lock file of the flow, nothing is compared or deleted, and the next listing takes the stored results as they are. By reading the code, not reproduced. `flow.md`, "Known limits", says it and what to do. Closing it needs a check at the start of `requirements` too, which is a new behaviour that the plan does not have.
+
+Kept sentences that were not true on every path, corrected: how long a result stays (`README.md`, `flow.md` "Hash") and how long an answer stays (`flow.md`, "The sitting").
+
+Verification, on `64907e2`:
+
+| Command | Result |
+| --- | --- |
+| `env -u TYPESAFE_API_KEY uv run pytest` | 5236 passed, 1 skipped, 64 deselected, exit 0 (17.5 minutes) |
+| `uv run ruff check .` | All checks passed |
+| `claude plugin validate .` | Validation passed |
+| `jq . .claude-plugin/marketplace.json` | exit 0 |
+| `git diff origin/main -- ... \| grep -E '^[+-].*"version"'` | Prints ten lines, the plan expects none: the base has newer releases. With `origin/main...HEAD` it prints nothing, so this branch changes no version |
+
+For the orchestrator: the merge with `origin/main` (`e6953a4`) conflicts in `CLAUDE.md`, `docs/history.md` and `skills/ticket-flow/SKILL.md`. The suite has not run on a merged tree.
+
+## Guidance applied
+
+- G-dev-1
