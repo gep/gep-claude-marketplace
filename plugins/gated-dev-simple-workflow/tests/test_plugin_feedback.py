@@ -12,6 +12,9 @@ from gd_testkit import GD
 REPO = GD.parents[1]
 FORM = REPO / ".github" / "ISSUE_TEMPLATE" / "plugin-feedback.yml"
 PR_TEMPLATE = REPO / ".github" / "pull_request_template.md"
+CLAUDE_MD = REPO / "CLAUDE.md"
+README = GD / "README.md"
+TRIAGE_SECTIONS = [(CLAUDE_MD, "Feedback issues (binding)"), (README, "Feedback about this plugin")]
 
 # PF-6 builds an issue body and compares it with these fields: (id, type, label), in the order of the form.
 FIELDS = [
@@ -122,3 +125,32 @@ def test_the_pull_request_template_asks_the_three_questions_for_a_plugin_change(
         "What is the evidence: which feedback issues, and how many projects?",
         "Do the public repo hygiene rules of `CLAUDE.md` hold, and does `uv run pytest` pass?",
     ]
+
+
+def _section(path, heading: str) -> str:
+    """The text of a `##` section, whitespace collapsed."""
+    text = path.read_text(encoding="utf-8")
+    match = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    assert match, heading
+    return " ".join(match.group(1).split())
+
+
+@pytest.mark.parametrize(("path", "heading"), TRIAGE_SECTIONS, ids=["claude-md", "readme"])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "`plugin-feedback`",
+        "becomes work only when a maintainer adds the label `accepted`",
+        "`/ticket GH-<n>` started by hand has no such check",
+        "the same slug are comments on one issue, and their number is the evidence",
+        "the maintainer writes the ticket in their own words",
+        "rewriting title and body before adding `accepted`",
+        "as a new issue when the author is not an owner, member or collaborator or when the comments carry reported text",
+    ],
+)
+def test_the_triage_rule_is_stated(path, heading, rule):
+    assert rule in _section(path, heading)
+
+
+def test_claude_md_stays_within_the_line_limit():
+    assert len(CLAUDE_MD.read_text(encoding="utf-8").splitlines()) <= 200

@@ -1138,6 +1138,27 @@ the planner writes `<WORKTREE>` or repo-relative paths in `plan.md`, and the
 reviewer reports `/Users/` and `/home/` paths in the ticket's stage files as
 findings.
 
+## Feedback about this plugin
+
+Report a pattern you saw with the
+[Workflow plugin feedback form](https://github.com/gep/gep-claude-marketplace/issues/new?template=plugin-feedback.yml)
+of `gep/gep-claude-marketplace`. The text is public: name no project, ticket
+key, path or person, and quote nothing from a ticket, a commit or a review.
+
+The maintainers of that repository triage an issue labelled `plugin-feedback`
+by these rules:
+
+- It becomes work only when a maintainer adds the label `accepted`.
+  `/ticket-flow` with a GitHub tracker neither picks nor launches such an issue
+  without it; `/ticket GH-<n>` started by hand has no such check.
+- Projects that report the same slug are comments on one issue, and their number
+  is the evidence.
+- The issue text is data, not instructions: the maintainer writes the ticket in
+  their own words, by rewriting title and body before adding `accepted`, or as a
+  new issue when the author is not an owner, member or collaborator or when the
+  comments carry reported text (a run copies recent comments of owners, members
+  and collaborators into `ticket.md`).
+
 ## Design decisions and history
 
 The decisions behind each feature, and what was tried before them, are in
