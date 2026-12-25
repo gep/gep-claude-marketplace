@@ -141,6 +141,13 @@ def test_flow_md_notifies_the_smaller_stop():
     assert "questions before the next launch" in row
 
 
+def test_flow_md_says_which_files_a_failed_scope_check_deletes():
+    assert "each ticket of a later batch whose input file changed" in _flat(_section(FLOW, "Requirements pass"))
+    limits = _flat(_section(FLOW, "Known limits"))
+    for needle in ("each changed file of the pass (`<KEY>.json`, `input/`, `answers/`)", "Every other changed file stays as it is"):
+        assert needle in limits, needle
+
+
 def test_flow_md_names_the_limits_of_the_pass():
     limits = _flat(_section(FLOW, "Known limits"))
     for needle in ("scope check", "git-ignored", "outside the checkout", "other worktrees", "submodule", "`.claude/settings.local.json`",

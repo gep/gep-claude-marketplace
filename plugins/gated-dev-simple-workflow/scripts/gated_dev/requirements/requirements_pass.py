@@ -144,8 +144,9 @@ class RequirementsPass:
         """Accepts or refuses what the agents of one batch left: `keys` ended with a result, `failed` holds `KEY <why>`.
 
         A path the scope check reports refuses every ticket of the call, because the agents ran at the same time. Such paths
-        stay as they are, except for the results of other tickets: nobody checked what is in them now, so they are deleted
-        and those tickets are read again.
+        stay as they are, except for the files of the pass: nobody checked what is in them now, and the new fingerprint would
+        make them the baseline, so they are deleted. A ticket whose result is gone is read again, one whose answers are gone is
+        asked again, and one of a later batch whose input is gone is refused with this call: its agent must not start.
         """
         reasons = [self._failure(value) for value in failed]
         call = [*keys, *(key for key, _ in reasons)]
@@ -172,8 +173,12 @@ class RequirementsPass:
             else:
                 accepted[key] = (result, source)
                 messages += [{"key": key, "message": message} for message in dropped]
+        paths = [Path(self.project.root) / path for path in changed]
+        for key, entry in listed.items():
+            if key not in call and entry["eligible"] and self.store.input_path(key) in paths:
+                refused.append({"key": key, "reason": "its input file changed while the agents of another batch ran"})
         self._record(accepted, refused, listed)
-        self._store(accepted, refused, [Path(self.project.root) / path for path in changed])
+        self._store(accepted, refused, paths)
         return {
             "accepted": list(accepted),
             "refused": refused,
@@ -211,7 +216,7 @@ class RequirementsPass:
             self.store.remove(self.store.result_path(entry["key"]))
             self.store.remove(self.store.input_path(entry["key"]))
         for path in changed:
-            if path.parent == self.store.directory:
+            if path.is_relative_to(self.store.directory):
                 self.store.remove(path)
         for key, (result, source) in accepted.items():
             self.store.accept(key, result, at=self._now(), checks=source["checks"])

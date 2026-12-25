@@ -1037,7 +1037,9 @@ first launch, and what was found is asked in one sitting. Decisions:
   removes the input file; a result without the stamps, or with its input file
   still there, is no result, so stamps an agent wrote itself do not count.
 - **A scope failure refuses the whole batch:** its agents run at the same time,
-  so the culprit is unknown.
+  so the culprit is unknown. A changed file of the pass is deleted, because the
+  new fingerprint would accept it, and a ticket of a later batch whose input file
+  changed is refused too, so a rewritten input leads to no accepted result.
 - **Answers are matched by the question's text** (human work by its set of
   `what`), so a new reading of the same ticket text asks about what is new or
   reworded.

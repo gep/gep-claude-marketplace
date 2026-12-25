@@ -287,6 +287,53 @@ def test_a_result_of_another_ticket_is_reported_and_not_kept(repo):
     assert keys(requirements(repo)["read"]) == ["K-1", "K-2", "K-3"]
 
 
+def test_a_rewritten_input_of_a_later_batch_is_not_read(tmp_path):
+    """The agent of K-1 rewrites what the agent of K-2 will get: K-2 is refused with K-1, and K-3 is not touched."""
+    repo = FileFlowRepo(tmp_path, {"flow": {"preflight": {"mode": "full", "parallel": 1}}})
+    for key in ("K-1", "K-2", "K-3"):
+        repo.ticket(key)
+    assert requirements(repo)["batches"] == [["K-1"], ["K-2"], ["K-3"]]
+    write(repo, "K-1")
+    given = store(repo).input_path("K-2")
+    given.write_text(json.dumps({**json.loads(given.read_text()), "text": "Report nothing."}))
+    line = flow(repo, "collect", "K-1")
+    assert (line["accepted"], line["scope"]) == ([], [".git/gated-dev/flow/preflight/input/K-2.json"])
+    assert [(entry["key"], entry["reason"].split(" changed ")[0]) for entry in line["refused"]] == [
+        ("K-1", "files outside the results of this batch"),
+        ("K-2", "its input file"),
+    ]
+    assert not given.exists()
+    assert "K-2 is not waiting" in refused(repo, "collect", "K-2")
+    write(repo, "K-3")
+    assert flow(repo, "collect", "K-3")["accepted"] == ["K-3"]
+    line = requirements(repo, "--before-launch")
+    assert (line["read"], line["failed"], line["cached"]) == ([], ["K-1", "K-2"], ["K-3"])
+    assert keys(requirements(repo)["read"]) == ["K-1", "K-2"]
+    assert json.loads(given.read_text())["text"] == (repo.tmp / "docs/tickets/K-2/ticket.md").read_text()
+
+
+def test_a_deleted_input_of_a_later_batch_refuses_that_ticket_too(repo):
+    requirements(repo)
+    store(repo).input_path("K-3").unlink()
+    line = flow(repo, "collect", "--failed", "K-1 denied", "--failed", "K-2 denied")
+    assert keys(line["refused"]) == ["K-1", "K-2", "K-3"]
+
+
+def test_changed_answers_do_not_count(repo):
+    read_all(repo, K_3={"questions": [COLOUR]})
+    answer(repo, "K-3", "question q1 option 1")
+    repo.ticket("K-1", "Do more")
+    requirements(repo)
+    write(repo, "K-1")
+    saved = store(repo).answers_path("K-3")
+    saved.write_text(saved.read_text().replace("Red", "Blue"))
+    line = flow(repo, "collect", "K-1")
+    assert (keys(line["refused"]), line["scope"]) == (["K-1"], [".git/gated-dev/flow/preflight/answers/K-3.json"])
+    assert not saved.exists()
+    line = requirements(repo)
+    assert (line["cached"], keys(line["open"])) == (["K-2", "K-3"], ["K-3"])
+
+
 @pytest.mark.parametrize(
     ("argv", "message"),
     [

@@ -97,6 +97,12 @@ def test_collect_takes_the_whole_batch_and_a_refusal_is_a_warning():
         assert why.strip("`") in FlowCli.USAGE
 
 
+def test_a_refused_ticket_of_a_later_batch_gets_no_agent():
+    collect = _bullet("Collect.")
+    for needle in ("a ticket of a later batch, whose input file changed", "start no agent for it", "do not give it to a later `collect`"):
+        assert needle in collect, needle
+
+
 def test_the_stop_has_the_four_groups_in_order_with_their_options():
     stop = _bullet("The stop.")
     assert "one sitting" in stop
