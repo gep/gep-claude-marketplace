@@ -10,10 +10,13 @@ class RemoteFinder:
     """The remote references of one line: with a scheme, as an SSH remote, or a GitHub address without a scheme."""
 
     MARKERS = ("://", "@", "github")
+    SCHEME = r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://"
+    # A reference runs on up to a Markdown link target or a further URL joined to it.
+    REST = rf"(?:(?!\]\(|{SCHEME})[^\s\"'`<>|\\])+"
     PATTERN = re.compile(
-        r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'`<>|\\]+"
-        r"|(?<![\w.@/-])[\w.-]+@[\w.-]+:(?!//)[^\s\"'`<>|\\]+"
-        r"|(?<![\w./@-])(?:[a-z-]+\.)?github(?:usercontent)?\.com/[^\s\"'`<>|\\]+",
+        rf"{SCHEME}{REST}"
+        rf"|(?<![\w.@/-])[\w.-]+@[\w.-]+:(?!//){REST}"
+        rf"|(?<![\w./@-])(?:[a-z-]+\.)?github(?:usercontent)?\.com/{REST}",
         re.IGNORECASE,
     )
 
@@ -26,6 +29,9 @@ class RemoteFinder:
         # A line without a marker holds no reference, and the pattern is slow on long lines.
         if not any(marker in lowered for marker in self.MARKERS):
             return
-        for match in self.PATTERN.finditer(self.line):
+        position = 0
+        while match := self.PATTERN.search(self.line, position):
             reference = RemoteReference(match.group(0))
-            yield match.start(), match.start() + reference.authority_end, reference
+            # The next search starts here, not at the end of the match: a path or query can hold a further one.
+            position = match.start() + reference.authority_end
+            yield match.start(), position, reference

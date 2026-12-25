@@ -83,6 +83,15 @@ def test_a_ticket_key_that_is_not_listed_is_reported(line, text):
         ("git@github.com:" + "zeta/app.git", "git@github.com:" + "zeta/app.git"),
         ("git@" + "ssh.github.com:443/zeta/app", "git@" + "ssh.github.com:443/zeta/app"),
         ("ssh://git@ssh.github.com:443/" + "zeta/app", "ssh://git@ssh.github.com:443/" + "zeta/app"),
+        # A further reference in the same run of characters.
+        ("[" + WEB + "example.com/p](" + WEB + "zeta.net/x)", WEB + "zeta.net/x"),
+        ("[" + WEB + "example.com](" + WEB + "zeta.net)", WEB + "zeta.net"),
+        ("[" + HUB + "o/r](" + HUB + "zeta/app)", HUB + "zeta/app"),
+        ("[![b](" + WEB + "example.com/b.svg)](" + WEB + "zeta.net)", WEB + "zeta.net"),
+        (WEB + "example.com/p," + WEB + "zeta.net", WEB + "zeta.net"),
+        ("http://localhost:8080,http://" + "zeta.net", "http://" + "zeta.net"),
+        (WEB + "example.com/?next=" + WEB + "zeta.net", WEB + "zeta.net"),
+        (WEB + "example.com/p,github.com/" + "zeta/app", "github.com/" + "zeta/app"),
     ],
 )
 def test_a_url_that_is_not_allowed_is_reported(line, text):
@@ -183,6 +192,10 @@ def test_an_excluded_provider_is_reported(line, text):
         "git@github.com:{owner}/{repo}.git",
         "https://github.com/o/{repo}.git and https://github.com/o/r.git",
         "https://github.com/orgs/acme and https://api.github.com/rate_limit",
+        "[https://example.com](https://example.com/x)",
+        "[https://github.com/o/r](https://github.com/o/r.git) and [github.com/o/r](https://github.com/o/r)",
+        "[![b](https://example.com/b.svg)](https://example.com)",
+        "https://example.com,https://example.com and http://localhost:8080;http://localhost:8081",
         "uses: actions/checkout@v4",
         "author@example.com",
     ],
