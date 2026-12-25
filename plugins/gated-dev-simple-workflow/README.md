@@ -183,7 +183,9 @@ flowchart TD
     L --> F["Hard filter: To Do, not in flow state,<br/>no open 'is blocked by' link"]
     F --> J["Judge with flow.pickRules<br/>and the description"]
     J --> Q{"Free slot and<br/>a ready ticket?"}
-    Q -->|"yes"| LA["launch.py: new /ticket KEY session<br/>in Orca or iTerm2"]
+    Q -->|"yes"| PF["Preflight checks<br/>(flow.preflight)"]
+    PF -->|"passed, or Launch anyway"| LA["launch.py: new /ticket KEY session<br/>in Orca or iTerm2"]
+    PF -->|"Stop the flow"| E
     LA --> Q
     Q -->|"no slot / nothing ready"| WT["flow.py wait<br/>(background)"]
     WT -->|"slot freed, lost watch,<br/>stale run"| L
@@ -394,6 +396,19 @@ the agents follow. Other issues are listed as not ready, without their title;
 `/ticket GH-<n>` started by hand still runs them. Every reason an issue is not
 ready: [flow.md](skills/ticket/references/flow.md#pick-github).
 
+**Preflight checks.** Before a ticket run starts, the flow checks logins and
+tools with commands: at its start and before each ticket launch (the relaunch
+of a run that already started gets no check). Three checks are built in (the
+GitHub CLI is logged in, `origin/<base>` can be fetched, the `gh` account may
+push to `origin`), and you add your own under `flow.preflight`
+([config.md](skills/ticket/references/config.md#flow); `mode: "off"` turns all
+of them off). The driver session runs each command itself, so the approval gate
+and your permission rules see it. A failed check is one question: **Check
+again**, **Launch anyway** or **Stop the flow**. When it comes up before a
+launch after a wait, you also get a notification. The `fix` text of a check is
+shown and never run. `--status` shows the last recorded result of each check,
+and `--dry-run` runs the checks once and reports them without a question.
+
 **New tickets while the flow runs.** While a slot is free, the wait checks the
 ticket source every `flow.sourcePollSeconds` (default 300) and wakes the driver
 for a ticket that was added or unblocked. A ticket it already reported or
@@ -494,7 +509,8 @@ file, moving an old `.claude/gated-dev.json` there or copying the template
 its default (commit the deletion of the old file afterwards). After a plugin
 update that adds an option, the next such run adds the new key with its
 default to the existing file and says so; values you set are never changed. A key set to
-`null` means the default. Sessions in worktrees, the launcher and
+`null` means the default. A sub-key is not added to an existing `flow` or
+`tracker` section: an optional one left out reads as its default there. Sessions in worktrees, the launcher and
 `/ticket-flow` all read the main checkout's copy. Every key is optional; an
 invalid file or an unknown key stops the run with a message. Example:
 
@@ -523,6 +539,10 @@ lets that merge resolve conflicts without asking.
 open PR without asking; `false` leaves them to you. `maxConflictRounds`
 (`5` by default, a positive integer) is how many resolutions one PR gets before
 the session asks. See [After the PR is open](#after-the-pr-is-open).
+
+`flow.preflight` sets the checks that `/ticket-flow` runs at its start and before
+each ticket launch (by default the three built-in ones):
+[config.md](skills/ticket/references/config.md#flow).
 
 `tracker` (unset by default) takes the tickets from [Jira](#jira) or
 [GitHub issues](#github-issues) instead of hand-written files.

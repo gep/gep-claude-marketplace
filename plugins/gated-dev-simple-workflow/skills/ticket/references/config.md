@@ -22,7 +22,9 @@ prints which keys it added. The same goes for any other key the file lacks,
 inside `models`, `modes` and `design` too (the `design` sub-keys are added like those of `models` and `modes`). Values that are set (`null` included) are
 never changed, and an invalid file is left as it is. The file is rewritten
 with two-space indentation when keys are added. Sub-keys of `tracker` and
-`flow` are not added: both are off or unset by default. Unlike those, the
+`flow` are not added to an existing section: a missing optional one reads as its
+default. For `flow.preflight` that means the built-in preflight checks run
+without a change to the file. Unlike those, the
 sub-keys of `retro`, `claudeMd`, `bootstrap` and `telemetry` are added with
 their defaults (a section set to `null` stays `null` and reads as the defaults).
 `launch.py --ensure-config` does only this step. Two commands write chosen keys
@@ -98,7 +100,7 @@ one is reported as ignored.
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
 | `design` | `{when: auto, paths: [], rules: [], systemDocs: [], mockups: true, autoApprove: false}` | Steers the optional design stage (UI/UX concepts you choose from at H8); entries override one by one. See [Design](#design). |
-| `flow` | none | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent, or the sub-issues, milestone or label of GitHub; see [Flow](#flow). |
+| `flow` | `{"preflight": {"mode": "checks", "timeoutSeconds": 30, "checks": []}}` | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent, or the sub-issues, milestone or label of GitHub; see [Flow](#flow). |
 | `retro` | `{"enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
 | `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
 | `bootstrap` | `{"prs": 30}` | The cold-start bootstrap (`/ticket-init`); see [Maintenance](#maintenance). |
@@ -277,7 +279,8 @@ the subtasks of a parent; with a GitHub tracker the sub-issues of an issue
   "lostWatchMinutes": 10,
   "remoteControl": true,
   "sourcePollSeconds": 300,
-  "watchNew": false
+  "watchNew": false,
+  "preflight": { "mode": "checks", "timeoutSeconds": 30, "checks": [] }
 }
 ```
 
@@ -292,10 +295,42 @@ the subtasks of a parent; with a GitHub tracker the sub-issues of an issue
 | `remoteControl` | top-level `remoteControl` (`true`) | Launch the flow's sessions with `--remote-control`; `false` turns it off for the flow only. |
 | `sourcePollSeconds` | `300` | How often `flow.py wait` checks the ticket source for new ready tickets, only while a slot is free. 60 to 3600 and not below `pollSeconds`; left out, a larger `pollSeconds` raises the default to its value. In a Jira flow each check costs a turn of the driver session; a longer interval costs less. |
 | `watchNew` | `false` | Keep the flow open and wait for new tickets when nothing is ready and nothing runs or is in review. `--watch` of `/ticket-flow` turns it on for one run. |
+| `preflight` | see below | The checks of logins and tools that `/ticket-flow` runs at its start and before each ticket launch: [flow.md](flow.md#preflight-checks). |
 
 An unknown sub-key or a wrong type stops the run with a message. The flags
 `--max N` and `--once` of `/ticket-flow` override per run; `--max` is stored in
 the flow state, so a continued flow keeps it.
+
+The sub-keys of `flow.preflight`; one that is missing or `null` means the
+default, and so does a missing or `null` `preflight`:
+
+| Sub-key | Default | Meaning |
+| --- | --- | --- |
+| `mode` | `checks` | `checks`, `full` or `off`. `full` behaves as `checks` for now. `off`: no check runs, neither built-in nor declared. |
+| `timeoutSeconds` | `30` | Integer, 1 to 600. The timeout of each check's own call; a check that runs longer has failed. |
+| `checks` | `[]` | Your own checks, run after the built-in ones in this order: a list of objects with `name`, `command` and, optionally, `fix`. `name` and `command` are each a non-empty single line of printable characters (tabs allowed). `name` is unique and not a built-in name, compared without regard to case and surrounding spaces. `fix` is text or `null`. |
+
+```json
+"flow": {
+  "preflight": {
+    "checks": [
+      { "name": "cloud login", "command": "cloudctl auth status", "fix": "cloudctl auth login" }
+    ]
+  }
+}
+```
+
+- Unless `mode` is `off`, the list starts with three built-in checks:
+  `GitHub CLI login`, `fetch origin` and `push access to origin`.
+- A check passes on exit code 0. The driver session runs each `command` as a
+  call of its own in the main checkout, so the approval gate and your
+  permission rules see the exact command.
+- `fix` is only shown with its failed check; it is never run.
+- The plugin does not judge what a declared command does, so write read-only
+  ones. A command must not ask for input.
+- For unattended launches, allow the commands in your own permission settings;
+  `flow.py preflight --parent <PARENT>` prints them. The plugin adds no
+  permission rule.
 
 ## Maintenance
 

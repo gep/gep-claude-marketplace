@@ -85,6 +85,23 @@ GitHub flow (`tracker.type` `github`). The set, its order and the hard filter ar
 
 A slot is a run that needs the pipeline, not a human reviewer: stages `spec`, `design`, `awaiting_design_choice`, `plan`, `awaiting_plan_approval`, `dev`, `review`, `complete` and `addressing_review`, plus a launched ticket with no `state.json` yet. `awaiting_plan_approval` and `awaiting_design_choice` hold a slot (they wait for a person, and more work on top of an unapproved plan or an unchosen design is not wanted). `done` (PR open, waiting for review), `merged` and `aborted` free it. `max` defaults to 1.
 
+## Preflight checks
+
+Commands that show whether the logins and tools are usable, so that a failure is found before a ticket run starts. The key is `flow.preflight` ([config.md](config.md#flow)).
+
+- **List.** `flow.py preflight --parent 'PARENT'` prints `mode`, `timeoutSeconds` and the checks (`name`, `command`, `fix`). It runs none of them and writes no flow state. The built-in checks come first, then `flow.preflight.checks`; with `mode: "off"` the list is empty.
+
+  | Built-in check | Passes when |
+  | --- | --- |
+  | `GitHub CLI login` | `gh auth status` for the host of `origin` exits 0 |
+  | `fetch origin` | `git fetch origin <base>`, with terminal prompts off, exits 0 |
+  | `push access to origin` | a read-only `gh api` query of the repository says that the `gh` account may push |
+
+- **When.** At the start of a flow, after the status call, and before each ticket launch. Not with `--status`, `--skip` or `--retry`, and not before a relaunch or a maintenance session. With `--dry-run` once: reported only.
+- **How.** The driver session runs each command as a Bash call of its own, with the timeout `timeoutSeconds`.
+- **Recorded.** `flow.py preflight --parent 'PARENT' --result '<exit code|timeout|denied> <name>'`, with one `--result` for each listed check, stores `name`, `ok`, `exitCode` and `at` in the flow state, and no output. `status` carries the stored results.
+- **A failed check** is one question with every failed check: Check again, Launch anyway or Stop the flow. `Launch anyway` adds `; launched with failed checks: <names>` to the reason of the pick. The rules are in section 7 of the `/ticket-flow` skill.
+
 ## Flow state
 
 `$(git rev-parse --git-common-dir)/gated-dev/flow/<PARENT>.json`: shared by every worktree, never committed. Runs stay in each worktree's `state.json`; the flow only reads them.
@@ -119,7 +136,12 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
     "PROJ-102": { "at": "2026-11-22T09:01:00Z", "by": "passed", "reason": "needs a meeting" },
     "PROJ-103": { "at": "2026-11-22T11:12:00Z", "by": "reported", "reason": "" }
   },
-  "idleReported": false
+  "idleReported": false,
+  "preflight": {
+    "checks": [
+      { "name": "fetch origin", "ok": true, "exitCode": 0, "at": "2026-11-22T09:00:05Z" }
+    ]
+  }
 }
 ```
 
@@ -128,7 +150,8 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
 - `picks` keeps the last 50 decisions.
 - `seen`: ready tickets that do not wake a wait again. `by` is `reported` (a wait returned it in `new-ready`) or `passed` (`flow.py pass`: the judgement step dropped it, or its launch failed). It suppresses wake-ups only: `candidates`, `launch` and the pick never read it. `flow.py retry` forgets the key.
 - `idleReported`: `false` while a change to "nothing running or in review" is still to be reported as `idle`.
-- A file of an older version has neither field and loads: `seen` is empty, and `idleReported` is `true` unless a ticket is `launched`.
+- `preflight.checks`: the results of the last recorded preflight pass, each recording replacing the one before. `ok` is `exitCode == 0`; `exitCode` is `null` for a check that timed out or was denied. No output is stored. After `mode` is set to `off`, the results recorded before stay.
+- A file of an older version has none of `seen`, `idleReported` and `preflight` and loads: `seen` and `preflight.checks` are empty, and `idleReported` is `true` unless a ticket is `launched`.
 - Writes are atomic (temp file and rename) and hold a lock file (`<PARENT>.lock`, with the pid) for the write; a lock whose pid is gone is stale.
 
 ## Wait outcomes
@@ -152,10 +175,12 @@ The name of a GitHub milestone or label flow is not safe as a file name, so its 
 
 The driver relaunches with `launch.py --resume KEY`, which refuses a key without a run instead of starting it again. At most 3 relaunches per ticket; the next one comes back once with `capped: true` and is then left alone.
 
-The driver sends a desktop notification for a `stale` run, a failed launch, a ticket left after its relaunch cap, and when nothing is ready while nothing runs. With watching on, instead of the last one it sends `waiting for new tickets` when the flow goes idle and one notification when it next launches a ticket, once per idle period. `GATED_DEV_NOTIFY=0` turns notifications off. Closing the driver session stops the wait; running `/ticket-flow` again for the same flow continues from the saved state.
+The driver sends a desktop notification for a `stale` run, a failed launch, a ticket left after its relaunch cap, a failed preflight check before a launch that follows a wake-up, and when nothing is ready while nothing runs. With watching on, instead of the last one it sends `waiting for new tickets` when the flow goes idle and one notification when it next launches a ticket, once per idle period. `GATED_DEV_NOTIFY=0` turns notifications off. Closing the driver session stops the wait; running `/ticket-flow` again for the same flow continues from the saved state.
 
 ## Known limits
 
+- Push access is the GitHub permission of the `gh` account. It does not prove that the git credential or a branch rule allows the push.
+- The timeout of a preflight check and the stop after a failed one are instructions to the driver session, not code.
 - Run one driver session for each parent. The lock is held for each state write, not for a whole driver session, so it does not stop a second driver for the same parent from picking the same ticket.
 - A "nothing ready" pick is reported in chat with its reason, but the flow state does not record it. Only launch reasons are recorded.
 - A changed text does not wake the flow again: a reported or passed-over ticket stays in `seen` until `flow.py retry`, though the next pick still considers it.
