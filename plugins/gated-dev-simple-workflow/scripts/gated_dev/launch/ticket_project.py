@@ -11,6 +11,7 @@ from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.design_config import DesignConfig
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.pr_conflict_config import PrConflictConfig
+from gated_dev.launch.preflight_config import PreflightConfig
 from gated_dev.launch.telemetry_config import TelemetryConfig
 from gated_dev.launch.tracker_config import TrackerConfig
 from gated_dev.launch_error import LaunchError
@@ -51,7 +52,10 @@ class TicketProject:
     # Models of sessions (not subagents): haiku is refused, like for `modes.*.session`.
     SESSION_MODEL_KEYS = frozenset(MaintKinds.MODEL_DEFAULTS)
     FLOW_KEYS = frozenset(
-        ("max", "jql", "pickRules", "pollSeconds", "staleHours", "lostWatchMinutes", "remoteControl", "sourcePollSeconds", "watchNew")
+        (
+            "max", "jql", "pickRules", "pollSeconds", "staleHours", "lostWatchMinutes", "remoteControl", "sourcePollSeconds", "watchNew",
+            "preflight",
+        )
     )
     FLOW_DEFAULTS: ClassVar[dict[str, Any]] = {
         "max": 1,
@@ -120,7 +124,8 @@ class TicketProject:
 
         No file: a `LEGACY_CONFIG_PATH` file is moved there, otherwise `CONFIG_TEMPLATE` (every key with its default) is copied. Either way
         `CONFIG_EXCLUDE` goes into the repository's `info/exclude` (shared by all worktrees, never committed).
-        An existing (or moved) file gets the keys it lacks, such as an option added by a plugin update, with their defaults.
+        An existing (or moved) file gets the keys it lacks, such as an option added by a plugin update, with their defaults
+        (nothing is added inside an existing `flow`).
         When `.gep-sw-venv` exists, `ProjectPython.EXCLUDE` goes into `info/exclude` too (bootstrap.sh does it as well; this covers a folder made by hand).
         When the `telemetry` key is new, the notice has one more line, `TELEMETRY_NOTICE`.
         """
@@ -141,13 +146,20 @@ class TicketProject:
         return f"created {current} from the template (git-ignored, every key at its default)\n{TicketProject.TELEMETRY_NOTICE}"
 
     def _add_missing_keys(self, file: Path) -> str | None:
-        """Adds the keys of `CONFIG_TEMPLATE` that `file` lacks; an invalid file is left alone (`read_config` reports it)."""
+        """Adds the keys of `CONFIG_TEMPLATE` that `file` lacks, except inside an existing `flow`.
+
+        An invalid file is left alone (`read_config` reports it).
+        """
         try:
             self.read_config()
         except LaunchError:
             return None
         template = json.loads(TicketProject.CONFIG_TEMPLATE.read_text(encoding="utf-8"))
-        fill = ConfigFill(json.loads(file.read_text(encoding="utf-8")), template)
+        content = json.loads(file.read_text(encoding="utf-8"))
+        # An existing `flow` is not rewritten: a missing sub-key of it reads as its default.
+        if "flow" in content:
+            del template["flow"]
+        fill = ConfigFill(content, template)
         if not fill.added:
             return None
         self.write_config(fill.config)
@@ -327,13 +339,13 @@ class TicketProject:
         return {**TicketProject.MODEL_DEFAULTS, **raw}
 
     @staticmethod
-    def _read_flow(raw: Any, file: Path, tracker: dict | None, remote_control: bool = True) -> dict | None:
-        """The checked `flow` config with defaults filled in, or None when it is not set.
+    def _read_flow(raw: Any, file: Path, tracker: dict | None, remote_control: bool = True) -> dict:
+        """The checked `flow` config with defaults filled in, also when it is not set or null.
 
         `flow.remoteControl` left out or null takes the top-level `remoteControl`.
         """
         if raw is None:
-            return None
+            raw = {}
         if not isinstance(raw, dict):
             raise LaunchError(f"{file}: flow must be an object")
         for k in raw:
@@ -371,6 +383,7 @@ class TicketProject:
             flow["remoteControl"] = remote_control
         if not isinstance(flow["remoteControl"], bool):
             raise LaunchError(f"{file}: flow.remoteControl must be true or false")
+        flow["preflight"] = PreflightConfig(raw.get("preflight"), file).checked()
         return flow
 
     @staticmethod
