@@ -36,3 +36,18 @@ For the later tasks and the review:
 ## Guidance applied
 
 None
+
+## Task T3
+
+The counts in the run record.
+
+- Step 5 (the `preflight` counts in `run.json`): `a802caf`. Check `uv run pytest plugins/gated-dev-simple-workflow/tests -q -k "run_record or audit or telemetry or corpus"`: 857 passed.
+- `uv run ruff check .`: passed. The test run used `env -u TYPESAFE_API_KEY`. The plan's `## Verification` runs after the last task.
+
+Deviations from the plan: None. The existing test of the optional keys is renamed and expects `design` and `preflight`, as step 5 says.
+
+For the later tasks: `reopened` counts a `reopens` value only when it equals the question of a seeded entry character for character, so the orchestrator has to copy it unchanged.
+
+## Guidance applied
+
+None
