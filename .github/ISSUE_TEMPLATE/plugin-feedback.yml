@@ -1,0 +1,75 @@
+name: Workflow plugin feedback
+description: Report a pattern you saw with the gated-dev-simple-workflow plugin.
+title: "[plugin-feedback] <area>: <pattern>"
+labels: ["plugin-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Name no project, ticket key, path or person, and quote nothing from a ticket, a commit or a review.
+
+        Replace `<area>` and `<pattern>` in the title.
+
+        First search for an open issue with the same pattern slug. When there is one, comment there instead of opening a new one.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: "The part of the workflow plugin the pattern is in."
+      options:
+        - spec
+        - design
+        - plan
+        - dev
+        - review
+        - orchestrator
+        - flow
+        - maint
+        - config
+        - docs
+    validations:
+      required: true
+  - type: input
+    id: pattern-slug
+    attributes:
+      label: Pattern slug
+      description: "The area and a short name of the pattern in kebab case, as area/short-pattern."
+      placeholder: plan/repeated-question
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: "The version of gated-dev-simple-workflow you ran."
+      placeholder: X.Y.Z
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: "What the pipeline did and what you expected, in your own words."
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: Numbers
+      description: "How often it happened, and out of how many tickets, runs or review rounds."
+    validations:
+      required: true
+  - type: textarea
+    id: suggested-change
+    attributes:
+      label: Suggested change
+      description: "What the plugin should do differently."
+    validations:
+      required: true
+  - type: textarea
+    id: why-not-guidance
+    attributes:
+      label: Why guidance or config cannot solve it
+      description: "Why a project guidance rule or a config key does not fix this."
+    validations:
+      required: true

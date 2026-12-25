@@ -341,6 +341,17 @@ def test_a_new_github_issue_is_reported_and_untrusted_ones_stay_unseen(github, c
     assert list(saved(github, "GH-1").seen) == ["GH-4"]
 
 
+def test_unaccepted_github_feedback_wakes_no_wait_until_it_is_accepted(github, clock):
+    github_running(github)
+    github.parent(1, [])
+    waiting = github.issue(2, labels=[{"name": "plugin-feedback"}])
+    accepted = github.issue(2, labels=[{"name": "plugin-feedback"}, {"name": "accepted"}])
+    polls(clock, 10, at_1=lambda: github.parent(1, [waiting]), at_6=lambda: github.parent(1, [accepted]))
+    code, result = github.cli("wait", "--parent", "GH-1", clock=clock)
+    assert (code, result["outcome"], result["tickets"]) == (0, "new-ready", [{"key": "GH-2"}])
+    assert len(clock.sleeps) == 10
+
+
 def test_a_closed_github_blocker_unblocks(github, clock):
     github_running(github)
     github.parent(1, [github.issue(3, blocked=1)])
