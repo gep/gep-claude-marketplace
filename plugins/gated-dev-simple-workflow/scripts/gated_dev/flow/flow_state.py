@@ -1,6 +1,6 @@
 """State of one flow (a Jira parent, a set of GitHub issues or of ticket files): a JSON file in the git common dir, with a lock."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -25,6 +25,9 @@ class FlowState:
     `seen` maps a key to `{at, by ("reported" or "passed"), reason}`: ready tickets that were already reported or passed over, so they
     do not wake the flow again; the pick does not read it. `idle_reported` (`idleReported`) is False while a change to "nothing
     running or in review" may still have to be reported.
+
+    `preflight` (`preflight.checks` in the file) is the last recorded preflight pass: `{name, ok, exitCode (None for a timeout
+    or a denied call), at}` per check, no output.
     """
 
     VERSION = 1
@@ -62,6 +65,7 @@ class FlowState:
         self.picks: list[dict] = []
         self.seen: dict[str, dict] = {}
         self.idle_reported = True
+        self.preflight: list[dict] = []
         self._file = LockedStateFile(
             self.path,
             lock_path=self.lock_path,
@@ -102,6 +106,10 @@ class FlowState:
         idle_reported = raw.get("idleReported", all(ticket["status"] != "launched" for ticket in tickets.values()))
         if not isinstance(idle_reported, bool):
             raise FlowError(f"{self.path} has an invalid idleReported")
+        preflight = raw.get("preflight", {})
+        checks = preflight.get("checks", []) if isinstance(preflight, dict) else None
+        if not isinstance(checks, list) or not all(isinstance(entry, dict) for entry in checks):
+            raise FlowError(f"{self.path} has an invalid preflight")
         self.started_at = raw.get("startedAt") or self.started_at
         self.updated_at = raw.get("updatedAt") or self.updated_at
         self.max = raw.get("max", 1)
@@ -109,6 +117,7 @@ class FlowState:
         self.picks = picks[-self.MAX_PICKS :]
         self.seen = seen
         self.idle_reported = idle_reported
+        self.preflight = checks
         return True
 
     def to_dict(self) -> dict:
@@ -121,6 +130,7 @@ class FlowState:
             "tickets": self.tickets,
             "seen": self.seen,
             "idleReported": self.idle_reported,
+            "preflight": {"checks": self.preflight},
             "picks": self.picks[-self.MAX_PICKS :],
         }
 
@@ -156,6 +166,11 @@ class FlowState:
     def record_pick(self, *, key: str | None, reason: str) -> None:
         """Appends a decision (`key` None: nothing ready); only the last MAX_PICKS stay."""
         self.picks = [*self.picks, {"at": self.iso(self.now()), "key": key, "reason": reason}][-self.MAX_PICKS :]
+
+    def record_preflight(self, results: Sequence[tuple[str, int | None]]) -> None:
+        """Replaces the stored preflight pass with `(name, exit code)` per check; None (timed out or denied) is not ok."""
+        at = self.iso(self.now())
+        self.preflight = [{"name": name, "ok": code == 0, "exitCode": code, "at": at} for name, code in results]
 
     def add_launched(self, key: str, *, summary: str, reason: str, worktree: str | None = None, mode: str | None = None) -> dict:
         ticket: dict[str, Any] = {

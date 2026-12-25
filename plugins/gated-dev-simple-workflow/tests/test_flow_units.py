@@ -32,13 +32,21 @@ def test_round_trip(tmp_path):
     state.skip("PROJ-104", "needs a vendor contract")
     state.record_pick(key=None, reason="PROJ-103 blocked by PROJ-101")
     state.mark_seen("PROJ-105", by="passed", reason="needs a decision")
+    state.record_preflight([("fetch origin", 0), ("cloud", 3), ("vault", None)])
     state.save()
     again = new_state(tmp_path)
     assert again.load() is True
     assert again.seen == {"PROJ-105": {"at": "2026-11-22T09:00:00Z", "by": "passed", "reason": "needs a decision"}}
     assert again.idle_reported is False
+    at = "2026-11-22T09:00:00Z"
+    assert again.preflight == [
+        {"name": "fetch origin", "ok": True, "exitCode": 0, "at": at},
+        {"name": "cloud", "ok": False, "exitCode": 3, "at": at},
+        {"name": "vault", "ok": False, "exitCode": None, "at": at},
+    ]
     saved = json.loads(state.path.read_text())
     assert (saved["version"], saved["seen"], saved["idleReported"]) == (1, again.seen, False)
+    assert saved["preflight"] == {"checks": again.preflight}
     assert again.to_dict() == {**state.to_dict()}
     assert again.max == 3
     assert again.tickets["PROJ-101"]["status"] == "launched"
@@ -114,6 +122,7 @@ def test_a_state_file_without_the_new_fields_loads(tmp_path, status, idle_report
     state = new_state(tmp_path)
     assert state.load() is True
     assert (state.seen, state.idle_reported) == ({}, idle_reported)
+    assert state.preflight == []
 
 
 def test_idle_is_reported_for_a_new_flow_until_something_is_launched(tmp_path):
@@ -134,6 +143,25 @@ def test_invalid_seen_or_idle_reported_raises(tmp_path, extra):
     (tmp_path / "flow" / "PROJ-100.json").write_text(json.dumps({"version": 1, "parent": "PROJ-100", **extra}))
     with pytest.raises(FlowError):
         new_state(tmp_path).load()
+
+
+@pytest.mark.parametrize("preflight", [[], None, {"checks": {}}, {"checks": ["x"]}])
+def test_invalid_preflight_raises(tmp_path, preflight):
+    (tmp_path / "flow").mkdir()
+    (tmp_path / "flow" / "PROJ-100.json").write_text(json.dumps({"version": 1, "parent": "PROJ-100", "preflight": preflight}))
+    with pytest.raises(FlowError, match="invalid preflight"):
+        new_state(tmp_path).load()
+
+
+def test_a_second_preflight_recording_replaces_the_first(tmp_path):
+    state = new_state(tmp_path)
+    state.record_preflight([("fetch origin", 1), ("cloud", 0)])
+    state.save()
+    state.record_preflight([("fetch origin", 0)])
+    state.save()
+    again = new_state(tmp_path)
+    again.load()
+    assert [(check["name"], check["ok"]) for check in again.preflight] == [("fetch origin", True)]
 
 
 def test_a_pass_replaces_a_report_and_never_the_other_way_round(tmp_path):

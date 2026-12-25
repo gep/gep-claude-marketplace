@@ -15,14 +15,17 @@ RULE = (
     "`NEEDS_DECISION` block included, and go on from there. A notification that the agent failed or was stopped is a run "
     "without a result line, whatever text it holds. When the developer writes in the meantime, answer and keep waiting."
 )
-SKILLS = ("ticket-retro", "claude-md-review", "ticket", "ticket-init")
+SKILLS = ("ticket-retro", "claude-md-review", "ticket", "ticket-init", "ticket-flow")
 # skill -> the section that spawns the agent, the indent of the rule there, the text that reads the result
 PLACES = {
     "ticket-retro": ("6. Agent and check", "", "Read its final message:"),
     "claude-md-review": ("7. Review", "   ", "3. **Result.**"),
     "ticket": ("4. Stage prompt and result handling", "", "**Stage runs.**"),
     "ticket-init": ("5. Agent and check", "", "Read its final message:"),
+    "ticket-flow": ("7. Preflight checks", "", "- **Result.**"),
 }
+# the line of the spawn prompt that names the checkout
+CHECKOUT_LINES = {"ticket-flow": "ROOT="}
 DRY_RUNS = {"ticket-retro": "4. Dry run", "claude-md-review": "6. Dry run", "ticket-init": "3. Dry run"}
 OLD_CLAIMS = ("in the foreground", "**foreground**", "Foreground only")
 
@@ -51,7 +54,7 @@ def test_the_rule_stands_between_the_prompt_and_the_reading_of_the_result(name):
     section = _section(_text(name), heading)
     assert f"\n\n{indent}{RULE}\n" in section
     before = section.split(RULE)[0]
-    assert "WORKTREE=" in before
+    assert CHECKOUT_LINES.get(name, "WORKTREE=") in before
     assert before.count("```") % 2 == 0, "the rule is inside the prompt block"
     assert section.index(RULE) < section.index(reader)
 
