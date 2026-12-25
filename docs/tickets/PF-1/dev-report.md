@@ -47,3 +47,37 @@ None. One reading of step 3: the error for an `origin` that names no repository 
 ## Guidance applied
 
 None
+
+## Steps done
+
+- Step 1 (config `flow.preflight`): `4cb3e41`
+- Step 2 (flow state `preflight.checks`): `c6e6fcd`
+- Step 3 (`flow.py preflight`, results in `status`): `3d97366`
+- Step 4 (driver skill): `9331f19`. Check of the step: 295 passed, `uv run ruff check .` clean.
+- Step 5 (references, README, history, CLAUDE.md): `5a30bca`. Check of the step: 121 passed, `uv run ruff check .` clean.
+
+## Verification
+
+- `env -u TYPESAFE_API_KEY uv run pytest`: 4780 passed, 1 skipped, 64 deselected (17 min 30 s). Two sentences (`config.md`, plugin README) were narrowed and the step 5 commit amended while this run was going; the documentation tests were run again afterwards: 490 passed.
+- `uv run ruff check .`: passed.
+- `claude plugin validate .`: passed.
+- `jq . .claude-plugin/marketplace.json`: passed.
+- `git diff origin/main -- plugins/*/.claude-plugin/plugin.json .claude-plugin/marketplace.json | grep -E '^[+-].*"version"'`: prints nothing.
+
+The skill is instructions to a session: its tests check the text. No live `/ticket-flow` run was made.
+
+## Deviations from the plan
+
+None in approach or files. Choices made where the plan was silent or two of its rules met:
+
+- "A denied call is run again only on Check again" and "run every check before every launch": the skill says a later pass of the same session counts a denied check as `denied` without running it.
+- A record call refused with `list the checks again` starts the pass again once; any other `error` line ends as Stop the flow.
+- Sentences added in planned files beyond the plan's list: the authorisation rule says a declared check runs as written and is not judged; `/ticket-flow` section 1 step 1, the config bullet of `CLAUDE.md` and the README's "Configuration" say that sub-keys of an existing `flow` or `tracker` are not added; the README also names the notification.
+
+Sentences kept that are not fully true:
+
+- `skills/ticket-init/SKILL.md` ("adds the keys it lacks with their defaults") does not hold for sub-keys of an existing `flow` or `tracker`. The file is in no step's list.
+
+## Guidance applied
+
+- G-dev-1
