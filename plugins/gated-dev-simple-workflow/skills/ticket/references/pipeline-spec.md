@@ -414,6 +414,7 @@ in this order; `version` is 2):
   "reviewRounds": 1,
   "findings": [{ "round": 1, "critical": 0, "important": 1, "minor": 2, "verdict": "PASS" }],
   "decisions": { "count": 2, "byStage": { "plan": 2 } },
+  "preflight": { "seeded": 3, "provisional": 1, "reopened": 0 },
   "warnings": [{ "stage": "dev", "command": "...", "reason": "...", "file": "..." }],
   "prFeedbackRounds": 0,
   "stages": [{ "stage": "dev", "round": 1, "startedAt": "2026-12-01T10:20:00Z", "finishedAt": "2026-12-01T11:05:00Z", "model": "sonnet", "tier": "workhorse", "tokens": { "input": 1200, "output": 340 } }],
@@ -438,6 +439,14 @@ task order; `findings` and `reviewRounds` come from the git history of
 counts of the `## Critical`, `## Important` and `## Minor` bullets and the
 final `VERDICT:`); `prFeedbackRounds` counts the tracked `pr-feedback-<n>.md`
 files; `pluginVersion` is the version of the plugin manifest.
+
+`preflight` comes from `state.decisions` too: `seeded` counts the entries with
+`stage: "preflight"`, `provisional` those of them with `provisional: true`, and
+`reopened` the distinct questions of seeded entries that the `reopens` of
+another entry names. A seeded entry is not counted in `decisions`, which counts
+the other entries, one with `reopens` under its own stage. A run without seeded
+entries records three zeros, and a record without the `preflight` key (written
+before it existed) is still valid and reads as three zeros.
 
 `stages` comes from `state.stageRuns`, cleaned by the writer and never
 computed: an entry that is not an object, has an unknown `stage`, a missing or
