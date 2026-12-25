@@ -17,6 +17,10 @@ class GithubIssues:
 
     TRUSTED = frozenset(("OWNER", "MEMBER", "COLLABORATOR"))
     """Author associations whose issues the flow may pick. On a public repository anyone can open an issue."""
+    FEEDBACK_LABEL = "plugin-feedback"
+    """Label of an issue that holds feedback about a plugin, written by an agent in another project."""
+    ACCEPTED_LABEL = "accepted"
+    """Label a maintainer adds after triage; without it the flow never picks a `FEEDBACK_LABEL` issue."""
 
     def __init__(self, repo: str, *, host: str, run: Callable[..., str], cwd: str) -> None:
         self.repo = repo
@@ -96,9 +100,24 @@ class GithubIssues:
         association = issue.get("author_association")
         return isinstance(association, str) and association in self.TRUSTED
 
+    def label_names(self, issue: Mapping) -> list[str]:
+        """The label names in GitHub's order: an entry is an object with `name` or a plain string, anything else is left out."""
+        entries = issue.get("labels") or []
+        names = [entry.get("name") if isinstance(entry, Mapping) else entry for entry in entries]
+        return [name for name in names if isinstance(name, str)]
+
+    def awaits_acceptance(self, issue: Mapping) -> bool:
+        """The issue has `FEEDBACK_LABEL` and not `ACCEPTED_LABEL`; whole names, without regard to case."""
+        names = {name.strip().lower() for name in self.label_names(issue)}
+        return self.FEEDBACK_LABEL in names and self.ACCEPTED_LABEL not in names
+
     def title(self, issue: Mapping) -> str | None:
-        """The title, or None when the driver session must not read it: an untrusted author, or another repository."""
-        return issue.get("title") if self.is_own(issue) and self.trusted(issue) else None
+        """The title, or None when the driver session must not read it.
+
+        That is the case for an untrusted author, another repository and feedback that awaits acceptance.
+        """
+        readable = self.is_own(issue) and self.trusted(issue) and not self.awaits_acceptance(issue)
+        return issue.get("title") if readable else None
 
     def blockers(self, number: int) -> list[dict]:
         """The native "blocked by" relations of the issue, open and closed."""
