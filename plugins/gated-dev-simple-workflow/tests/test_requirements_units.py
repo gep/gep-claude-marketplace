@@ -228,7 +228,7 @@ def test_a_result_for_another_text_or_commit_is_refused(field):
 
 
 def test_dependencies_that_are_none_are_dropped_with_a_message():
-    keys = ["K-1", "K-2", "K-3", "K-4", "OTHER-9", "K-2", "k-2"]
+    keys = ["K-1", "K-2", "K-3", "K-4", "XPROJ-9", "K-2", "k-2"]
     data = result(dependsOn=[{"key": key, "reason": f"r{i}"} for i, key in enumerate(keys)])
     clean, messages = RequirementsResult(data).trimmed({**SOURCE, "blockedBy": ["K-4"]}, TICKETS)
     assert clean["dependsOn"] == [{"key": "K-2", "reason": "r1"}]
@@ -236,7 +236,7 @@ def test_dependencies_that_are_none_are_dropped_with_a_message():
         "dependsOn 'K-1' dropped: it is the ticket itself",
         "dependsOn 'K-3' dropped: it is done",
         "dependsOn 'K-4' dropped: the ticket already names it as a blocker",
-        "dependsOn 'OTHER-9' dropped: not a ticket of this flow",
+        "dependsOn 'XPROJ-9' dropped: not a ticket of this flow",
         "dependsOn 'K-2' dropped: it is named twice",
         "dependsOn 'k-2' dropped: not a ticket of this flow",
     ]

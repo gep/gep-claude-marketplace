@@ -269,11 +269,11 @@ def jira(tmp_path, data):
 
 
 def test_the_jira_tickets(tmp_path):
-    blocked = {**ENTRY, "key": "PROJ-2", "description": None, "blockedBy": ["OTHER-5"]}
+    blocked = {**ENTRY, "key": "PROJ-2", "description": None, "blockedBy": ["XPROJ-5"]}
     first, second = jira(tmp_path, [ENTRY, blocked])
     assert (first.key, first.title, first.text) == ("PROJ-1", "Add it", "# Add it\n\nBody.")
     assert (first.blocked_by, first.eligible, first.done) == ([], True, False)
-    assert (second.key, second.text, second.blocked_by) == ("PROJ-2", "# Add it\n\n", ["OTHER-5"])
+    assert (second.key, second.text, second.blocked_by) == ("PROJ-2", "# Add it\n\n", ["XPROJ-5"])
     assert jira(tmp_path, []) == []
 
 
@@ -285,7 +285,7 @@ def test_the_jira_tickets(tmp_path):
         ({"tickets": []}, "must be a JSON list"),
         (["PROJ-1"], "entry 1 must be an object"),
         ([{k: v for k, v in ENTRY.items() if k != "key"}], "entry 1: null is not a valid ticket key"),
-        ([ENTRY, {**ENTRY, "key": "OTHER-1"}], "entry 2: .*not a valid ticket key"),
+        ([ENTRY, {**ENTRY, "key": "XPROJ-1"}], "entry 2: .*not a valid ticket key"),
         ([ENTRY, ENTRY], "has PROJ-1 twice"),
         ([{**ENTRY, "summary": None}], "PROJ-1: summary must be a string"),
         ([{**ENTRY, "description": 1}], "PROJ-1: description must be a string or null"),
