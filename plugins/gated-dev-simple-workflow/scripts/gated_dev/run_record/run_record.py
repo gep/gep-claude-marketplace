@@ -33,6 +33,7 @@ class RunRecord:
         "reviewRounds",
         "findings",
         "decisions",
+        "preflight",
         "warnings",
         "prFeedbackRounds",
         "stages",
@@ -40,9 +41,11 @@ class RunRecord:
         "pluginVersion",
     )
     KEYS_V1 = tuple(key for key in KEYS if key != "stages")
-    OPTIONAL_KEYS = ("design",)
+    OPTIONAL_KEYS = ("design", "preflight")
     DESIGN_KEYS = ("ran", "concept", "revisions", "autoApproved")
     DESIGN_DEFAULT: ClassVar[dict] = {"ran": False, "concept": None, "revisions": 0, "autoApproved": False}
+    PREFLIGHT_KEYS = ("seeded", "provisional", "reopened")
+    PREFLIGHT_DEFAULT: ClassVar[dict] = {"seeded": 0, "provisional": 0, "reopened": 0}
     MODES = ("heavy", "medium", "light")
     DELIVERIES = ("pr", "merge")
     VERDICTS = ("PASS", "CHANGES_REQUIRED")
@@ -77,7 +80,7 @@ class RunRecord:
         self._data = {key: copy.deepcopy(data[key]) for key in keys if key in data}
 
     def data(self) -> dict:
-        """A deep copy of the record: the keys present, in the order of KEYS (`design` is absent in a record that has none)."""
+        """A deep copy of the record: the keys present, in the order of KEYS (one of OPTIONAL_KEYS is absent in a record without it)."""
         return copy.deepcopy(self._data)
 
     @property
@@ -150,6 +153,11 @@ class RunRecord:
         return copy.deepcopy(self._data["decisions"])
 
     @property
+    def preflight(self) -> dict:
+        """The `preflight` counts, or `PREFLIGHT_DEFAULT` for a record without them."""
+        return copy.deepcopy(self._data.get("preflight", self.PREFLIGHT_DEFAULT))
+
+    @property
     def warnings(self) -> list[dict]:
         return copy.deepcopy(self._data["warnings"])
 
@@ -191,6 +199,8 @@ class RunRecord:
         self._count("reviewRounds", data["reviewRounds"])
         self._findings(data["findings"])
         self._decisions(data["decisions"])
+        if "preflight" in data:
+            self._preflight(data["preflight"])
         self._string_objects("warnings", data["warnings"])
         self._count("prFeedbackRounds", data["prFeedbackRounds"])
         if "stages" in data:
@@ -263,6 +273,11 @@ class RunRecord:
         by_stage = self._object("decisions.byStage", fields["byStage"])
         for stage, n in by_stage.items():
             self._count(f"decisions.byStage.{stage}", n)
+
+    def _preflight(self, value: object) -> None:
+        fields = self._object("preflight", value, self.PREFLIGHT_KEYS)
+        for key in self.PREFLIGHT_KEYS:
+            self._count(f"preflight.{key}", fields[key])
 
     def _design(self, value: object) -> None:
         fields = self._object("design", value, self.DESIGN_KEYS)

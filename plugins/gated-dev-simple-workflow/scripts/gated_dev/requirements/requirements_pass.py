@@ -217,8 +217,7 @@ class RequirementsPass:
         if raw is None:
             raise FlowError("the agent wrote no result file")
         result, messages = RequirementsResult(raw).trimmed(source, listed)
-        waiting = any(not listed.get(other, {}).get("done") for other in self.state.dependencies.get(key, {}))
-        return {**result, "provisional": result["provisional"] or waiting}, messages
+        return {**result, "provisional": result["provisional"] or self._is_waiting(key, listed)}, messages
 
     def _record(self, accepted: Mapping[str, tuple[dict, Mapping]], refused: Sequence[Mapping[str, str]], listed: Mapping[str, dict]) -> None:
         failed = self.state.requirements.setdefault("failed", {})
@@ -266,7 +265,8 @@ class RequirementsPass:
                 answers.answer_dependency(self.state.parent, str(item.key), word, at=at)
             else:
                 question = item.question(result)
-                answers.answer_question(question["id"], question["question"], word, at=at)
+                provisional = result["provisional"] or self._is_waiting(key, listed)
+                answers.answer_question(question["id"], question["question"], word, at=at, provisional=provisional)
         self.state.save()
         answers.save()
         return {
@@ -338,6 +338,12 @@ class RequirementsPass:
             ],
             "questions": [question for question in result["questions"] if answers.question_answer(question["question"]) is None],
         }
+
+    def _is_waiting(self, key: str, listed: Mapping[str, dict]) -> bool:
+        """`key` depends on a ticket that is not done: a blocker of the listing, or an accepted dependency of this flow."""
+        if listed[key]["blockedBy"]:  # holds only unfinished blockers
+            return True
+        return any(not listed.get(other, {}).get("done") for other in self.state.dependencies.get(key, {}))
 
     def _with_items(self, entries: Sequence[dict]) -> list[dict]:
         return [entry for entry in entries if any(entry[group] for group in self.GROUPS)]

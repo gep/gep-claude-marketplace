@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 from gated_dev.flow.github_flow_set import GithubFlowSet
 from gated_dev.flow_error import FlowError
+from gated_dev.requirements.issue_text import IssueText
 
 
 class GithubIssues:
@@ -118,6 +119,10 @@ class GithubIssues:
         """
         readable = self.is_own(issue) and self.trusted(issue) and not self.awaits_acceptance(issue)
         return issue.get("title") if readable else None
+
+    def text(self, issue: Mapping) -> str:
+        """The source text of the issue, as the requirements pass reads it: its title, where it may be read, and its body."""
+        return IssueText(self.title(issue) or "", issue.get("body")).text
 
     def blockers(self, number: int) -> list[dict]:
         """The native "blocked by" relations of the issue, open and closed."""

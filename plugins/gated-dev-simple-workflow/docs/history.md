@@ -1094,7 +1094,38 @@ first launch, and what was found is asked in one sitting. Decisions:
   flow, because their effect is in that flow's state.
 - **A failed reading is not repeated before each launch,** only at the next
   start, so that a ticket that fails does not start an agent before every launch.
-- **The answers are not passed to the ticket runs yet.**
+- **Passing the answers to the ticket runs** came later:
+  [Preflight answers in the ticket runs](#preflight-answers-in-the-ticket-runs-december-2026).
+
+### Preflight answers in the ticket runs (December 2026)
+
+The requirements pass asked the developer ahead of the runs, and the spec and
+plan stages of a run could still ask the same again. A new run of `/ticket` now
+takes the answers to questions over as binding decisions, and `run.json` counts
+them, so that the retrospective can show whether there are fewer stops.
+Decisions:
+
+- **A script matches and builds the entries** (`scripts/preflight_seed.py`), not
+  the judgement of the session: the comparison of the texts and the entries are
+  code, and the script only reads.
+- **A script of its own,** not a `flow.py` command: every `flow.py` command
+  needs `--parent` and belongs to the flow driver, and a `/ticket` started by
+  hand has no flow.
+- **The hash is over the source text** the pass read (the `ticket.md` of a file
+  ticket, the title and body of a GitHub issue, the summary and description of a
+  Jira issue), not over the generated `ticket.md` of a tracker run.
+- **The answers are taken over before the first `state.json`** is written, so
+  that a run interrupted after that write already has them.
+- **`provisional` is stored with the answer,** because whether a dependency was
+  done is a fact of that moment.
+- **Reopened and open questions have fixed markers** (`preflight reopened:`,
+  `preflight question <id>:`), so the orchestrator acts on a marker and does not
+  judge what a question is.
+- **A seeded entry is not a stop:** `decisions` of `run.json` keeps its meaning,
+  and the new key `preflight` counts the seeded, provisional and reopened
+  answers. The record version stays 2, as when `design` was added.
+- **A preflight answer approves nothing:** not a plan, not a design concept and
+  not a gated call.
 
 ### Plugin feedback issues (December 2026)
 

@@ -542,7 +542,9 @@ def test_answers_are_stored_with_their_time_and_an_unanswered_question_stays_ope
     assert [(entry["needs"], [q["id"] for q in entry["questions"]]) for entry in line["open"]] == [([], ["q2"])]
     assert requirements(repo)["open"] == line["open"]
     saved = json.loads(store(repo).answers_path("K-1").read_text())
-    assert saved["questions"] == [{"id": "q1", "question": "Which colour?", "answer": "dark; 'teal' $(x)", "at": "2026-11-22T09:00:00Z"}]
+    assert saved["questions"] == [
+        {"id": "q1", "question": "Which colour?", "answer": "dark; 'teal' $(x)", "at": "2026-11-22T09:00:00Z", "provisional": False}
+    ]
     assert saved["needs"] == [{"need": "vpn", "at": "2026-11-22T09:00:00Z"}]
 
 
@@ -568,6 +570,53 @@ def test_a_ticket_without_a_current_result_takes_no_answer(repo):
     requirements(repo)
     write(repo, "K-1", needs=["vpn"])
     assert "no current result" in refused(repo, "answer", "K-1", "--item", "needs seen")
+
+
+# --- provisional answers --------------------------------------------------------------------
+
+
+def provisional(repo, key, parent="all"):
+    """Answers the question of `key` and returns the flag stored with the answer."""
+    answer(repo, key, "question q1 option 1", parent=parent)
+    (entry,) = json.loads(store(repo).answers_path(key).read_text())["questions"]
+    return entry["provisional"]
+
+
+def test_an_answer_is_provisional_while_a_blocker_is_unfinished(repo):
+    read_all(repo, K_1={"questions": [COLOUR]}, K_3={"questions": [COLOUR]})
+    assert provisional(repo, "K-1") is False
+    assert provisional(repo, "K-3") is True
+
+
+def test_a_blocker_that_appears_after_the_reading_makes_the_answer_provisional(tmp_path):
+    """The relation is no part of the text of an issue, so the stored result is still current and says nothing of it."""
+    repo = GithubFlowRepo(tmp_path, **FULL)
+    repo.parent(1, [repo.issue(3, body="Body.")])
+    read_all(repo, parent="GH-1", GH_3={"questions": [COLOUR]})
+    repo.parent(1, [repo.issue(3, body="Body.", blocked=1)])
+    repo.blockers(3, repo.issue(9))
+    assert requirements(repo, parent="GH-1")["cached"] == ["GH-3"]
+    assert provisional(repo, "GH-3", parent="GH-1") is True
+    assert json.loads(store(repo).result_path("GH-3").read_text())["provisional"] is False
+
+
+@pytest.mark.parametrize("done", [False, True])
+def test_an_answer_is_provisional_while_an_accepted_dependency_is_unfinished(repo, done):
+    """Another flow, without the dependency, reads the ticket again: its result is not provisional."""
+    repo.ticket("K-1", parent="K-100")
+    read_all(repo, K_1={"dependsOn": [edge("K-2")]})
+    answer(repo, "K-1", "dependsOn K-2 accept")
+    read_all(repo, "--refresh", parent="K-100", K_1={"questions": [COLOUR]})
+    assert json.loads(store(repo).result_path("K-1").read_text())["provisional"] is False
+    if done:
+        repo.merged.add("K-2")
+    assert requirements(repo)["cached"] == ["K-1", "K-2", "K-3"]
+    assert provisional(repo, "K-1") is not done
+
+
+def test_an_answer_to_a_provisional_result_is_provisional(repo):
+    read_all(repo, K_1={"questions": [COLOUR], "provisional": True})
+    assert provisional(repo, "K-1") is True
 
 
 # --- human work ---------------------------------------------------------------------------

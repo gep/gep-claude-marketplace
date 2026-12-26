@@ -349,6 +349,8 @@ default, and so does a missing or `null` `preflight`:
 `/ticket-flow` then has each ticket that is still to be launched read by a
 `ticket-preflight` agent (model `models.preflight`, `opus` by default) and asks
 what the agents found in one sitting
+([flow.md](flow.md#requirements-pass)). While the ticket text is unchanged, a
+new ticket run takes the answers to its questions over
 ([flow.md](flow.md#requirements-pass)). Reading a ticket costs about as much as
 a spec stage on that model. An accepted result is kept while the ticket text is
 unchanged, so that cost comes once for each ticket text;

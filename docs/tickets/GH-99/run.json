@@ -1,0 +1,154 @@
+{
+  "version": 2,
+  "ticket": "GH-99",
+  "title": "[PF-3] Reuse the preflight answers in the ticket runs as binding decisions",
+  "baseBranch": "main",
+  "startedAt": "2026-12-25T21:44:17Z",
+  "completedAt": "2026-12-25T23:46:06Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "workhorse",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T4",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T5",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 1,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 0,
+      "minor": 4,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 1,
+    "byStage": {
+      "plan": 1
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-25T21:44:33Z",
+      "finishedAt": "2026-12-25T21:45:58Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-25T21:46:05Z",
+      "finishedAt": "2026-12-25T22:00:17Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-25T22:00:44Z",
+      "finishedAt": "2026-12-25T22:06:39Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-25T22:06:39Z",
+      "finishedAt": "2026-12-25T22:14:25Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-25T22:14:25Z",
+      "finishedAt": "2026-12-25T22:24:36Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 4,
+      "startedAt": "2026-12-25T22:24:36Z",
+      "finishedAt": "2026-12-25T22:31:00Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 5,
+      "startedAt": "2026-12-25T22:31:00Z",
+      "finishedAt": "2026-12-25T23:10:52Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-25T23:10:56Z",
+      "finishedAt": "2026-12-25T23:25:59Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "6e921f5bcead298dfa4ca05a9f0f6f3305420eb3",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-2",
+        "G-plan-3",
+        "G-plan-4"
+      ],
+      "dev": [
+        "G-dev-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.18.1"
+}

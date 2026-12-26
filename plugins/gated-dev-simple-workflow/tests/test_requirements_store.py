@@ -95,6 +95,48 @@ def test_an_unreadable_or_invalid_file_is_no_result(store, text):
     assert store.current("K-1", HASH) is None
 
 
+def test_a_collected_result_is_read_whatever_text_it_is_of(store):
+    assert store.collected("K-1") is None
+    store.write(store.input_path("K-1"), {"key": "K-1"})
+    store.accept("K-1", {**RESULT, "ticketHash": "b" * 64}, at=STAMPS["acceptedAt"], checks=STAMPS["checks"])
+    assert store.collected("K-1") == {**RESULT, **STAMPS, "ticketHash": "b" * 64}
+
+
+@pytest.mark.parametrize("text", [json.dumps({**RESULT, **STAMPS}), "{"])
+def test_while_the_input_file_is_there_nothing_is_collected(store, text):
+    store.write(store.input_path("K-1"), {"key": "K-1"})
+    path = store.result_path("K-1")
+    path.write_text(text, encoding="utf-8")
+    assert store.collected("K-1") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[]",
+        json.dumps(RESULT),
+        json.dumps({**RESULT, "acceptedAt": "now"}),
+        json.dumps({**RESULT, **STAMPS, "acceptedAt": 5}),
+        json.dumps({**RESULT, **STAMPS, "checks": "cloud login"}),
+        json.dumps({**RESULT, **STAMPS, "checks": [1]}),
+    ],
+)
+def test_a_file_that_is_no_stamped_object_is_not_collected(store, text):
+    path = store.result_path("K-1")
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding="utf-8")
+    assert store.collected("K-1") is None
+
+
+@pytest.mark.parametrize("text", ["", "{", "\ufeff{}", "[" * 200_000, json.dumps({**RESULT, **STAMPS, "needs": "cloud login"})])
+def test_a_corrupt_file_is_an_error_to_collect(store, text):
+    path = store.result_path("K-1")
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(FlowError):
+        store.collected("K-1")
+
+
 def test_reading(store):
     path = store.result_path("K-1")
     assert store.read(path) is None
@@ -221,7 +263,7 @@ def test_an_accepted_dependency_can_be_ignored_when_the_result_no_longer_names_i
 
 def answered(store):
     answers = RequirementsAnswers(store, "K-1", HASH)
-    answers.answer_question("q1", "Which colour?", "Blue", at="t1")
+    answers.answer_question("q1", "Which colour?", "Blue", at="t1", provisional=False)
     answers.answer_human_work("all", "last", ["A", "B"], at="t2")
     answers.answer_dependency("all", "K-2", "ignore", at="t3")
     answers.see_needs(["cloud login"], at="t4")
@@ -233,7 +275,7 @@ def test_the_answers_are_stored_with_their_times(store):
     answered(store)
     assert store.read(store.answers_path("K-1")) == {
         "ticketHash": HASH,
-        "questions": [{"id": "q1", "question": "Which colour?", "answer": "Blue", "at": "t1"}],
+        "questions": [{"id": "q1", "question": "Which colour?", "answer": "Blue", "at": "t1", "provisional": False}],
         "humanWork": {"all": {"answer": "last", "items": ["A", "B"], "at": "t2"}},
         "dependsOn": {"all": {"K-2": {"answer": "ignore", "at": "t3"}}},
         "needs": [{"need": "cloud login", "at": "t4"}],
@@ -255,11 +297,11 @@ def test_what_counts_as_answered(store):
 
 def test_a_later_answer_replaces_the_earlier_one(store):
     answers = answered(store)
-    answers.answer_question("q7", "Which colour?", "Red", at="t5")
+    answers.answer_question("q7", "Which colour?", "Red", at="t5", provisional=True)
     answers.answer_human_work("all", "run", ["A"], at="t5")
     answers.answer_dependency("all", "K-2", "accept", at="t5")
     answers.see_needs(["CLOUD LOGIN", "vpn"], at="t5")
-    assert answers.questions == [{"id": "q7", "question": "Which colour?", "answer": "Red", "at": "t5"}]
+    assert answers.questions == [{"id": "q7", "question": "Which colour?", "answer": "Red", "at": "t5", "provisional": True}]
     assert answers.human_work_answer("all", ["A"]) == "run"
     assert answers.dependency_answer("all", "K-2") == "accept"
     assert [entry["need"] for entry in answers.needs] == ["cloud login", "vpn"]
@@ -287,6 +329,27 @@ def test_answers_of_another_shape_are_none(store, change):
     path = store.answers_path("K-1")
     store.write(path, {**store.read(path), **change})
     assert RequirementsAnswers(store, "K-1", HASH).question_answer("Which colour?") is None
+
+
+def with_flag(store, **flag):
+    """The stored answers, their one question entry with exactly these further fields."""
+    answered(store)
+    path = store.answers_path("K-1")
+    entry = {"id": "q1", "question": "Which colour?", "answer": "Blue", "at": "t1", **flag}
+    store.write(path, {**store.read(path), "questions": [entry]})
+    return RequirementsAnswers(store, "K-1", HASH)
+
+
+@pytest.mark.parametrize("flag", [{}, {"provisional": True}, {"provisional": False}, {"provisional": False, "note": 1}])
+def test_an_answer_with_or_without_the_provisional_flag_is_loaded_as_it_is(store, flag):
+    answers = with_flag(store, **flag)
+    assert answers.questions == [{"id": "q1", "question": "Which colour?", "answer": "Blue", "at": "t1", **flag}]
+
+
+@pytest.mark.parametrize("flag", [None, "true", 1, 0, []])
+def test_a_provisional_flag_that_is_no_boolean_makes_the_file_count_as_none(store, flag):
+    answers = with_flag(store, provisional=flag)
+    assert (answers.questions, answers.human_work, answers.depends_on, answers.needs) == ([], {}, {}, [])
 
 
 # --- the tickets of a Jira flow --------------------------------------------------

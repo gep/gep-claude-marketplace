@@ -432,8 +432,19 @@ Then it asks what they found in one sitting, in this order: failed checks and mi
 only a person can do (**Run**, **Skip** or **Run last**); dependencies nobody
 declared (**Accept** or **Ignore**); and questions, each with a recommended
 option, free text or **Decide later**. `autoApprovePlan` answers none of them.
-Skip, Run last and Accept steer the pick; the answers are not passed to the
-ticket runs, whose spec and plan stages still ask their own questions.
+Skip, Run last and Accept steer the pick.
+
+The answers to questions reach the ticket run: a new run of `/ticket`, launched
+by the flow or started by hand, takes them over as binding decisions while the
+ticket text is the one the pass read. For a changed text it prints one warning
+and takes nothing over. An answer is provisional when the flow saw an
+unfinished dependency of the ticket as it was given, or the reading itself was
+provisional: the stages follow it unless the code they read contradicts it, and
+then ask again. A question without an answer, such as one left with **Decide
+later**, is asked by the spec stage (heavy mode) or the planner (medium and
+light), unless a decision already answers it or it no longer applies. No
+preflight answer approves a plan, and the spec and plan stages still ask their
+own new questions.
 
 With the pass on, a failed built-in check still asks before each launch. A
 failed check of your own asks before a launch when the ticket needs it, has no
@@ -527,6 +538,9 @@ ticket worktree. Every stage works on files next to it:
 `run.json` is the small, committed record of a finished run (stage times, tiers,
 review findings and counts), written by `scripts/run_record.py` before the
 push. It holds no absolute path, host or user name and no decision texts. Its
+`preflight` key counts the preflight answers the run took over (`seeded`), the
+provisional ones among them (`provisional`) and those a stage asked about again
+(`reopened`); the answers taken over are not counted in `decisions`. Its
 fields:
 [pipeline-spec.md](skills/ticket/references/pipeline-spec.md#run-record-runjson).
 

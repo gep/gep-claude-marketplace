@@ -45,7 +45,7 @@ class GithubCandidates:
             RequirementsTicket(
                 key=entry["key"],
                 title=entry["title"] or "",
-                text=f"# {entry['title'] or ''}\n\n{issue.get('body') or ''}",
+                text=self.issues.text(issue),
                 blocked_by=entry["blockedBy"] or [],
                 eligible=entry["ready"] or entry["blocked"],
                 done=entry["done"],

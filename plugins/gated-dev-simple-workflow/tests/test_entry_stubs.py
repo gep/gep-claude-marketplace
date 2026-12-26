@@ -124,3 +124,18 @@ def test_314_feedback_stub_hands_over_to_the_real_package(tmp_path):
     )
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.startswith("Usage: feedback.py ")
+
+
+def test_314_preflight_seed_stub_hands_over_to_the_real_package(tmp_path):
+    # P16: not the planted module next to the cwd; --help prints the usage without any git or gh call.
+    (tmp_path / "gated_dev.py").write_text("raise SystemExit(99)\n")
+    proc = subprocess.run(
+        [Pythons.require_new_python(os.environ), "-I", str(GD / "scripts" / "preflight_seed.py"), "--help"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env=IsolatedEnv.clean(),
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.startswith("Usage: preflight_seed.py ")
