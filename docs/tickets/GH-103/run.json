@@ -1,0 +1,203 @@
+{
+  "version": 2,
+  "ticket": "GH-103",
+  "title": "[PF-6] Plugin feedback issues: local scrub, approval of the exact text, open or add to an issue",
+  "baseBranch": "main",
+  "startedAt": "2026-12-25T20:01:11Z",
+  "completedAt": "2026-12-26T00:22:05Z",
+  "mode": "heavy",
+  "modeHistory": [],
+  "planAutoApproved": true,
+  "design": {
+    "ran": false,
+    "concept": null,
+    "revisions": 0,
+    "autoApproved": false
+  },
+  "delivery": "pr",
+  "devTier": "godzilla",
+  "tasks": [
+    {
+      "task": "T1",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T2",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T3",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T4",
+      "tier": "godzilla"
+    },
+    {
+      "task": "T5",
+      "tier": "workhorse"
+    },
+    {
+      "task": "T6",
+      "tier": "workhorse"
+    }
+  ],
+  "devTierHistory": [],
+  "reviewRounds": 2,
+  "findings": [
+    {
+      "round": 1,
+      "critical": 0,
+      "important": 1,
+      "minor": 3,
+      "verdict": "CHANGES_REQUIRED"
+    },
+    {
+      "round": 2,
+      "critical": 0,
+      "important": 0,
+      "minor": 4,
+      "verdict": "PASS"
+    }
+  ],
+  "decisions": {
+    "count": 3,
+    "byStage": {
+      "plan": 1,
+      "spec": 2
+    }
+  },
+  "warnings": [],
+  "prFeedbackRounds": 0,
+  "stages": [
+    {
+      "stage": "spec",
+      "round": 1,
+      "startedAt": "2026-12-25T20:01:22Z",
+      "finishedAt": "2026-12-25T20:02:55Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "spec",
+      "round": 2,
+      "startedAt": "2026-12-25T20:06:06Z",
+      "finishedAt": "2026-12-25T20:06:36Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "plan",
+      "round": 1,
+      "startedAt": "2026-12-25T20:06:36Z",
+      "finishedAt": "2026-12-25T20:20:20Z",
+      "model": "opus",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 1,
+      "startedAt": "2026-12-25T20:20:38Z",
+      "finishedAt": "2026-12-25T20:35:30Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 2,
+      "startedAt": "2026-12-25T20:35:30Z",
+      "finishedAt": "2026-12-25T20:55:35Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 3,
+      "startedAt": "2026-12-25T20:55:35Z",
+      "finishedAt": "2026-12-25T21:14:03Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 4,
+      "startedAt": "2026-12-25T21:14:03Z",
+      "finishedAt": "2026-12-25T21:33:17Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 5,
+      "startedAt": "2026-12-25T21:33:17Z",
+      "finishedAt": "2026-12-25T21:52:11Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "dev",
+      "round": 6,
+      "startedAt": "2026-12-25T21:52:11Z",
+      "finishedAt": "2026-12-25T23:21:03Z",
+      "model": "sonnet",
+      "tier": "workhorse",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "startedAt": "2026-12-25T23:21:26Z",
+      "finishedAt": "2026-12-25T23:26:18Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    },
+    {
+      "stage": "fix-review",
+      "round": 1,
+      "startedAt": "2026-12-25T23:26:23Z",
+      "finishedAt": "2026-12-25T23:51:15Z",
+      "model": "opus",
+      "tier": "godzilla",
+      "tokens": null
+    },
+    {
+      "stage": "review",
+      "round": 2,
+      "startedAt": "2026-12-25T23:51:19Z",
+      "finishedAt": "2026-12-26T00:04:33Z",
+      "model": "sonnet",
+      "tier": null,
+      "tokens": null
+    }
+  ],
+  "guidance": {
+    "commit": "6e921f5bcead298dfa4ca05a9f0f6f3305420eb3",
+    "files": [
+      "dev.md",
+      "plan.md",
+      "review.md",
+      "spec.md"
+    ],
+    "applied": {
+      "plan": [
+        "G-plan-2",
+        "G-plan-3",
+        "G-plan-4",
+        "G-plan-5"
+      ],
+      "dev": [
+        "G-dev-1"
+      ]
+    }
+  },
+  "pluginVersion": "1.18.1"
+}

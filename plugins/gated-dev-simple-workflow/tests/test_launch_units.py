@@ -11,6 +11,7 @@ from gated_dev.launch.design_config import DesignConfig
 from gated_dev.launch.launch_cli import LaunchCli
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.orca_worktrees import OrcaWorktrees
+from gated_dev.launch.plugin_feedback_config import PluginFeedbackConfig
 from gated_dev.launch.preflight_config import PreflightConfig
 from gated_dev.launch.telemetry_config import TelemetryConfig
 from gated_dev.launch.terminal_commands import TerminalCommands
@@ -310,6 +311,7 @@ def test_config_template_lists_every_key_with_the_defaults(tmp_path):
     assert template["models"]["preflight"] == "opus"
     assert template["design"] == DesignConfig.DEFAULTS
     assert template["telemetry"] == TelemetryConfig.DEFAULTS
+    assert template["pluginFeedback"] == PluginFeedbackConfig.DEFAULTS
     assert template["modes"] == TicketProject.MODE_DEFAULTS
     assert template["flow"] == {"preflight": PreflightConfig.DEFAULTS}
     skill = (Path(__file__).parents[1] / "skills" / "ticket" / "SKILL.md").read_text()

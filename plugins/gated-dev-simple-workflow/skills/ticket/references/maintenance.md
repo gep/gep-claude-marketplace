@@ -48,16 +48,27 @@ records what each delivered run covered:
   ],
   "bootstrap": [
     { "at": "2026-11-20T08:00:00Z", "baseCommit": "9d0e1f2", "report": "docs/workflow/bootstrap/report.md" }
+  ],
+  "pluginFeedback": [
+    { "slug": "review/repeated-finding", "url": "https://github.com/acme/web/issues/12", "at": "2026-11-23T10:00:00Z" }
   ]
 }
 ```
 
-- Every entry has `at` (ISO 8601), `baseCommit` (the head of `origin/<base>`
-  when the run started, 7 to 40 hex characters) and `report` (a repo-relative
-  path). A `retro` entry also has `n` (integer, 1 or more) and `tickets`; a
+- Every entry of a kind has `at` (ISO 8601), `baseCommit` (the head of
+  `origin/<base>` when the run started, 7 to 40 hex characters) and `report` (a
+  repo-relative path). A `retro` entry also has `n` (integer, 1 or more) and `tickets`; a
   `claudeMd` entry also has `changed`. A `bootstrap` entry has no other field.
-- **Written only by `maint.py record`, and only in a maintenance worktree**
-  (a branch `maint/<kind>-*`); the session commits the file with its result.
+- `pluginFeedback` belongs to no kind: one entry `{slug, url, at}` per note
+  about the plugin that was sent ([Retrospective session](#retrospective-session));
+  `url` is the issue's URL, also for a comment. `feedback.py` reads these records
+  from the worktree, from `origin/<base>` and from the heads of the
+  `maint/retro-*` and `maint/feedback-*` branches, local and fetched ones of
+  `origin`, so a record in an open PR counts.
+- **Written by `maint.py record` and, for the `pluginFeedback` records, by
+  `feedback.py send`, both only in a maintenance worktree** (`record`: a branch
+  `maint/<kind>-*`; `send`: `maint/retro-*` or `maint/feedback-*`); the session
+  commits the file with its result.
 - **Read from `origin/<base>`** by `due`, `corpus` and `status`
   (`git show`), so every worktree gives the same answer, whatever it has checked
   out. `record` reads and writes the file in the current worktree. The caller
@@ -501,8 +512,8 @@ jobs:
 
    Nobody can answer a question in CI, so a stop point of the skill (for
    example a failed guidance check) ends as its Abort option and the job fails
-   with it. Check the flags against `claude --help` of the version you install;
-   `-p`, `--plugin-dir`, `--permission-mode` and `--allowedTools` exist today.
+   with it (the question of the plugin feedback excepted: nothing is sent).
+   Check the flags against `claude --help` of the version you install; `-p`, `--plugin-dir`, `--permission-mode` and `--allowedTools` exist today.
    The test `test_scheduling_example.py` checks the script paths, the `maint.py`
    arguments, the order (bootstrap first) and the prompts, not Claude Code's
    own syntax. `PLUGIN` is written to `$GITHUB_ENV` in the install step and
@@ -514,9 +525,11 @@ credentials. The example of option 3 is a starting point for the same.
 
 ## Retrospective session
 
-`/ticket-retro [--status] [--force] [--dry-run]` (skill `ticket-retro`) runs one
-retrospective over the tickets finished since the last one. Started by hand in
-the main checkout it does not work there: unless `--force` is given it runs
+`/ticket-retro [--status] [--force] [--dry-run] [--feedback]` (skill
+`ticket-retro`) runs one retrospective over the tickets finished since the last
+one; with `--feedback` it runs none, see
+[Pending feedback](#pending-feedback---feedback). Started by hand in the main
+checkout it does not work there: unless `--force` is given it runs
 `maint.py due --kind retro --fetch`, and when due (or forced) it opens the
 session with `launch.py --maint retro`; the work happens in the new tab, in a
 worktree on `maint/retro-<n>`. On a plain host (no Orca, no iTerm2) there is no
@@ -525,7 +538,8 @@ in place (see [Headless runs](#headless-runs)). `--force` runs it when it is
 not due, also with `retro.enabled: false`; it never overrides a refusal (a
 running launch, an open PR of the last run). When nobody can answer a question
 (a CI job or a scheduled task), the skill takes the Abort option of that
-question.
+question; the question of the plugin feedback is the exception: nothing is sent
+and the session goes on.
 
 The session:
 
@@ -556,9 +570,9 @@ The session:
    through the config proposals, and a suggestion they refuse (lowering a mode,
    dropping a stage or tier) stays in that section.
    `## Notes for the plugin` holds what only a change of the shipped plugin
-   solves (`None` without one). The notes stay in the project's report: the PR
-   body leaves them out, and the plugin has no step that sends them anywhere
-   else.
+   solves (`None` without one). The notes stay in the project's report (the PR
+   body leaves them out) unless `pluginFeedback` is on and the developer sends
+   one (step 3).
 3. **Check.** `guidance.py check --retro --corpus FILE --report PATH` compares
    the worktree with its merge base on `origin/<base>` and fails on a change
    outside the report, the log, the guidance files and
@@ -574,9 +588,19 @@ The session:
    ([guidance.md](guidance.md#guidancepy-check---retro)). One retry with the
    output; then **Deliver the report only** (without the guidance files and the
    proposals file) or **Abort**.
+
+   **Plugin feedback**, between the check and the record, run by the
+   orchestrator and only with `pluginFeedback.enabled`: `feedback.py offer
+   --report PATH` prints the state of each note and, for one that passed the
+   local check, the text that would be sent; the developer answers **Send**,
+   **Skip this note** or **Turn feedback off** per note, and `feedback.py send`
+   posts and records it. When nobody can answer, nothing is sent. A failure is
+   one warning and the session goes on. After **Deliver the report only** the
+   step does not run.
 4. **Record and commit.** `maint.py record --kind retro`, then one commit
    `docs(retro): retrospective <n>` with the report, the log, the guidance
-   files and the proposals file, by explicit paths.
+   files and the proposals file, by explicit paths. The log also holds the
+   records of the notes that were sent.
 5. **Delivery**, by `retro.autoApply`. `true` (default): one `--no-ff` merge
    commit on the base branch with the trailer `Maint-Merge: retro-<n>`, as in
    `/ticket` auto-merge, no PR. A merge conflict, a guidance problem in the
@@ -592,14 +616,46 @@ The session:
    is kept).
 
 `--dry-run` shows what a run would propose and changes nothing: it opens no
-session, fetches nothing, records and commits nothing. It works on a copy of
-`<workflowDir>` in the scratchpad and prints the report path and a `diff -ruN`
+session, fetches nothing, records and commits nothing, and the plugin feedback
+step does not run. It works on a copy of `<workflowDir>` in the scratchpad and
+prints the report path and a `diff -ruN`
 of the proposed guidance and config proposals. An undelivered run leaves its worktree and branch;
 `/ticket-retro` run again in that worktree resumes (the commit and the log
 entry are not repeated). To undo a delivered change, `git revert -m 1 <merge
 commit>` (or `git revert <commit>` for a PR merged as a single commit). That
 also takes the run's proposals out of the file; a proposal already accepted
 stays in the local config.
+
+### Pending feedback (`--feedback`)
+
+`/ticket-retro --feedback` (alone, with no other flag) offers the notes of the
+reports on `origin/<base>` that are not recorded as sent: no due check, no
+agent, no retrospective. With `pluginFeedback.enabled` not `true` it says so and
+stops. Otherwise it fetches the base branch and runs `feedback.py offer
+--pending`, which takes of one slug the note of the newest report, and it asks
+per note as above. The first **Send** creates a worktree on
+`maint/feedback-<date>` (`-2`, `-3`, ... when taken) from `origin/<base>`;
+without a **Send** there is none. The records are committed there as
+`docs(retro): record sent plugin feedback` and delivered by `retro.autoApply`:
+a merge commit with the trailer `Maint-Merge: feedback-<date>`, with the
+fallbacks of a retrospective, or a PR. It runs no `maint.py` `record`, `pr`,
+`finish` or `telemetry`. A worktree on a `maint/feedback-*` branch that an
+interrupted session left is committed and delivered first; run `--feedback`
+again for the rest.
+
+### `feedback.py`
+
+Started as `bash scripts/run.sh scripts/feedback.py <command> [options]` (plugin
+root). JSON lines on stdout. Exit 0, also when the target or `gh` cannot be used;
+exit 1 with `{"outcome": "error", "message": ...}`; exit 2 for a usage error.
+With `pluginFeedback.enabled` not `true`, `offer` and `send` print the outcome
+`disabled` and make no `gh` call.
+
+| Command | Does | Output |
+| --- | --- | --- |
+| `offer (--report PATH \| --pending) [--cwd DIR]` | Checks the notes of one report, or of all reports on `origin/<base>`, on this machine; when a note passes, it asks GitHub for the account and the issues. Writes nothing. | One line per note with `slug`, `report` and `state`: `offer` (with `repo`, `action`, `issue`, `account`, `title`, `body`, `digest`, `shown`), `blocked` (`hits`), `closed` or `recorded` (`url`), `repeated`, `incomplete`, `pending`. A last line with `outcome` `ok` or `unavailable` (`reason`). |
+| `send --slug SLUG --digest SHA256 --report PATH [--cwd DIR]` | Checks the note again, builds the text again and posts it only when its digest is the given one, then records it in the log of the worktree (branch `maint/retro-*` or `maint/feedback-*`). | `outcome`: `sent` (`url`, `action`), `recorded`, `blocked`, `closed`, `changed`, `failed`. An `error` can also mean that the note was sent but not recorded; the message says so. |
+| `off [--cwd DIR]` | Sets `pluginFeedback.enabled` to `false` in the config of the main checkout, after adding missing keys as every run does. | `outcome`: `ok`. |
 
 ## Bootstrap session
 

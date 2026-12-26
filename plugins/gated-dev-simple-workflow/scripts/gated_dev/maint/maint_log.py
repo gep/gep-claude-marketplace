@@ -21,11 +21,14 @@ class MaintLog:
 
     Every entry has `at` (ISO 8601), `baseCommit` (hex, 7 to 40 characters) and `report` (relative path). The entries of the
     log key `retro` also have `n` (integer >= 1) and `tickets` (list of keys), those of `claudeMd` also `changed` (list of paths).
+
+    The log key `pluginFeedback` is the list of the plugin notes that were sent, `{"slug", "url", "at"}` each; it belongs to no kind.
     """
 
     VERSION = 1
     RELATIVE_PATH = "maint/log.json"
     COMMIT = re.compile(r"[0-9a-f]{7,40}")
+    FEEDBACK_KEY = "pluginFeedback"
     EXTRA_FIELDS: ClassVar[dict[str, dict[str, str]]] = {
         "retro": {"n": "number", "tickets": "strings"},
         "claudeMd": {"changed": "strings"},
@@ -57,6 +60,15 @@ class MaintLog:
         self._check_entry(key, len(self.data.get(key, [])), entry)
         self.data.setdefault(key, []).append(deepcopy(dict(entry)))
 
+    def feedback(self) -> list[dict[str, Any]]:
+        """A copy of the records of sent plugin notes, oldest first."""
+        return deepcopy(self.data.get(self.FEEDBACK_KEY, []))
+
+    def append_feedback(self, entry: Mapping[str, Any]) -> None:
+        """Adds a checked record of a sent plugin note to the end of the list."""
+        self._check_feedback(len(self.data.get(self.FEEDBACK_KEY, [])), entry)
+        self.data.setdefault(self.FEEDBACK_KEY, []).append(deepcopy(dict(entry)))
+
     def text(self) -> str:
         """The file content: JSON with a trailing newline."""
         return json.dumps(self.data, indent=2) + "\n"
@@ -81,7 +93,23 @@ class MaintLog:
                 raise self._fail(f'"{key}" must be a list')
             for index, entry in enumerate(data[key]):
                 self._check_entry(key, index, entry)
+        if self.FEEDBACK_KEY in data:
+            if not isinstance(data[self.FEEDBACK_KEY], list):
+                raise self._fail(f'"{self.FEEDBACK_KEY}" must be a list')
+            for index, entry in enumerate(data[self.FEEDBACK_KEY]):
+                self._check_feedback(index, entry)
         self.data = data
+
+    def _check_feedback(self, index: int, entry: Any) -> None:
+        where = f"{self.FEEDBACK_KEY}[{index}]"
+        if not isinstance(entry, dict):
+            raise self._fail(f"{where} must be an object")
+        for field in ("slug", "url"):
+            if not isinstance(entry.get(field), str) or not entry[field]:
+                raise self._fail(f"{where}.{field} must be a non-empty string")
+        at = entry.get("at")
+        if not isinstance(at, str) or not self._is_time(at):
+            raise self._fail(f"{where}.at must be an ISO 8601 time string")
 
     def _check_entry(self, key: str, index: int, entry: Any) -> None:
         where = f"{key}[{index}]"

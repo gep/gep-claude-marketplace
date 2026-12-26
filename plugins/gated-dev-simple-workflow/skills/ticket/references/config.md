@@ -26,7 +26,8 @@ with two-space indentation when keys are added. Sub-keys of `tracker` and
 default. For `flow.preflight` that means the built-in preflight checks run
 without a change to the file. Unlike those, the
 sub-keys of `retro`, `claudeMd`, `bootstrap` and `telemetry` are added with
-their defaults (a section set to `null` stays `null` and reads as the defaults).
+their defaults, and so are those of `pluginFeedback` (a section set to `null`
+stays `null` and reads as the defaults).
 `launch.py --ensure-config` does only this step. Two commands write chosen keys
 into the file: `maint.py config-proposal --apply`
 ([maintenance.md](maintenance.md#maintpy)), which `/ticket-init` runs for the
@@ -68,6 +69,7 @@ one is reported as ignored.
   "claudeMd": { "enabled": true, "everyDays": 7, "delivery": "pr", "files": null },
   "bootstrap": { "prs": 30 },
   "telemetry": { "enabled": false, "endpoint": null, "key": null },
+  "pluginFeedback": { "enabled": false, "repo": null },
   "tracker": {
     "type": "jira",
     "site": "acme.example.net",
@@ -105,6 +107,7 @@ one is reported as ignored.
 | `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
 | `bootstrap` | `{"prs": 30}` | The cold-start bootstrap (`/ticket-init`); see [Maintenance](#maintenance). |
 | `telemetry` | `{"enabled": false, "endpoint": null, "key": null}` | Anonymous numbers about finished runs and maintenance sessions, sent to a collector you configure; off by default. See [Telemetry](#telemetry). |
+| `pluginFeedback` | `{"enabled": false, "repo": null}` | `/ticket-retro` offers the notes of its report about the plugin as issues in a GitHub repository; off by default. See [Plugin feedback](#plugin-feedback). |
 
 ## Tracker: Jira
 
@@ -412,6 +415,28 @@ to `null` means the defaults; a partial section is merged over them. The first
 run that adds `telemetry` to a config prints one line about the option. The
 fields of the events, what is never sent and the dry run: the "Telemetry"
 section of the plugin [README](../../../README.md#telemetry).
+
+## Plugin feedback
+
+Off by default. With `enabled: true`, `/ticket-retro` offers the notes of its
+report's `## Notes for the plugin` as issues in a GitHub repository, and sends
+one only after your answer **Send**. What is checked locally, what is sent and
+where it is recorded: [Sending notes of the
+retrospective](../../../README.md#sending-notes-of-the-retrospective).
+
+```json
+"pluginFeedback": { "enabled": false, "repo": null }
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | `true` turns on the feedback step of the retrospective and `/ticket-retro --feedback`. A boolean. The answer **Turn feedback off** sets it back to `false`. |
+| `repo` | `null` | The target, `"<owner>/<name>"` on github.com. `null`: the GitHub repository of the marketplace the plugin was installed from, as Claude Code's records of installed plugins and marketplaces say. When they do not (a marketplace added from a directory or another host, records of another shape), the step gives one warning that names this key and the notes stay pending. |
+
+A section that is not an object, an unknown sub-key, an `enabled` that is not a
+boolean or a `repo` that is neither `null` nor `"<owner>/<name>"` stops the run
+with a message that names the key. A section set to `null` means the defaults; a
+partial section is merged over them.
 
 ## Config proposals
 

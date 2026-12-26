@@ -16,6 +16,7 @@ from gd_testkit.flow_clock import FlowClock
 SHA = "0123456789abcdef0123456789abcdef01234567"
 RETRO = {"n": 1, "at": "2026-11-22T09:00:00Z", "baseCommit": SHA, "tickets": ["PROJ-1", "PROJ-2"], "report": "retro/retro-1.md"}
 CLAUDE_MD = {"at": "2026-11-23T09:00:00Z", "baseCommit": SHA[:7], "changed": ["CLAUDE.md"], "report": "claude-md/2026-11-23.md"}
+SENT = {"slug": "plan/known-flag", "url": "https://github.com/acme/web/issues/7", "at": "2026-12-01T09:00:00Z"}
 
 
 def make_log(data, source="origin/main:log.json") -> MaintLog:
@@ -155,6 +156,59 @@ def test_a_kind_added_to_the_table_is_checked_with_the_common_fields_only():
     assert log.last("demo")["report"] == "demo/1.md"
     with pytest.raises(MaintError, match=r"demo\[0\]\.at"):
         MaintLog(json.dumps({"version": 1, "demo": [{"baseCommit": SHA, "report": "x"}]}), source="s", kinds=kinds)
+
+
+# --- MaintLog: the sent plugin feedback ---------------------------------------
+
+
+def test_a_log_without_the_feedback_key_has_no_sent_notes():
+    assert make_log({"version": 1, "retro": [RETRO]}).feedback() == []
+    assert MaintLog(None, source="log.json", kinds=MaintKinds()).feedback() == []
+
+
+def test_the_sent_notes_round_trip_and_the_kinds_do_not_see_them():
+    data = {"version": 1, "retro": [RETRO], "pluginFeedback": [SENT]}
+    log = make_log(data)
+    assert log.feedback() == [SENT]
+    assert json.loads(log.text()) == data
+    assert log.next_number("retro") == 2
+    assert log.last("claude-md") is None
+
+
+def test_append_feedback_adds_at_the_end_and_feedback_returns_copies():
+    log = MaintLog(None, source="log.json", kinds=MaintKinds())
+    log.append_feedback(SENT)
+    log.append_feedback({**SENT, "slug": "dev/test-first"})
+    log.feedback()[0]["slug"] = "changed"
+    assert [entry["slug"] for entry in log.feedback()] == ["plan/known-flag", "dev/test-first"]
+    assert json.loads(log.text()) == {"version": 1, "pluginFeedback": [SENT, {**SENT, "slug": "dev/test-first"}]}
+
+
+@pytest.mark.parametrize(
+    ("entries", "message"),
+    [
+        ({}, '"pluginFeedback" must be a list'),
+        (None, '"pluginFeedback" must be a list'),
+        ([1], r"pluginFeedback\[0\] must be an object"),
+        ([SENT, {**SENT, "slug": ""}], r"pluginFeedback\[1\]\.slug"),
+        ([{**SENT, "slug": 5}], r"pluginFeedback\[0\]\.slug"),
+        ([{key: value for key, value in SENT.items() if key != "slug"}], r"pluginFeedback\[0\]\.slug"),
+        ([{**SENT, "url": ""}], r"pluginFeedback\[0\]\.url"),
+        ([{**SENT, "url": None}], r"pluginFeedback\[0\]\.url"),
+        ([{**SENT, "at": ""}], r"pluginFeedback\[0\]\.at"),
+        ([{**SENT, "at": "yesterday"}], r"pluginFeedback\[0\]\.at"),
+    ],
+)
+def test_an_invalid_feedback_entry_raises_and_names_the_source(entries, message):
+    with pytest.raises(MaintError, match=f"^origin/main:log.json: .*{message}"):
+        make_log({"version": 1, "pluginFeedback": entries})
+
+
+def test_append_feedback_refuses_an_invalid_entry_and_leaves_the_log_alone():
+    log = MaintLog(None, source="log.json", kinds=MaintKinds())
+    with pytest.raises(MaintError, match=r"log.json: pluginFeedback\[0\]\.url"):
+        log.append_feedback({**SENT, "url": ""})
+    assert json.loads(log.text()) == {"version": 1}
 
 
 # --- MaintState ---------------------------------------------------------------

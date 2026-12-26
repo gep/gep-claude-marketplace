@@ -35,6 +35,10 @@ class Entrypoints:
         return cls._script(GD / "scripts" / "run_record.py")
 
     @classmethod
+    def feedback(cls) -> list[str]:
+        return cls._script(GD / "scripts" / "feedback.py")
+
+    @classmethod
     def preflight_seed(cls) -> list[str]:
         return cls._script(GD / "scripts" / "preflight_seed.py")
 

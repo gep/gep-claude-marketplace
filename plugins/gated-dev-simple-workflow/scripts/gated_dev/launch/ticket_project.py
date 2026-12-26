@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from gated_dev.launch.config_fill import ConfigFill
 from gated_dev.launch.design_config import DesignConfig
 from gated_dev.launch.launch_naming import LaunchNaming
+from gated_dev.launch.plugin_feedback_config import PluginFeedbackConfig
 from gated_dev.launch.pr_conflict_config import PrConflictConfig
 from gated_dev.launch.preflight_config import PreflightConfig
 from gated_dev.launch.telemetry_config import TelemetryConfig
@@ -33,6 +34,7 @@ class TicketProject:
             "orchestratorRules", "tracker", "flow", "autoApprovePlan", "autoMerge", "autoResolveConflicts", "mode", "modes",
             "resolvePrConflicts", "maxConflictRounds",
             "modeRules", "design", "devTier", "remoteControl", "retro", "claudeMd", "bootstrap", "telemetry",
+            "pluginFeedback",
         )
     )
     # Keys of earlier versions: accepted in an old config and ignored (destructive-guard 3.0 has no dry run).
@@ -251,6 +253,7 @@ class TicketProject:
             raise LaunchError(f"{file}: devTier must be one of {', '.join(sorted(TicketProject.DEV_TIERS))}")
         design = DesignConfig(raw.get("design"), file).checked()
         telemetry = TelemetryConfig(raw.get("telemetry"), file).checked()
+        plugin_feedback = PluginFeedbackConfig(raw.get("pluginFeedback"), file).checked()
         models = TicketProject._read_models(raw.get("models"), file)
         maintenance = MaintSettings(file).read(raw)
         return {
@@ -274,6 +277,7 @@ class TicketProject:
             "design": design,
             "models": models,
             "telemetry": telemetry,
+            "pluginFeedback": plugin_feedback,
         }
 
     @staticmethod
