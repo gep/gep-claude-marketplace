@@ -125,3 +125,33 @@ def test_no_run_block_holds_an_expression(name):
     assert blocks
     for block in blocks:
         assert "${{" not in block, block
+
+
+def test_a_changes_job_maps_the_pull_request_diff_to_plugins(test_text):
+    job = job_block(test_text, "changes")
+    command = next(b for b in run_blocks(job) if "git diff --name-only" in b)
+    assert '"$BASE_SHA...$HEAD_SHA"' in command
+    assert '[ "$EVENT" = pull_request ]' in command
+    assert "plugins/destructive-guard/*) dg=true ;;" in command
+    assert "plugins/gated-dev-simple-workflow/*|docs/*) gd=true ;;" in command
+    assert "*) dg=true; gd=true ;;" in command
+    assert command.index("dg=true; gd=true") < command.index('if [ "$EVENT"')
+    assert "fetch-depth: 0" in job
+
+
+def test_the_python_job_tests_only_the_touched_plugins(test_text):
+    job = job_block(test_text, "python")
+    assert "needs: changes" in job
+    command = next(b for b in run_blocks(job) if "uv run pytest" in b)
+    assert "paths=(release)" in command
+    assert '[ "$DG" = true ] && paths+=(plugins/destructive-guard)' in command
+    assert '[ "$GD" = true ] && paths+=(plugins/gated-dev-simple-workflow)' in command
+    assert 'uv run pytest "${paths[@]}"' in command
+    assert "uv run ruff check ." in run_blocks(job)
+
+
+@pytest.mark.parametrize("name", ["lean", "jev-live"])
+def test_destructive_guard_only_jobs_skip_when_it_is_untouched(test_text, name):
+    job = job_block(test_text, name)
+    assert "needs: changes" in job
+    assert "needs.changes.outputs.destructive-guard == 'true'" in job

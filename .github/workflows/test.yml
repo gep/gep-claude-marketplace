@@ -10,6 +10,41 @@ on:
     - cron: "17 3 * * *"
 
 jobs:
+  # Which plugins a pull request touches, so the jobs below skip the tests of a
+  # plugin it leaves alone. Only a pull request is narrowed: push, workflow_dispatch
+  # and schedule run everything. A file under plugins/<name>/ touches that plugin,
+  # one under docs/ (ticket files, workflow guidance) touches gated-dev-simple-workflow,
+  # any other file (root config, uv.lock, .github/, release/, ...) touches both.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      destructive-guard: ${{ steps.diff.outputs.destructive-guard }}
+      gated-dev-simple-workflow: ${{ steps.diff.outputs.gated-dev-simple-workflow }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          dg=true; gd=true
+          if [ "$EVENT" = pull_request ]; then
+            dg=false; gd=false
+            while IFS= read -r f; do
+              case "$f" in
+                plugins/destructive-guard/*) dg=true ;;
+                plugins/gated-dev-simple-workflow/*|docs/*) gd=true ;;
+                *) dg=true; gd=true ;;
+              esac
+            done < <(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          fi
+          echo "destructive-guard=$dg" >> "$GITHUB_OUTPUT"
+          echo "gated-dev-simple-workflow=$gd" >> "$GITHUB_OUTPUT"
+          echo "destructive-guard=$dg gated-dev-simple-workflow=$gd"
+
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -42,6 +77,7 @@ jobs:
         run: python -I release/release.py guard --base "$BASE_SHA" --head "$HEAD_SHA" --actor "$ACTOR"
 
   python:
+    needs: changes
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     strategy:
@@ -66,12 +102,25 @@ jobs:
       - run: uv sync
       - run: uv run python -V
       - run: uv run ruff check .
-      - run: uv run pytest
+      # release/ always; a plugin's tests only when the change touches it.
+      - name: Tests of the touched plugins
+        env:
+          DG: ${{ needs.changes.outputs.destructive-guard }}
+          GD: ${{ needs.changes.outputs.gated-dev-simple-workflow }}
+        run: |
+          paths=(release)
+          [ "$DG" = true ] && paths+=(plugins/destructive-guard)
+          [ "$GD" = true ] && paths+=(plugins/gated-dev-simple-workflow)
+          echo "pytest ${paths[*]}"
+          uv run pytest "${paths[@]}"
 
   # Lean model of the lean gate (dev-only, see CLAUDE.md). --wfail also fails
   # on `sorry`, which Lean reports as a warning.
   lean:
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: >-
+      github.event_name != 'schedule' &&
+      needs.changes.outputs.destructive-guard == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -93,10 +142,13 @@ jobs:
   # Tests against the real Jev (marker live_jev). Never pull_request_target:
   # it would hand the secret to fork code. No artifacts: the repo is public.
   jev-live:
-    # Secrets never reach PRs from forks; skip those instead of failing.
+    needs: changes
+    # Secrets never reach PRs from forks; skip those instead of failing. Skipped
+    # too when the change leaves destructive-guard alone.
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      needs.changes.outputs.destructive-guard == 'true' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     environment: CI
     concurrency: { group: jev-live, cancel-in-progress: false }
