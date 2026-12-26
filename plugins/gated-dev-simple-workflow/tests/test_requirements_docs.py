@@ -15,6 +15,7 @@ from gd_testkit import GD, HISTORY
 REFERENCES = GD / "skills" / "ticket" / "references"
 CONFIG = REFERENCES / "config.md"
 FLOW = REFERENCES / "flow.md"
+PIPELINE_SPEC = REFERENCES / "pipeline-spec.md"
 README = GD / "README.md"
 CLAUDE_MD = GD.parents[1] / "CLAUDE.md"
 
@@ -176,12 +177,63 @@ def _readme_pass() -> str:
 def test_the_readme_describes_the_pass_after_the_checks():
     paragraph = _readme_pass()
     for needle in ('`flow.preflight.mode: "full"`', "`ticket-preflight`", "`models.preflight`", "`flow.preflight.parallel`", "`/ticket-flow PARENT --preflight`",
-                   "`--refresh-preflight`", "`--dry-run`", "launches nothing", "not passed to the ticket runs", "costs about as much",
+                   "`--refresh-preflight`", "`--dry-run`", "launches nothing", "binding decisions", "started by hand", "costs about as much",
                    "permission prompt", "flow.md#requirements-pass"):  # fmt: skip
         assert needle in paragraph, needle
     order = ("failed checks", "**Run**, **Skip** or **Run last**", "**Accept** or **Ignore**", "**Decide later**")
     positions = [paragraph.index(needle) for needle in order]
     assert positions == sorted(positions)
+
+
+def test_the_readme_says_what_a_ticket_run_does_with_the_answers():
+    paragraphs = _readme_pass()
+    for needle in ("launched by the flow or started by hand", "one warning", "provisional", "unless the code", "spec stage", "planner",
+                   "No preflight answer approves a plan"):  # fmt: skip
+        assert needle in paragraphs, needle
+
+
+def test_the_readme_names_the_preflight_counts_of_the_run_record():
+    paragraph = next(part for part in _text(README).split("\n\n") if part.startswith("`run.json` is the small"))
+    for needle in ("`preflight`", "`seeded`", "`provisional`", "`reopened`"):
+        assert needle in paragraph, needle
+
+
+def test_flow_md_says_what_a_ticket_run_does_with_the_answers():
+    section = _section(FLOW, "Requirements pass")
+    flat = _flat(section)
+    for needle in ("launched by the flow or started by hand", "`scripts/preflight_seed.py`", "hash", "binding", "one warning", "Decide later",
+                   "spec stage", "planner", "`humanWork`, `dependsOn` and `needs` answers stay in the flow"):  # fmt: skip
+        assert needle in flat, needle
+    row = _row(section, "| `answers/<KEY>.json` |")
+    for needle in ("`provisional`", "`true`", "not done", "result"):
+        assert needle in row, needle
+
+
+def test_config_md_says_that_the_answers_reach_the_ticket_runs():
+    flat = _flat(_section(CONFIG, "Flow"))
+    assert "a new ticket run takes the answers to its questions over ([flow.md](flow.md#requirements-pass))" in flat
+
+
+def test_pipeline_spec_names_the_two_question_markers_beside_the_other_two():
+    flat = _flat(_section(PIPELINE_SPEC, "4. Important decisions"))
+    for needle in ("`verification failed: `", "`tier too low: `", "`preflight reopened:`", "`preflight question <id>:`", "`reopens`",
+                   "`state.preflightOpen`"):  # fmt: skip
+        assert needle in flat, needle
+
+
+def test_pipeline_spec_names_the_seeding_in_the_kickoff_row():
+    row = _row(_section(PIPELINE_SPEC, "5. Stages"), "| kickoff | orchestrator |")
+    for needle in ("preflight result", "preflight answers", "SKILL.md section 3c"):
+        assert needle in row, needle
+
+
+def test_pipeline_spec_describes_the_preflight_parts_of_the_state():
+    section = _section(PIPELINE_SPEC, "7. State and resume")
+    for needle in ('"stage": "preflight"', '"provisional": false', '"reopens": "', '"preflightOpen": [{', "dev-tier | guidance | preflight"):
+        assert needle in section, needle
+    flat = _flat(section)
+    for needle in ("`preflightOpen` is absent without open questions", "removed when it is answered", "keeps it"):
+        assert needle in flat, needle
 
 
 def test_the_readme_has_the_flags_the_agent_and_the_configuration():
@@ -206,6 +258,30 @@ def test_the_history_records_the_decisions():
     notes = _flat(found.group(1))
     for needle in ("the agent reads", "hash", "scope check", "`collect`", "question's text", "per flow", "not repeated before each launch"):
         assert needle in notes, needle
+
+
+def test_the_history_records_the_decisions_about_the_answers_in_the_ticket_runs():
+    found = re.search(r"^### Preflight answers in the ticket runs \(December 2026\)\n(.*?)(?=^### |^## |\Z)", _text(HISTORY), re.DOTALL | re.MULTILINE)
+    assert found
+    notes = _flat(found.group(1))
+    for needle in ("A script matches", "`flow.py`", "source text", "generated `ticket.md`", "first `state.json`", "`provisional`",
+                   "markers", "not a stop"):  # fmt: skip
+        assert needle in notes, needle
+
+
+def test_no_document_still_says_that_the_answers_stay_out_of_the_ticket_runs():
+    for path in (FLOW, README, HISTORY):
+        assert not re.search(r"answers\s+are\s+not\s+passed", _text(path)), path.name
+
+
+def test_the_root_claude_md_names_the_seeding_and_the_counts():
+    text = _text(CLAUDE_MD)
+    orchestrator = _row(text, "- `skills/ticket/SKILL.md`")
+    for needle in ("section 3c", "`scripts/preflight_seed.py`"):
+        assert needle in orchestrator, needle
+    record = _row(text, "- Run record:")
+    for needle in ("`preflight`", "`seeded`", "`provisional`", "`reopened`"):
+        assert needle in record, needle
 
 
 def test_the_root_claude_md_names_the_pass_the_commands_and_the_agent():

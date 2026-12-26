@@ -94,18 +94,27 @@ class RequirementsStore:
         self.write(self.result_path(key), {**result, "acceptedAt": at, "checks": list(checks)})
         self.remove(self.input_path(key))
 
-    def current(self, key: str, ticket_hash: str) -> dict | None:
-        """The stored result with its stamps when it is valid, stamped, of that text and collected; else None.
+    def collected(self, key: str) -> dict | None:
+        """The stored result with its stamps, whatever ticket text it is of; None without a collected one.
 
-        While the input file is there, the result is what an agent left and nobody collected: its stamps may be the agent's own.
+        That is: no file, the input file still there, or a file that is no stamped object. While the input file is there,
+        the result is what an agent left and nobody collected: its stamps may be the agent's own.
+        Raises `FlowError` on a file that cannot be read and on a stamped one that does not pass the check.
         """
-        raw = self.read_or_none(self.result_path(key))
-        if not isinstance(raw, dict) or raw.get("ticketHash") != ticket_hash or not self._is_stamped(raw) or self.input_path(key).exists():
+        if self.input_path(key).exists():
             return None
+        raw = self.read(self.result_path(key))
+        if not isinstance(raw, dict) or not self._is_stamped(raw):
+            return None
+        return {**RequirementsResult(raw).checked(), **{name: raw[name] for name in self.STAMPS}}
+
+    def current(self, key: str, ticket_hash: str) -> dict | None:
+        """`collected` when it is of that text; None for every file that cannot be used."""
         try:
-            return {**RequirementsResult(raw).checked(), **{name: raw[name] for name in self.STAMPS}}
+            result = self.collected(key)
         except FlowError:
             return None
+        return result if result and result["ticketHash"] == ticket_hash else None
 
     def _is_stamped(self, raw: Mapping[str, Any]) -> bool:
         at, checks = (raw.get(name) for name in self.STAMPS)

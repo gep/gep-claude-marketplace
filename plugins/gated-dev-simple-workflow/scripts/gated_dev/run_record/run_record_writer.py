@@ -25,6 +25,7 @@ class RunRecordWriter:
     """Derives the run record from `state.json` and the repository and writes it next to the state file."""
 
     FILE = "run.json"
+    SEEDED_STAGE = "preflight"
     TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
     MODE_FIELDS = ("from", "to", "by", "stage", "reason")
     TIER_FIELDS = ("from", "to", "stage", "task", "reason")
@@ -129,6 +130,7 @@ class RunRecordWriter:
             "reviewRounds": len(findings),
             "findings": findings,
             "decisions": self._decisions(state.get("decisions")),
+            "preflight": self._preflight(state.get("decisions")),
             "warnings": self._entries(state.get("warnings"), self.WARNING_FIELDS),
             "prFeedbackRounds": self._feedback_rounds(top, prefix),
             "stages": StageRuns(state.get("stageRuns")).stages(),
@@ -189,12 +191,27 @@ class RunRecordWriter:
         return [{"task": task, "tier": tiers[task]} for task in sorted(tiers, key=lambda t: TicketKey(t).sort_key())]
 
     def _decisions(self, decisions: Any) -> dict:
+        """The stops for the developer by stage; a seeded answer was given before the run and is none."""
         by_stage: dict[str, int] = {}
         for entry in decisions if isinstance(decisions, list) else []:
             stage = entry.get("stage") if isinstance(entry, dict) else None
+            if stage == self.SEEDED_STAGE:
+                continue
             key = stage if isinstance(stage, str) and stage else "unknown"
             by_stage[key] = by_stage.get(key, 0) + 1
         return {"count": sum(by_stage.values()), "byStage": dict(sorted(by_stage.items()))}
+
+    def _preflight(self, decisions: Any) -> dict:
+        """The counts of the seeded answers; `reopened` counts a seeded question once, however many entries reopen it."""
+        entries = [entry for entry in decisions if isinstance(entry, dict)] if isinstance(decisions, list) else []
+        seeded = [entry for entry in entries if entry.get("stage") == self.SEEDED_STAGE]
+        questions = {entry["question"] for entry in seeded if isinstance(entry.get("question"), str)}
+        named = (entry.get("reopens") for entry in entries if entry.get("stage") != self.SEEDED_STAGE)
+        return {
+            "seeded": len(seeded),
+            "provisional": sum(1 for entry in seeded if entry.get("provisional") is True),
+            "reopened": len(questions.intersection(name for name in named if isinstance(name, str))),
+        }
 
     def _feedback_rounds(self, top: str, prefix: str) -> int:
         files = str(self.run("git", ["-C", top, "ls-files", "--", prefix or "."]).stdout).splitlines()

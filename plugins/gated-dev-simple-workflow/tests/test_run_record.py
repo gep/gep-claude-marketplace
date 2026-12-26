@@ -72,6 +72,7 @@ def valid_v1() -> dict:
             {"round": 2, "critical": 0, "important": 0, "minor": 3, "verdict": "PASS"},
         ],
         "decisions": {"count": 3, "byStage": {"plan": 2, "unknown": 1}},
+        "preflight": {"seeded": 3, "provisional": 1, "reopened": 0},
         "warnings": [{"stage": "verify", "command": "pytest tests/test_x.py", "reason": "known issue", "file": "tests/test_x.py"}],
         "prFeedbackRounds": 1,
         "guidance": {"commit": "abc1234", "files": ["dev.md", "plan.md"]},
@@ -115,6 +116,7 @@ def test_a_valid_record_exposes_every_field():
     assert record.review_rounds == 2
     assert record.findings == data["findings"]
     assert record.decisions == data["decisions"]
+    assert record.preflight == data["preflight"]
     assert record.warnings == data["warnings"]
     assert record.pr_feedback_rounds == 1
     assert record.stages == data["stages"]
@@ -229,9 +231,10 @@ def test_a_missing_key_is_rejected(key):
     reject(text(mutated([key], KeyError)), f"missing key {key}")
 
 
-def test_the_design_key_is_the_only_optional_key_and_follows_plan_auto_approved():
-    assert RunRecord.OPTIONAL_KEYS == ("design",)
+def test_design_and_preflight_are_the_only_optional_keys_and_have_their_places():
+    assert RunRecord.OPTIONAL_KEYS == ("design", "preflight")
     assert RunRecord.KEYS[RunRecord.KEYS.index("planAutoApproved") + 1] == "design"
+    assert RunRecord.KEYS[RunRecord.KEYS.index("decisions") + 1] == "preflight"
     assert RunRecord.KEYS[RunRecord.KEYS.index("prFeedbackRounds") + 1 :][:1] == ("stages",)
     assert RunRecord.KEYS_V1 == tuple(key for key in RunRecord.KEYS if key != "stages")
     assert RunRecord.VERSION == 2
@@ -245,6 +248,29 @@ def test_a_record_without_design_is_valid_and_reads_as_the_default():
     assert record.design == RunRecord.DESIGN_DEFAULT
     assert "design" not in record.data()
     assert record.data() == data
+
+
+@pytest.mark.parametrize("record_of_version", [valid_v1, valid])
+def test_a_record_without_preflight_is_valid_and_reads_as_zeros(record_of_version):
+    data = record_of_version()
+    del data["preflight"]
+    record = RunRecord(text(data))
+    assert RunRecord.PREFLIGHT_DEFAULT == {"seeded": 0, "provisional": 0, "reopened": 0}
+    assert record.preflight == RunRecord.PREFLIGHT_DEFAULT
+    assert "preflight" not in record.data()
+    assert record.data() == data
+
+
+def test_the_preflight_property_returns_copies():
+    data = valid()
+    del data["preflight"]
+    record = RunRecord(text(data))
+    record.preflight["seeded"] = 9
+    assert record.preflight["seeded"] == 0
+    assert RunRecord.PREFLIGHT_DEFAULT["seeded"] == 0
+    full = RunRecord(text(valid()))
+    full.preflight["seeded"] = 9
+    assert full.preflight["seeded"] == 3
 
 
 def test_the_design_property_returns_copies():
@@ -322,6 +348,13 @@ def test_an_unknown_key_is_rejected():
         (["decisions", "byStage"], [], "decisions.byStage: expected object"),
         (["decisions", "byStage", "plan"], True, "decisions.byStage.plan: expected non-negative integer"),
         (["decisions", "texts"], [], "decisions: unknown key texts"),
+        (["preflight"], None, "preflight: expected object"),
+        (["preflight"], [], "preflight: expected object"),
+        (["preflight", "seeded"], KeyError, "preflight: missing key seeded"),
+        (["preflight", "texts"], [], "preflight: unknown key texts"),
+        (["preflight", "seeded"], -1, "preflight.seeded: expected non-negative integer"),
+        (["preflight", "provisional"], True, "preflight.provisional: expected non-negative integer"),
+        (["preflight", "reopened"], "1", "preflight.reopened: expected non-negative integer"),
         (["warnings"], "none", "warnings: expected list"),
         (["warnings"], [{"stage": 1}], "warnings[0].stage: expected string"),
         (["prFeedbackRounds"], None, "prFeedbackRounds: expected non-negative integer"),
@@ -533,6 +566,56 @@ def test_decisions_are_counted_by_stage_without_their_texts(repo):
     ]
     assert built(repo, decisions=decisions)["decisions"] == {"count": 4, "byStage": {"dev": 1, "plan": 2, "unknown": 1}}
     assert built(repo)["decisions"] == {"count": 0, "byStage": {}}
+
+
+def seeded(question: str, provisional: object = False) -> dict:
+    return {"stage": "preflight", "question": question, "answer": "SEEDED-ANSWER", "at": "2026-12-01T09:00:00Z", "provisional": provisional}
+
+
+def reopening(stage: str, question: str) -> dict:
+    return {"stage": stage, "question": "preflight reopened: ...", "answer": "a", "reopens": question}
+
+
+def test_the_preflight_counts_come_from_the_seeded_entries_and_what_reopens_them(repo):
+    decisions = [
+        seeded("q1"),
+        seeded("q2", True),
+        seeded("q3", True),
+        reopening("spec", "q1"),
+        reopening("dev", "q2"),
+        reopening("dev", "q2"),
+        reopening("plan", "no seeded question"),
+        {"stage": "plan", "question": "q9", "answer": "a9"},
+    ]
+    record = built(repo, decisions=decisions)
+    assert record["preflight"] == {"seeded": 3, "provisional": 2, "reopened": 2}
+    assert record["decisions"] == {"count": 5, "byStage": {"dev": 2, "plan": 2, "spec": 1}}
+    assert "SEEDED-ANSWER" not in json.dumps(record)
+
+
+def test_seeded_entries_alone_are_no_stops(repo):
+    record = built(repo, decisions=[seeded("q1"), seeded("q2")])
+    assert record["preflight"] == {"seeded": 2, "provisional": 0, "reopened": 0}
+    assert record["decisions"] == {"count": 0, "byStage": {}}
+
+
+@pytest.mark.parametrize(
+    "decisions",
+    [None, "preflight", {}, [3, None, "preflight"], [{"stage": "plan", "question": "q", "answer": "a", "reopens": "q"}]],
+)
+def test_a_state_without_seeded_entries_gives_three_zeros(repo, decisions):
+    assert built(repo, decisions=decisions)["preflight"] == {"seeded": 0, "provisional": 0, "reopened": 0}
+
+
+def test_malformed_fields_of_a_decision_are_not_counted(repo):
+    decisions = [
+        {"stage": "preflight", "provisional": "true"},
+        {"stage": "preflight", "question": ["q1"], "provisional": 1},
+        seeded("q2"),
+        {"stage": "dev", "reopens": ["q2"]},
+        {"stage": "dev", "reopens": None},
+    ]
+    assert built(repo, decisions=decisions)["preflight"] == {"seeded": 3, "provisional": 0, "reopened": 0}
 
 
 def test_the_plugin_version_is_the_one_of_the_plugin_manifest(repo):

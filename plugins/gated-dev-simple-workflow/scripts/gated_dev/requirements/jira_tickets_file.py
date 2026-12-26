@@ -9,6 +9,7 @@ from gated_dev.flow_error import FlowError
 from gated_dev.launch.launch_naming import LaunchNaming
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
+from gated_dev.requirements.issue_text import IssueText
 from gated_dev.requirements.requirements_ticket import RequirementsTicket
 
 
@@ -62,7 +63,7 @@ class JiraTicketsFile:
             raise self._error(f"{key}: blockedBy must hold ticket keys")
         if entry["eligible"] and entry["done"]:
             raise self._error(f"{key} cannot be both eligible and done")
-        text = f"# {entry['summary']}\n\n{entry['description'] or ''}"
+        text = IssueText(entry["summary"], entry["description"]).text
         return RequirementsTicket(key=key, title=entry["summary"], text=text, blocked_by=list(entry["blockedBy"]), eligible=entry["eligible"], done=entry["done"])
 
     def _error(self, problem: str) -> FlowError:

@@ -13,7 +13,9 @@ class RequirementsAnswers:
     Answers to another text, and a file that cannot be read or has another shape, count as none; `save` replaces them.
     A question is matched by its text, human work by the set of its `what`, so a new reading of the same ticket text asks
     again only about what is new or reworded. Human work and dependencies are kept per flow, because their effect is in the
-    state of that flow. The `answer_...` methods and `see_needs` change this object, `save` writes the file.
+    state of that flow. A question entry holds `provisional` when the answer was given while a ticket this one depends on was
+    not done, or the result it answers was marked so; an older file has entries without it. The `answer_...` methods and
+    `see_needs` change this object, `save` writes the file.
     """
 
     def __init__(self, store: RequirementsStore, key: str, ticket_hash: str) -> None:
@@ -46,9 +48,9 @@ class RequirementsAnswers:
     def has_seen(self, need: str) -> bool:
         return CheckName(need).folded in {CheckName(entry["need"]).folded for entry in self.needs}
 
-    def answer_question(self, question_id: str, question: str, answer: str, *, at: str) -> None:
+    def answer_question(self, question_id: str, question: str, answer: str, *, at: str, provisional: bool) -> None:
         others = [entry for entry in self.questions if entry["question"] != question]
-        self.questions = [*others, {"id": question_id, "question": question, "answer": answer, "at": at}]
+        self.questions = [*others, {"id": question_id, "question": question, "answer": answer, "at": at, "provisional": provisional}]
 
     def answer_human_work(self, flow: str, answer: str, items: Sequence[str], *, at: str) -> None:
         self.human_work[flow] = {"answer": answer, "items": list(items), "at": at}
@@ -82,6 +84,7 @@ class RequirementsAnswers:
         works = list(human_work.values())
         return (
             self._are_entries(raw.get("questions"), ("id", "question", "answer", "at"))
+            and all(isinstance(entry.get("provisional", False), bool) for entry in raw["questions"])
             and self._are_entries(raw.get("needs"), ("need", "at"))
             and self._are_entries(works, ("answer", "at"))
             and self._are_entries(edges, ("answer", "at"))
