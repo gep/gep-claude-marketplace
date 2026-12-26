@@ -38,6 +38,24 @@
         "GH-72"
       ],
       "report": "docs/workflow/retro/retro-2.md"
+    },
+    {
+      "n": 3,
+      "at": "2026-12-25T20:00:10Z",
+      "baseCommit": "2888c978f33e016561467b762ae368bb03ff9a80",
+      "tickets": [
+        "AD-6",
+        "GH-63",
+        "GH-67",
+        "GH-85",
+        "GH-74",
+        "GH-76",
+        "GH-75",
+        "PF-4",
+        "PF-1",
+        "GH-102"
+      ],
+      "report": "docs/workflow/retro/retro-3.md"
     }
   ]
 }
