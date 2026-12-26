@@ -88,6 +88,13 @@ release/                 # Release tooling and its tests (not a plugin)
 .github/workflows/       # test.yml (tests, version guard), release.yml
 ```
 
+On a pull request, `test.yml` runs only the tests of the plugin the change
+touches: its `changes` job maps `plugins/<name>/` to that plugin and `docs/` to
+`gated-dev-simple-workflow`. Any other file (root config, `uv.lock`,
+`.github/`, `release/`) runs everything. The `release/` tests always run, and
+`lean` and `jev-live` run only when `destructive-guard` is touched. A push to
+`main`, a manual run and the nightly run test everything.
+
 ## Add a plugin
 
 In Claude Code, add this repository as a marketplace:
