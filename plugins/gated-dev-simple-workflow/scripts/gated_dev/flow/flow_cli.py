@@ -6,7 +6,10 @@
     flow.py skip   --parent P KEY [--reason TEXT]
     flow.py retry  --parent P KEY
     flow.py pass   --parent P KEY... [--reason TEXT]
-    flow.py preflight --parent P [--result 'OUTCOME NAME']...
+    flow.py preflight --parent P [--result 'OUTCOME NAME']... [--for KEY]
+    flow.py requirements --parent P [--tickets FILE] [--refresh] [--before-launch] [--dry-run]
+    flow.py collect --parent P KEY... [--failed 'KEY WHY']...
+    flow.py answer --parent P KEY --item 'ITEM'...
     flow.py wait   --parent P [--watch] [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
 
 P names the set: a Jira parent; with a GitHub tracker GH-<n> (the sub-issues of an issue), milestone:<title> or
@@ -25,6 +28,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -45,13 +49,16 @@ from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
 from gated_dev.origin_repo import OriginRepo
 from gated_dev.process_runner import ProcessRunner
+from gated_dev.requirements.jira_tickets_file import JiraTicketsFile
+from gated_dev.requirements.requirements_pass import RequirementsPass
+from gated_dev.requirements.requirements_ticket import RequirementsTicket
 from gated_dev.watch.pr_client import PrClient
 
 
 class FlowCli:
     """Parses the arguments and runs one flow command."""
 
-    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "pass", "wait", "preflight")
+    COMMANDS = ("status", "candidates", "launch", "skip", "retry", "pass", "wait", "preflight", "requirements", "collect", "answer")
     DEFAULTS: ClassVar[dict[str, float]] = {"max": 1, "pollSeconds": 60, "staleHours": 3, "lostWatchMinutes": 10, "sourcePollSeconds": 300}
     """Used when the config file has no `flow` section (or no such key)."""
     LIMITS: ClassVar[dict[str, tuple[float, float]]] = {"max": (1, 10), "pollSeconds": (15, 3600)}
@@ -63,11 +70,18 @@ class FlowCli:
         "--mode": "mode",
         "--candidate": "candidates",
         "--result": "results",
+        "--for": "for",
+        "--tickets": "tickets",
+        "--failed": "failed",
+        "--item": "items",
         "--poll-seconds": "pollSeconds",
         "--stale-hours": "staleHours",
         "--lost-watch-minutes": "lostWatchMinutes",
         "--cwd": "cwd",
     }
+    LIST_OPTIONS = ("candidates", "results", "failed", "items")
+    """The value options that may be given more than once."""
+    SWITCHES: ClassVar[dict[str, str]] = {"--dry-run": "dryRun", "-n": "dryRun", "--watch": "watch", "--refresh": "refresh", "--before-launch": "beforeLaunch"}
     ALLOWED: ClassVar[dict[str, frozenset[str]]] = {
         "status": frozenset(("parent", "max", "candidates", "cwd")),
         "candidates": frozenset(("parent", "cwd")),
@@ -76,7 +90,10 @@ class FlowCli:
         "retry": frozenset(("parent", "cwd")),
         "pass": frozenset(("parent", "reason", "cwd")),
         "wait": frozenset(("parent", "max", "pollSeconds", "staleHours", "lostWatchMinutes", "watch", "cwd")),
-        "preflight": frozenset(("parent", "results", "cwd")),
+        "preflight": frozenset(("parent", "results", "for", "cwd")),
+        "requirements": frozenset(("parent", "tickets", "refresh", "beforeLaunch", "dryRun", "cwd")),
+        "collect": frozenset(("parent", "failed", "cwd")),
+        "answer": frozenset(("parent", "items", "cwd")),
     }
     EXIT: ClassVar[dict[str, int]] = {"slot-free": 0, "lost-watch": 0, "merged-orphan": 0, "stale": 0, "new-ready": 0, "idle-check": 0, "idle": 0, "error": 1}
 
@@ -94,9 +111,20 @@ class FlowCli:
     retry   KEY                              forget a skipped, aborted or passed-over KEY
     pass    KEY... [--reason TEXT]           record ready KEYs as passed over: they wake no wait, the next pick
                                              still considers them
-    preflight [--result 'OUTCOME NAME']...   list the checks of a preflight pass (flow.preflight) without running one;
+    preflight [--result 'OUTCOME NAME']... [--for KEY]
+                                             list the checks of a preflight pass (flow.preflight) without running one;
                                              with one --result per check (OUTCOME: the exit code, timeout or denied)
-                                             record the pass
+                                             record the pass; `stops` names the failed checks that stop KEY (all of
+                                             them without --for, or unless flow.preflight.mode is full)
+    requirements [--tickets FILE] [--refresh] [--before-launch] [--dry-run]
+                                             list the tickets a requirements pass has to read (mode full), in batches,
+                                             and what is open for the ones that were read; --refresh reads all again,
+                                             --before-launch leaves out what failed or was asked before; a Jira flow
+                                             needs --tickets (a JSON list of the tickets)
+    collect KEY... [--failed 'KEY WHY']...   accept or refuse the results of one batch (WHY: needs-decision, no-result
+                                             or denied)
+    answer  KEY --item 'ITEM'...             record answers: needs seen, humanWork run|skip|last,
+                                             dependsOn KEY accept|ignore, question ID option N, question ID text WORDS
     wait    [--watch] [--poll-seconds N] [--stale-hours N] [--lost-watch-minutes N]
                                              poll until slot-free, lost-watch, merged-orphan, stale, new-ready (new
                                              ready tickets; idle-check in a Jira flow), idle (nothing runs or is in
@@ -111,19 +139,18 @@ class FlowCli:
     @classmethod
     def parse_args(cls, argv: Sequence[str]) -> dict:
         """Raises LaunchError with a usage message."""
-        opts: dict = {"command": None, "keys": [], "candidates": [], "results": [], "help": False, "dryRun": False, "watch": False, "remoteControl": None}
+        opts: dict = {"command": None, "keys": [], "help": False, "remoteControl": None}
+        opts.update({name: [] for name in cls.LIST_OPTIONS})
+        opts.update(dict.fromkeys(cls.SWITCHES.values(), False))
         seen: set[str] = set()
         i = 0
         while i < len(argv):
             a = argv[i]
             if a in ("--help", "-h"):
                 opts["help"] = True
-            elif a in ("--dry-run", "-n"):
-                opts["dryRun"] = True
-                seen.add("dryRun")
-            elif a == "--watch":
-                opts["watch"] = True
-                seen.add("watch")
+            elif a in cls.SWITCHES:
+                opts[cls.SWITCHES[a]] = True
+                seen.add(cls.SWITCHES[a])
             elif a in ("--remote-control", "--no-remote-control"):
                 opts["remoteControl"] = a == "--remote-control"
                 seen.add("remoteControl")
@@ -133,7 +160,7 @@ class FlowCli:
                 if i >= len(argv) or not argv[i] or argv[i].startswith("--"):
                     raise LaunchError(f"{a} needs a value")
                 seen.add(name)
-                if name in ("candidates", "results"):
+                if name in cls.LIST_OPTIONS:
                     opts[name].append(argv[i])
                 else:
                     opts[name] = argv[i]
@@ -153,12 +180,18 @@ class FlowCli:
             raise LaunchError(f"{command}: option for {name} does not apply")
         if not opts.get("parent"):
             raise LaunchError("--parent is required")
-        wants_key = command in ("launch", "skip", "retry")
+        wants_key = command in ("launch", "skip", "retry", "answer")
         if wants_key and len(opts["keys"]) != 1:
             raise LaunchError(f"{command} needs exactly one ticket key")
         if command == "pass" and not opts["keys"]:
             raise LaunchError("pass needs at least one ticket key")
-        if not wants_key and command != "pass" and opts["keys"]:
+        if command == "collect" and not opts["keys"] and not opts["failed"]:
+            raise LaunchError("collect needs at least one ticket key or --failed")
+        if command == "answer" and not opts["items"]:
+            raise LaunchError("answer needs at least one --item")
+        if "for" in opts and not opts["results"]:
+            raise LaunchError("--for needs the results of the checks (--result)")
+        if not wants_key and command not in ("pass", "collect") and opts["keys"]:
             raise LaunchError(f"{command} takes no ticket key")
         if "mode" in opts and opts["mode"] not in TicketProject.MODE_NAMES:
             raise LaunchError(f"mode must be one of {', '.join(TicketProject.MODE_NAMES)}, got {opts['mode']!r}")
@@ -284,7 +317,7 @@ class FlowCli:
         observer = FlowObserver(project, run=self.gh_run)
         if command == "wait":
             return self._wait(state, project, flow_set, observer, config, settings, opts)
-        for key in opts["keys"]:
+        for key in (*opts["keys"], *([opts["for"]] if "for" in opts else [])):
             TicketProject.check_key(key, config)
             if flow_set and not GithubFlowSet.ISSUE_KEY.fullmatch(key):
                 raise FlowError(f"{key} does not name a GitHub issue; use GH-<n>")
@@ -301,6 +334,12 @@ class FlowCli:
             return self._pass(state, opts)
         if command == "preflight":
             return self._preflight(state, project, config, opts)
+        if command == "requirements":
+            return self._requirements(state, project, flow_set, observer, config, opts)
+        if command == "collect":
+            return self._collect(state, project, config, opts)
+        if command == "answer":
+            return self._answer(state, project, config, opts)
         return self._change(state, command, opts)
 
     def _ready_keys(self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping) -> list[str]:
@@ -377,6 +416,8 @@ class FlowCli:
                 "foreign": report["foreign"],
                 "lastPick": state.picks[-1] if state.picks else None,
                 "preflight": {"checks": state.preflight},
+                "runLast": state.run_last,
+                "dependencies": state.dependencies,
                 "errors": report["errors"],
             }
         )
@@ -388,10 +429,9 @@ class FlowCli:
             raise FlowError("candidates lists ticket files or GitHub issues; with a jira tracker the driver runs flow.jql instead")
         state.load()
         origin = OriginTickets(project, config)
-        try:
-            origin.fetch()
-        except LaunchError as error:
-            self.err(f"warning: git fetch origin {origin.base.name} failed ({' '.join(str(error).split())}); using the last fetched {origin.ref}")
+        problem = self._fetch(origin)
+        if problem:
+            self.err(f"warning: {problem}")
         tickets = FileCandidates(project, auto_merged=observer.auto_merged, origin=origin).list(parent=state.parent, config=config, state=state)
         self._emit(
             {
@@ -403,6 +443,14 @@ class FlowCli:
             }
         )
         return 0
+
+    def _fetch(self, origin: OriginTickets) -> str | None:
+        """Fetches the base branch; a failure is only a message, and the last fetched state is used."""
+        try:
+            origin.fetch()
+        except LaunchError as error:
+            return f"git fetch origin {origin.base.name} failed ({' '.join(str(error).split())}); using the last fetched {origin.ref}"
+        return None
 
     def _github_candidates(self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet, config: Mapping) -> int:
         """Reads the issues of the set and the flow state, writes nothing."""
@@ -478,7 +526,10 @@ class FlowCli:
         return 0
 
     def _preflight(self, state: FlowState, project: TicketProject, config: Mapping, opts: Mapping) -> int:
-        """Without results lists the checks and writes no flow state; with them records the pass. Runs no check."""
+        """Without results lists the checks and writes no flow state; with them records the pass. Runs no check.
+
+        `stops` are the failed checks that stop the ticket of `--for`: only with `mode: "full"` can that be fewer than all.
+        """
         checks = PreflightChecks(project, config).list()
         settings = config["flow"]["preflight"]
         head = {"command": "preflight", "parent": state.parent}
@@ -490,7 +541,86 @@ class FlowCli:
             state.record_preflight(results.pairs())
             state.save()
         failed = results.failed()
-        self._emit({**head, "ok": not failed, "checks": state.preflight, "failed": failed})
+        judged = RequirementsPass(project, config, state).result(opts["for"]) if "for" in opts and settings["mode"] == "full" else None
+        self._emit({**head, "ok": not failed, "checks": state.preflight, "failed": failed, "stops": results.stops(judged)})
+        return 0
+
+    def _requirements(
+        self, state: FlowState, project: TicketProject, flow_set: GithubFlowSet | None, observer: FlowObserver, config: Mapping, opts: Mapping
+    ) -> int:
+        """Lists the tickets to read; unless it is a dry run, saves the listing and writes the input files. Starts no agent."""
+        settings, dry_run = config["flow"]["preflight"], opts["dryRun"]
+        head = {
+            "command": "requirements",
+            "parent": state.parent,
+            "mode": settings["mode"],
+            "dryRun": dry_run,
+            "parallel": settings["parallel"],
+            "model": config["models"]["preflight"],
+        }
+        if settings["mode"] != "full":
+            self._emit({**head, **RequirementsPass.NOTHING})
+            return 0
+        jira = flow_set is None and bool(config["tracker"])
+        if jira != ("tickets" in opts):
+            raise FlowError("requirements needs --tickets in a Jira flow: only the driver session can query Jira" if jira else "--tickets is for a Jira flow only")
+        origin = None if flow_set or jira else OriginTickets(project, config)
+        # A dry run changes nothing in the git dir, so it uses origin/<base> as last fetched.
+        problem = self._fetch(origin) if origin and not dry_run else None
+        if dry_run:
+            state.load()
+        with nullcontext() if dry_run else state.transaction():
+            tickets = self._requirements_tickets(state, project, flow_set, observer, origin, config, opts)
+            listing = RequirementsPass(project, config, state).list(
+                tickets, refresh=opts["refresh"], before_launch=opts["beforeLaunch"], dry_run=dry_run
+            )
+        listing["warnings"] = [*([problem] if problem else []), *listing["warnings"]]
+        self._emit({**head, **listing})
+        return 0
+
+    def _requirements_tickets(
+        self,
+        state: FlowState,
+        project: TicketProject,
+        flow_set: GithubFlowSet | None,
+        observer: FlowObserver,
+        origin: OriginTickets | None,
+        config: Mapping,
+        opts: Mapping,
+    ) -> list[RequirementsTicket]:
+        """Every ticket of the flow, in pick order. In a Jira flow the driver filtered; a ticket in the flow state never passes."""
+        if flow_set:
+            return self._github(project).sources(flow_set=flow_set, config=config, state=state)
+        if origin:
+            return FileCandidates(project, auto_merged=observer.auto_merged, origin=origin).sources(parent=state.parent, config=config, state=state)
+        tickets = [
+            ticket._replace(
+                eligible=ticket.eligible and ticket.key not in state.tickets,
+                done=ticket.done or state.tickets.get(ticket.key, {}).get("status") == "merged",
+            )
+            for ticket in JiraTicketsFile(opts["tickets"], config).tickets()
+        ]
+        return sorted(tickets, key=lambda ticket: ticket.key in state.run_last)
+
+    def _collect(self, state: FlowState, project: TicketProject, config: Mapping, opts: Mapping) -> int:
+        """Accepts or refuses the results of one batch of agents; a refusal is no failure of the command."""
+        requirements = RequirementsPass(project, config, state)
+        state.acquire()
+        try:
+            try:
+                state.load()
+            except (FlowError, RecursionError) as error:  # it was readable when the agents started
+                raise requirements.discard(error) from error
+            collected = requirements.collect(opts["keys"], opts["failed"])
+        finally:
+            state.release()
+        self._emit({"command": "collect", "parent": state.parent, **collected})
+        return 0
+
+    def _answer(self, state: FlowState, project: TicketProject, config: Mapping, opts: Mapping) -> int:
+        with state.transaction():
+            answered = RequirementsPass(project, config, state).answer(opts["keys"][0], opts["items"])
+        self._emit({"command": "answer", "parent": state.parent, **answered})
         return 0
 
     @classmethod

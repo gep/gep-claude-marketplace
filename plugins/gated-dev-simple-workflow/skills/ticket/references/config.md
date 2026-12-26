@@ -89,7 +89,7 @@ one is reported as ignored.
 | `riskPaths` | see SKILL.md section 8 | Globs; when the diff touches one, the reviewer runs on `models.reviewRisk`. Replaces the default list. |
 | `escalationExtra` | `[]` | Project-specific cases every agent must escalate; passed as `PROJECT_RULES:`. |
 | `devTier` | `auto` | Developer tier: `auto` (the planner picks per ticket), `godzilla`, `workhorse` or `pawn`. A fixed tier skips the planner's choice. |
-| `models` | `spec: sonnet`, `design: opus`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku`, `preflightChecks: haiku`, `retro: opus`, `claudeMd: sonnet`, `bootstrap: opus` | Model per stage; keys given here override the defaults one by one. `preflightChecks` is the model of the `preflight-checker` agent, which runs the [preflight checks](#flow) of `/ticket-flow`. Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `retro`, `claudeMd` and `bootstrap` are the models of the [maintenance sessions](#maintenance), which are sessions, so `haiku` and any `claude-...haiku...` id are rejected for them. `models.dev` was replaced by the three tier keys and stops with an error. |
+| `models` | `spec: sonnet`, `design: opus`, `plan: opus`, `review: sonnet`, `reviewRisk: opus`, `devGodzilla: opus`, `devWorkhorse: sonnet`, `devPawn: haiku`, `preflightChecks: haiku`, `preflight: opus`, `retro: opus`, `claudeMd: sonnet`, `bootstrap: opus` | Model per stage; keys given here override the defaults one by one. `preflightChecks` is the model of the `preflight-checker` agent, which runs the [preflight checks](#flow) of `/ticket-flow`; `preflight` is the model of the `ticket-preflight` agents, which read the tickets in the [requirements pass](flow.md#requirements-pass). Each value is `opus`, `sonnet`, `haiku` or a `claude-...` id; an unknown key is an error. `retro`, `claudeMd` and `bootstrap` are the models of the [maintenance sessions](#maintenance), which are sessions, so `haiku` and any `claude-...haiku...` id are rejected for them. `models.dev` was replaced by the three tier keys and stops with an error. |
 | `orchestratorRules` | none | Repo-relative path to a Markdown file of extra orchestrator steps, one `## <event>` section per event (SKILL.md section 0a). A missing file or an unknown event heading stops the run. A ticket without `ticket.md` may then be started: the `intake` section writes it. |
 | `tracker` | none (the ticket is a file) | Takes the ticket from an issue tracker instead of a hand-written `ticket.md`. Jira and GitHub issues are supported; see [Tracker: Jira](#tracker-jira) and [Tracker: GitHub](#tracker-github). |
 | `autoApprovePlan` | `false` | `true`: the plan is approved without asking (H2 is skipped) unless the plan lists gated operations, has no valid `## Mode` line, or the developer already asked for changes in this run; then H2 is asked as usual. Every other stop stays. Recorded in `decisions.md` and named in the PR. `/ticket <KEY> --auto-approve` turns it on for one run. Must be a boolean. `/ticket-flow` sessions inherit it. See SKILL.md section 6. |
@@ -102,7 +102,7 @@ one is reported as ignored.
 | `modes` | see [Modes](#modes) | Session model the launcher starts per mode; entries given here override the defaults one by one. |
 | `modeRules` | `[]` | Extra plain-language rules for choosing the mode; a list of non-empty strings. |
 | `design` | `{when: auto, paths: [], rules: [], systemDocs: [], mockups: true, autoApprove: false}` | Steers the optional design stage (UI/UX concepts you choose from at H8); entries override one by one. See [Design](#design). |
-| `flow` | `{"preflight": {"mode": "checks", "timeoutSeconds": 30, "checks": []}}` | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent, or the sub-issues, milestone or label of GitHub; see [Flow](#flow). |
+| `flow` | `{"preflight": {"mode": "checks", "timeoutSeconds": 30, "parallel": 3, "checks": []}}` | Settings of `/ticket-flow`, which runs the ticket files of `ticketsDir` (default) or, with a `tracker`, the subtasks of a Jira parent, or the sub-issues, milestone or label of GitHub; see [Flow](#flow). |
 | `retro` | `{"enabled": true, "every": 10, "firstAfter": 3, "autoApply": true, "outcomeDays": 14}` | Retrospective maintenance session: when it is due and whether its rule changes are applied; see [Maintenance](#maintenance). |
 | `claudeMd` | `{"enabled": true, "everyDays": 7, "delivery": "pr", "files": null}` | CLAUDE.md review maintenance session; see [Maintenance](#maintenance). |
 | `bootstrap` | `{"prs": 30}` | The cold-start bootstrap (`/ticket-init`); see [Maintenance](#maintenance). |
@@ -285,7 +285,7 @@ the subtasks of a parent; with a GitHub tracker the sub-issues of an issue
   "remoteControl": true,
   "sourcePollSeconds": 300,
   "watchNew": false,
-  "preflight": { "mode": "checks", "timeoutSeconds": 30, "checks": [] }
+  "preflight": { "mode": "checks", "timeoutSeconds": 30, "parallel": 3, "checks": [] }
 }
 ```
 
@@ -300,7 +300,7 @@ the subtasks of a parent; with a GitHub tracker the sub-issues of an issue
 | `remoteControl` | top-level `remoteControl` (`true`) | Launch the flow's sessions with `--remote-control`; `false` turns it off for the flow only. |
 | `sourcePollSeconds` | `300` | How often `flow.py wait` checks the ticket source for new ready tickets, only while a slot is free. 60 to 3600 and not below `pollSeconds`; left out, a larger `pollSeconds` raises the default to its value. In a Jira flow each check costs a turn of the driver session; a longer interval costs less. |
 | `watchNew` | `false` | Keep the flow open and wait for new tickets when nothing is ready and nothing runs or is in review. `--watch` of `/ticket-flow` turns it on for one run. |
-| `preflight` | see below | The checks of logins and tools that `/ticket-flow` runs at its start and before each ticket launch: [flow.md](flow.md#preflight-checks). |
+| `preflight` | see below | The checks of logins and tools that `/ticket-flow` runs at its start and before each ticket launch: [flow.md](flow.md#preflight-checks). With `mode: "full"` also the [requirements pass](flow.md#requirements-pass). |
 
 An unknown sub-key or a wrong type stops the run with a message. The flags
 `--max N` and `--once` of `/ticket-flow` override per run; `--max` is stored in
@@ -311,8 +311,9 @@ default, and so does a missing or `null` `preflight`:
 
 | Sub-key | Default | Meaning |
 | --- | --- | --- |
-| `mode` | `checks` | `checks`, `full` or `off`. `full` behaves as `checks` for now. `off`: no check runs, neither built-in nor declared. |
+| `mode` | `checks` | `checks`, `full` or `off`. `checks`: the checks only. `full`: the checks and the [requirements pass](flow.md#requirements-pass). `off`: no check runs, neither built-in nor declared, and no requirements pass. |
 | `timeoutSeconds` | `30` | Integer, 1 to 600. The timeout of each check's own call; a check that runs longer has failed. |
+| `parallel` | `3` | Integer, 1 to 10. How many `ticket-preflight` agents of the requirements pass run at once; used with `mode: "full"`. |
 | `checks` | `[]` | Your own checks, run after the built-in ones in this order: a list of objects with `name`, `command` and, optionally, `fix`. `name` and `command` are each a non-empty single line of printable characters (tabs allowed). `name` is unique and not a built-in name, compared without regard to case and surrounding spaces. `fix` is text or `null`. |
 
 ```json
@@ -343,6 +344,18 @@ default, and so does a missing or `null` `preflight`:
 - For unattended launches, allow the commands in your own permission settings;
   `flow.py preflight --parent <PARENT>` prints them. The plugin adds no
   permission rule.
+
+`checks` is the default, so the requirements pass is opt-in with `mode: "full"`.
+`/ticket-flow` then has each ticket that is still to be launched read by a
+`ticket-preflight` agent (model `models.preflight`, `opus` by default) and asks
+what the agents found in one sitting
+([flow.md](flow.md#requirements-pass)). Reading a ticket costs about as much as
+a spec stage on that model. An accepted result is kept while the ticket text is
+unchanged, so that cost comes once for each ticket text;
+`--refresh-preflight` reads every eligible ticket again, and a reading that
+failed or was refused is tried again at the next start. Each agent writes its
+result under the repository's `.git` directory, which can raise a permission
+prompt; the plugin adds no permission rule.
 
 ## Maintenance
 

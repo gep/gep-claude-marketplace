@@ -28,6 +28,10 @@ class FlowState:
 
     `preflight` (`preflight.checks` in the file) is the last recorded preflight pass: `{name, ok, exitCode (None for a timeout
     or a denied call), at}` per check, no output.
+
+    For the requirements pass: `run_last` (`runLast`) maps a key to the time it was put behind every other ready ticket;
+    `dependencies` maps a key to `{other: {at, reason}}`, the dependencies the developer accepted; `requirements` is `{}` or has
+    `at`, `tickets` (key → `{title, blockedBy, hash, eligible, done}`, the last listing) and `failed` (key → `{hash, reason, at}`).
     """
 
     VERSION = 1
@@ -66,6 +70,9 @@ class FlowState:
         self.seen: dict[str, dict] = {}
         self.idle_reported = True
         self.preflight: list[dict] = []
+        self.run_last: dict[str, str] = {}
+        self.dependencies: dict[str, dict[str, dict]] = {}
+        self.requirements: dict = {}
         self._file = LockedStateFile(
             self.path,
             lock_path=self.lock_path,
@@ -110,6 +117,15 @@ class FlowState:
         checks = preflight.get("checks", []) if isinstance(preflight, dict) else None
         if not isinstance(checks, list) or not all(isinstance(entry, dict) for entry in checks):
             raise FlowError(f"{self.path} has an invalid preflight")
+        run_last = raw.get("runLast", {})
+        if not isinstance(run_last, dict) or not all(isinstance(at, str) for at in run_last.values()):
+            raise FlowError(f"{self.path} has an invalid runLast")
+        dependencies = raw.get("dependencies", {})
+        if not self._are_dependencies(dependencies):
+            raise FlowError(f"{self.path} has an invalid dependencies")
+        requirements = raw.get("requirements", {})
+        if not self._are_requirements(requirements):
+            raise FlowError(f"{self.path} has an invalid requirements")
         self.started_at = raw.get("startedAt") or self.started_at
         self.updated_at = raw.get("updatedAt") or self.updated_at
         self.max = raw.get("max", 1)
@@ -118,7 +134,30 @@ class FlowState:
         self.seen = seen
         self.idle_reported = idle_reported
         self.preflight = checks
+        self.run_last = run_last
+        self.dependencies = dependencies
+        self.requirements = requirements
         return True
+
+    def _are_dependencies(self, value: Any) -> bool:
+        return isinstance(value, dict) and all(
+            isinstance(edges, dict) and all(isinstance(edge, dict) for edge in edges.values()) for edges in value.values()
+        )
+
+    def _are_requirements(self, value: Any) -> bool:
+        if not isinstance(value, dict) or not isinstance(value.get("at", ""), str):
+            return False
+        for part in (value.get("tickets", {}), value.get("failed", {})):
+            if not isinstance(part, dict) or not all(isinstance(entry, dict) for entry in part.values()):
+                return False
+        return all(self._is_listed_ticket(entry) for entry in value.get("tickets", {}).values())
+
+    def _is_listed_ticket(self, entry: dict) -> bool:
+        keys = entry.get("blockedBy")
+        if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
+            return False
+        flags = (entry.get("eligible"), entry.get("done"))
+        return "title" in entry and isinstance(entry.get("hash"), str) and all(isinstance(flag, bool) for flag in flags)
 
     def to_dict(self) -> dict:
         return {
@@ -131,6 +170,9 @@ class FlowState:
             "seen": self.seen,
             "idleReported": self.idle_reported,
             "preflight": {"checks": self.preflight},
+            "runLast": self.run_last,
+            "dependencies": self.dependencies,
+            "requirements": self.requirements,
             "picks": self.picks[-self.MAX_PICKS :],
         }
 

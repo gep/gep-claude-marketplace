@@ -3,16 +3,19 @@ that are only on `origin/<base>` as last fetched. The copy of the main checkout 
 
 A flow named `all` takes every ticket; any other flow takes the tickets whose front matter has
 `parent: <PARENT>`. The order is `rank:` (lowest first; unranked last), then the key in natural
-order. Front matter `status: done` drops a ticket; `blockedBy:` names tickets that must be done first.
+order; tickets the developer put last (`run_last` of the flow state) come after all others. Front matter
+`status: done` drops a ticket; `blockedBy:` and the accepted dependencies of the flow state name tickets
+that must be done first.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from gated_dev.flow.flow_state import FlowState
 from gated_dev.launch.origin_tickets import OriginTickets
 from gated_dev.launch.ticket_project import TicketProject
 from gated_dev.launch_error import LaunchError
+from gated_dev.requirements.requirements_ticket import RequirementsTicket
 from gated_dev.ticket_file import TicketFile
 from gated_dev.ticket_key import TicketKey
 
@@ -46,6 +49,7 @@ class FileCandidates:
             "rank": ticket.number("rank"),
             "status": status.lower() if status else None,
             "blockedBy": ticket.keys("blockedBy"),
+            "text": text,
             **self._places(key, file),
         }
 
@@ -75,6 +79,24 @@ class FileCandidates:
 
     def list(self, *, parent: str, config: Mapping, state: FlowState) -> list[dict]:
         """Every ticket of the flow, in pick order, each with `ready` and the `reason` it is not ready."""
+        return [entry for entry, _, _ in self._pass(parent, config, state)]
+
+    def sources(self, *, parent: str, config: Mapping, state: FlowState) -> list[RequirementsTicket]:
+        """Every ticket of the flow, in pick order, as the requirements pass reads it."""
+        return [
+            RequirementsTicket(
+                key=entry["key"],
+                title=entry["title"] or "",
+                text=text,
+                blocked_by=declared,
+                eligible=entry["ready"] or entry["blocked"],
+                done=entry["done"],
+            )
+            for entry, text, declared in self._pass(parent, config, state)
+        ]
+
+    def _pass(self, parent: str, config: Mapping, state: FlowState) -> list[tuple[dict, str, list[str]]]:
+        """One reading of the ticket files: the entry, the text and the unfinished declared blockers of each ticket of the flow."""
         tickets: dict[str, dict] = {}
         local = set(self.project.list_ticket_keys(config=config))
         remote = set(self.origin.keys()) if self.origin else set()
@@ -84,21 +106,44 @@ class FileCandidates:
                 tickets[key] = self._read(key, file)
             except (OSError, ValueError) as error:
                 places = {**self._places(key, file), "file": None}
-                tickets[key] = {"key": key, "title": None, "parent": None, "rank": None, "status": None, "blockedBy": [], **places, "error": str(error)}
+                unread = {"key": key, "title": None, "parent": None, "rank": None, "status": None, "blockedBy": [], "text": ""}
+                tickets[key] = {**unread, **places, "error": str(error)}
         members = [t for t in tickets.values() if t["key"] != parent and (parent == self.ALL or t["parent"] == parent)]
-        members.sort(key=lambda t: (t["rank"] is None, t["rank"] or 0, TicketKey(t["key"]).sort_key()))
+        members.sort(key=lambda t: (t["key"] in state.run_last, t["rank"] is None, t["rank"] or 0, TicketKey(t["key"]).sort_key()))
         result = []
         for ticket in members:
-            reason = self._not_ready(ticket, tickets, state, config)
-            entry = {k: v for k, v in ticket.items() if k != "error"}
-            result.append({**entry, "ready": reason is None, "reason": reason})
+            key = ticket["key"]
+            declared = self._unfinished(ticket["blockedBy"], tickets, state)
+            accepted = self._unfinished(state.dependencies.get(key, {}), tickets, state)
+            reason = self._not_ready(ticket, state, config)
+            blocked = reason is None and bool(declared or accepted)
+            if blocked and declared:
+                reason = f"blocked by {declared[0][0]} ({declared[0][1]})"
+            elif blocked:
+                reason = f"blocked by {accepted[0][0]} ({accepted[0][1]}; accepted dependency)"
+            entry = {
+                **{k: v for k, v in ticket.items() if k not in ("error", "text")},
+                "ready": reason is None,
+                "reason": reason,
+                "blocked": blocked,
+                "done": self._blocker_done(key, tickets, state)[0],
+                "runLast": key in state.run_last,
+                "acceptedBlockers": [other for other, _ in accepted],
+            }
+            result.append((entry, ticket["text"], [other for other, _ in declared]))
         return result
 
     def ready_keys(self, *, parent: str, config: Mapping, state: FlowState) -> list[str]:
         """The keys of the ready tickets of `list`, in pick order."""
         return [t["key"] for t in self.list(parent=parent, config=config, state=state) if t["ready"]]
 
-    def _not_ready(self, ticket: Mapping, tickets: Mapping[str, dict], state: FlowState, config: Mapping) -> str | None:
+    def _unfinished(self, keys: Iterable[str], tickets: Mapping[str, dict], state: FlowState) -> list[tuple[str, str]]:
+        """The keys of `keys` that are not done, each with why."""
+        checked = [(key, *self._blocker_done(key, tickets, state)) for key in keys]
+        return [(key, why) for key, done, why in checked if not done]
+
+    def _not_ready(self, ticket: Mapping, state: FlowState, config: Mapping) -> str | None:
+        """The first reason that applies; the blockers are left to the caller."""
         key = ticket["key"]
         if ticket.get("error"):
             return f"unreadable: {ticket['error']}"
@@ -116,8 +161,4 @@ class FileCandidates:
         branches = self.project.ticket_branches(key=key)
         if branches:
             return f"has the branch {branches[0]} from an earlier run (set status: done, or delete the branch)"
-        for blocker in ticket["blockedBy"]:
-            done, why = self._blocker_done(blocker, tickets, state)
-            if not done:
-                return f"blocked by {blocker} ({why})"
         return None

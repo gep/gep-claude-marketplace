@@ -40,7 +40,7 @@ def _rule(start: str) -> str:
 
 
 def test_section_7_is_the_one_definition_and_lists_first():
-    assert re.findall(r"^## (\d+)\. ", _text(), re.MULTILINE) == ["1", "2", "3", "4", "5", "6", "7"]
+    assert re.findall(r"^## (\d+)\. ", _text(), re.MULTILINE) == ["1", "2", "3", "4", "5", "6", "7", "8"]
     assert "one definition of a preflight pass" in _section("7. Preflight checks")
     listing = _bullet("List.")
     for needle in (RUN + "`", "runs no check", '`mode: "off"`', "nothing is recorded"):

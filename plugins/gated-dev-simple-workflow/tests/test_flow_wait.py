@@ -644,6 +644,17 @@ def test_flow_settings_come_from_the_config_and_flags_win(repo, cli):
         (["preflight", "--parent", "PROJ-100", "PROJ-1"], "takes no ticket key"),
         (["preflight", "--parent", "PROJ-100", "--max", "2"], "does not apply"),
         (["status", "--parent", "PROJ-100", "--result", "x"], "does not apply"),
+        (["requirements", "--parent", "PROJ-100", "PROJ-1"], "takes no ticket key"),
+        (["requirements", "--parent", "PROJ-100", "--watch"], "does not apply"),
+        (["requirements", "--parent", "PROJ-100", "--tickets"], "--tickets needs a value"),
+        (["collect", "--parent", "PROJ-100"], "collect needs at least one ticket key or --failed"),
+        (["collect", "--parent", "PROJ-100", "PROJ-1", "--dry-run"], "does not apply"),
+        (["answer", "--parent", "PROJ-100", "PROJ-1"], "answer needs at least one --item"),
+        (["answer", "--parent", "PROJ-100", "--item", "needs seen"], "exactly one ticket key"),
+        (["answer", "--parent", "PROJ-100", "PROJ-1", "PROJ-2", "--item", "needs seen"], "exactly one ticket key"),
+        (["status", "--parent", "PROJ-100", "--item", "x"], "does not apply"),
+        (["status", "--parent", "PROJ-100", "--refresh"], "does not apply"),
+        (["preflight", "--parent", "PROJ-100", "--for", "PROJ-1"], "--for needs the results"),
     ],
 )
 def test_usage_errors_exit_2_with_a_clear_message(repo, cli, argv, message):
