@@ -23,9 +23,9 @@ checkpoint, never as something to work around.
 
 Plugin `destructive-guard`. A safety net for every Claude Code session,
 whether a person or an agent is driving. Before a Bash command or an MCP tool
-call runs, a `PreToolUse` hook sends the call (with secrets redacted) and your
-prompt to a risk classifier: **Clef** (typically served locally) and/or
-**Jev** (hosted). When the classifier judges the call risky, Claude Code
+call runs, a `PreToolUse` hook sends the call (with secrets redacted) and the
+configured classifier prompt to a risk classifier: **Clef** (typically served
+locally) and/or **Jev** (hosted). When the classifier judges the call risky, Claude Code
 **asks you first**.
 
 - Off by default: with no classifier enabled, Claude Code behaves as without
@@ -175,3 +175,20 @@ protection or rulesets. If protection is added later, create a GitHub App that
 may bypass it, mint its token in the job with `actions/create-github-app-token`
 and pass it to `actions/checkout` (`token:`). An app token does start workflows,
 so the `chore(release):` skip in `release.yml` then prevents a loop.
+
+**Publishing a copy.** A marketplace that wants one repository per plugin gets a
+copy of the newest release, run by hand after the release:
+
+```bash
+uv run python release/release.py publish --plugin destructive-guard \
+  --to https://git.example.com/tools/destructive-guard.git \
+  --marketplace-url https://git.example.com/tools/market.git \
+  --marketplace-name market
+```
+
+It fetches `main` and the tags, replaces the whole content of the target
+repository with `plugins/<name>/` at the release tag (without `tests/`, with the
+`LICENSE` and the target marketplace's install commands in the README) and shows
+the commit; `--push` pushes it, never by force. It refuses a target that holds
+something else or a newer version. Edits made in the copy are overwritten: change
+the plugin here. Leave credentials to git's credential helper, not the URL.
