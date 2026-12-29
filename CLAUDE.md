@@ -85,7 +85,7 @@ uv run pytest -m live_jev                                  # optional: tests aga
 
 All tests live in the plugin they test (`plugins/<name>/tests/`), each with its own `conftest.py` and helper package (`dg_testkit`, `gd_testkit`); the repo root has no other tests. The two helper packages are copies where they overlap (`isolated_env`, `fake_bin`, `pythons`, `entry_stubs`), so each plugin's tests run on their own.
 
-The release tooling (`release/`, not a plugin and not in the catalog) keeps its tests in `release/tests/` with the helper package `rl_testkit`; `uv run pytest release` runs them.
+The release tooling (`release/`, not a plugin and not in the catalog) keeps its tests in `release/tests/` with the helper package `rl_testkit`; `uv run pytest release` runs them. `release.py publish` copies the newest release of one plugin to a repository of its own (README, "Publishing a copy"); its URLs are arguments, never written here.
 
 ## Adding or changing a plugin
 

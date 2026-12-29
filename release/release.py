@@ -1,6 +1,6 @@
 """Entry stub of the release tooling: checks the interpreter version, then hands over to marketplace_release.
 
-Usage: python release/release.py plan|run|guard ... (see `--help`). Kept parsable by any
+Usage: python release/release.py plan|run|guard|publish ... (see `--help`). Kept parsable by any
 Python >= 3.7 so an old interpreter prints the message below instead of a SyntaxError.
 `python -I` leaves the script directory off sys.path, so the package directory is added here.
 """

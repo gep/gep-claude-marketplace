@@ -14,6 +14,10 @@ class GitRunner:
         self.cwd = Path(cwd)
         self._env = {**os.environ, **env} if env else None
 
+    def at(self, cwd: Path) -> GitRunner:
+        """A runner with the same environment in another directory."""
+        return GitRunner(cwd, self._env)
+
     def _proc(self, args: tuple[str, ...], stdin: str | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(
             ["git", *args],
