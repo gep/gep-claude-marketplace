@@ -4,8 +4,9 @@ A `PreToolUse` approval gate for Claude Code. It does one thing:
 
 1. **A classifier is enabled** (`GATE_CLEF_ENABLED=1` and/or
    `GATE_JEV_ENABLED=1`): every Bash command and MCP tool call is sent
-   (redacted) to the classifier, together with your prompt and context. A risky
-   answer **asks you first**; any other answer leaves the call to Claude Code.
+   (redacted) to the classifier, together with the configured
+   classifier prompt. A risky answer **asks you first**; any other answer leaves
+   the call to Claude Code.
    When no enabled classifier can answer, the gate **prints the error and stops
    Claude**.
 2. **No classifier is enabled** (the default): the gate does nothing. Claude
@@ -44,6 +45,11 @@ of `.env` files.
 /plugin marketplace add gep/gep-claude-marketplace
 /plugin install destructive-guard@gep-claude-marketplace
 ```
+
+The source and tests are in
+[gep/gep-claude-marketplace](https://github.com/gep/gep-claude-marketplace).
+Install the plugin from one marketplace only: installed from two, its hooks run
+twice.
 
 Install it once at user scope, then enable a classifier in the `env` block of
 `~/.claude/settings.json`, for example a local Clef:
